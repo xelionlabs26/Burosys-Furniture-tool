@@ -101,6 +101,9 @@ a { color: inherit; }
 .dock { position: absolute; right: 16px; top: 16px; bottom: 16px; width: 360px; display: flex; flex-direction: column; overflow: hidden; }
 .dock-head { padding: 16px 16px 0; display: grid; gap: 12px; }
 .dock-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.dock-top .tag { display: none; }
+.dock-actions { display: flex; gap: 6px; flex: none; }
+.dock-actions .btn.sm { padding: 0 9px; gap: 6px; }
 .brandline { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .kpis div { background: rgba(255, 255, 255, .7); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; box-shadow: inset 0 0 0 1px var(--line); }
@@ -192,7 +195,9 @@ a { color: inherit; }
   .dock { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; height: 50dvh; }
   .kpis, .brandline, .total small { display: none; }
   .dock-top { position: absolute; right: 12px; top: 8px; z-index: 1; }
-  .tabs { margin-right: 104px; }
+  .tabs { margin-right: 140px; }
+  .dock-actions .lbl { display: none; }
+  .dock-actions .btn.sm { padding: 0 8px; }
   .ib { min-width: 52px; height: 46px; } .ib span { font-size: 10px; }
   .dock-head { padding-top: 6px; } .dock-body { padding: 10px 12px; }
   .dock-foot { grid-template-columns: 1fr auto; align-items: center; padding: 10px 12px; }
