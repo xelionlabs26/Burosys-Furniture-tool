@@ -53,7 +53,7 @@ Both endpoints have a small per-instance rate limit. Before pointing real traffi
 
 ## Catalogue: what is real and what is a placeholder
 
-- **Names and prices** of the 39 priced pieces were read from burosys.com/quick-office on 30 Nov 2026 ("indicative, before taxes and delivery"). Pieces the site lists as "On request", and generic planning pieces that are not on the site (bench workstations, desks, storage, reception counter, phone booth), show **On request** and are left out of the totals.
+- **Names and prices** of the 35 priced pieces were read from burosys.com/quick-office on 30 Nov 2026 ("indicative, before taxes and delivery"). Pieces the site lists as "On request", and generic planning pieces that are not on the site (bench workstations, desks, storage, reception counter, phone booth), show **On request** and are left out of the totals.
 - **Sizes** are typical values. The site publishes no dimensions. Replace `w`, `d`, `h` in `products.ts` with the real ones; footprints, collisions and seat positions follow.
 - **3D models** are representative stand-ins built from boxes and cylinders, not the actual product shapes.
 
