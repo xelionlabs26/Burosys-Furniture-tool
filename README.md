@@ -67,6 +67,15 @@ Both endpoints have a small per-instance rate limit. Before pointing real traffi
 
 The model replaces the stand-in automatically and is scaled to the catalogue footprint. To let the finish picker recolour a part, name that part's material after the finish role (`top`, `seat`, `back`, `frame`, …).
 
+## How an uploaded plan is read
+
+1. The AI reader (`api/parse-plan.ts`) returns rooms as rectangles, doors, windows, open-plan boundaries and any room sizes printed on the drawing.
+2. `src/ingest/refine.ts` then corrects that reading against the drawing itself: it finds the thick wall strokes in the image and moves every room edge onto the centre of the nearest wall, and it takes the scale from the printed room sizes when there are any.
+3. `regularize` in `src/model/planTools.ts` aligns edges, removes overlaps between rooms, and turns enclosed floor that no room claimed into a corridor (or adds it to a neighbour when it is only a sliver).
+4. The customer sees the result over their drawing in the 2D editor and corrects what is left.
+
+Step 2 is skipped for DXF files, whose line work is thin and whose scale is already exact. `PLAN_EFFORT=high` makes the reader more careful and slower; keep an eye on the 60-second function limit.
+
 ## Known limits
 
 - Walls are horizontal or vertical. Angled and curved walls are approximated by rectangles.

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { DetectError, detectPlan, readPlanFile } from '../ingest/files.ts';
+import { DetectError, detectPlan, readPlanFile, refineDetection } from '../ingest/files.ts';
 import { detectedToPlan } from '../model/planTools.ts';
 import { useStore } from '../state/store.ts';
 import { Icon } from './icons.tsx';
@@ -19,10 +19,14 @@ export function Start() {
       setPhase({ k: 'busy', text: 'Reading walls, rooms and doors…' });
       try {
         const det = await detectPlan(img);
-        const { plan, widthM } = detectedToPlan(det, img.bg.wPx, img.bg.hPx, img.widthM);
-        const known = img.bg.scaleKnown || det.scale_confidence === 'high';
-        const scale = img.bg.scaleKnown ? 'Scale taken from the CAD file.' : det.scale_confidence === 'high' ? `Scale read from the drawing (${det.scale_basis}).` : `Scale is an estimate (${det.scale_basis}) — check one dimension with the Set scale tool.`;
-        startPlan(plan, { ...img.bg, mPerPx: widthM / img.bg.wPx, scaleKnown: known }, `Found ${plan.rooms.length} room${plan.rooms.length === 1 ? '' : 's'} and ${plan.openings.length} opening${plan.openings.length === 1 ? '' : 's'}. ${scale} ${det.notes}`.trim());
+        setPhase({ k: 'busy', text: 'Lining rooms up with your walls…' });
+        const ref = await refineDetection(img, det);
+        const { plan, widthM } = detectedToPlan(ref.det, img.bg.wPx, img.bg.hPx, ref.widthM);
+        const known = ref.scaleFrom !== 'reader' || det.scale_confidence === 'high';
+        const scale = ref.scaleFrom === 'cad' ? 'Scale taken from the CAD file.'
+          : ref.scaleFrom === 'labels' ? 'Scale taken from the room sizes printed on your drawing.'
+          : det.scale_confidence === 'high' ? `Scale read from the drawing (${det.scale_basis}).` : `Scale is an estimate (${det.scale_basis}) — check one dimension with the Set scale tool.`;
+        startPlan(plan, { ...img.bg, mPerPx: widthM / img.bg.wPx, scaleKnown: known }, `Found ${plan.rooms.length} room${plan.rooms.length === 1 ? '' : 's'} and ${plan.openings.length} opening${plan.openings.length === 1 ? '' : 's'}. ${scale} ${det.notes} Compare it with your drawing underneath and fix anything that differs.`.replace(/\s+/g, ' ').trim());
       } catch (e) {
         if (e instanceof DetectError && e.code === 'not-a-plan') { setPhase({ k: 'error', text: e.message }); return; }
         const why = e instanceof DetectError ? e.message : 'The plan could not be read automatically.';

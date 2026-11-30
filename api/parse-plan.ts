@@ -16,11 +16,12 @@ const Plan = z.object({
   scale_confidence: z.enum(['high', 'medium', 'low']),
   rooms: z.array(z.object({
     name: z.string(),
+    label_size_m: z.object({ a: z.number(), b: z.number() }).nullable().describe('the size printed inside this room on the drawing, in metres (e.g. "3.6M X 3.6M" → a 3.6, b 3.6; convert mm or feet), or null when none is printed'),
     type: RoomType,
     rects: z.array(z.object({ x0: z.number(), y0: z.number(), x1: z.number(), y1: z.number() })),
   })),
   openings: z.array(z.object({
-    kind: z.enum(['door', 'glassdoor', 'window', 'glazing']),
+    kind: z.enum(['door', 'glassdoor', 'window', 'glazing', 'open']),
     x: z.number(), y: z.number(),
     width: z.number().describe('length of the opening along its wall, in the same 0–1000 units of that axis'),
     orientation: z.enum(['horizontal', 'vertical']).describe('direction in which the wall it sits on runs across the image'),
@@ -32,21 +33,26 @@ const SYSTEM = `You convert drawings of office floor plans into a simple room mo
 
 Coordinate system: normalised to the image. x runs from 0 at the left edge to 1000 at the right edge; y runs from 0 at the top edge to 1000 at the bottom edge. The two axes are normalised separately.
 
+Work in this order. First find the outer walls of the floor. Then read every label printed on the drawing. Then trace each space between the walls.
+
 Rooms
-- Describe every enclosed or clearly distinct usable space: open work areas, cabins, meeting and conference rooms, reception, lounges, pantry, corridors and lobbies, stores, server rooms and toilets (use "utility" for stores, server rooms, toilets and similar).
+- Every space inside the outer walls is a room, however small: work areas, cabins, meeting rooms, reception, lounges, pantry or kitchen, toilets and baths, stores, and the corridors, passages, halls and lobbies that join them. A corridor is easy to miss: if there is floor between rooms that is not inside any of them, it is a corridor.
+- Together the rooms must cover the whole floor inside the outer walls, with no gaps and no overlaps.
 - Each room is one or more axis-aligned rectangles. Use two or three rectangles for L- or T-shaped rooms. If walls are slightly angled or curved, approximate with rectangles.
-- Measure to the centre-line of the walls so that neighbouring rooms share an edge exactly: use the identical number on both rooms for a shared wall. Rooms must not overlap, and there must be no gap between rooms that share a wall.
-- Leave out lift shafts, stair cores, ducts, balconies outside the office and anything outside the tenancy.
-- Name rooms from the labels on the drawing where they exist; otherwise give a plain name such as "Open office" or "Cabin 2".
+- Measure to the centre-line of the walls: the middle of the thick drawn wall line. Neighbouring rooms share an edge exactly, so use the identical number on both rooms for a shared wall.
+- Every separate label naming a space (e.g. KITCHEN, DINING, LIVING ROOM) is its own room, even where the spaces are open to each other with no wall between them. Put the boundary where the drawing implies it and add an opening of kind "open" covering that whole shared boundary.
+- Name rooms from the labels on the drawing where they exist; otherwise give a plain name such as "Open office" or "Cabin 2". Copy any size printed in the room into label_size_m.
+- Leave out lift shafts, stair cores, ducts, and anything outside the outer walls such as balconies, verandas, terraces and gardens.
 - Types: open (open-plan work area), cabin (private office), meeting (small meeting room, up to about 8 people), conference (large meeting or board room), reception, lounge (breakout or waiting), pantry (pantry, café, cafeteria), utility, corridor (passage or lobby).
 
 Openings
-- List doors, glass doors, windows and full-height glass partitions ("glazing"). Give the centre point on the wall line and the width along the wall.
+- List every door (shown as a gap in the wall with a swing arc), glass door, window (a thin multi-line section in the wall) and full-height glass partition ("glazing"), on outer and inner walls alike. Give the centre point on the wall line and the width along the wall.
+- Use kind "open" for a boundary between two of your rooms where no wall is drawn; its width is the full length of that boundary.
 - orientation is the direction the wall runs: "horizontal" for a wall drawn left-to-right, "vertical" for one drawn top-to-bottom.
 - Only list openings you can see. Do not invent windows.
 
 Scale
-- image_width_m is the real distance covered by the whole image width. Work it out from dimension strings, a scale bar or a stated scale when the drawing has them, and say which in scale_basis. Dimensions on Indian drawings are usually millimetres, or feet and inches.
+- image_width_m is the real distance covered by the whole image width, including the margins around the drawing. Work it out from dimension strings, room sizes printed in rooms, a scale bar or a stated scale when the drawing has them, and say which in scale_basis. Dimensions on Indian drawings are usually millimetres, or feet and inches.
 - With no dimensions, estimate from door widths (a single door is about 0.9 m) or furniture, and set scale_confidence to "low".
 
 If the image is not a floor plan, set is_floor_plan to false, return empty rooms and openings, and say what the image shows in notes.`;

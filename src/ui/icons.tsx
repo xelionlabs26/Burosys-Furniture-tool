@@ -21,6 +21,7 @@ const P: Record<string, string> = {
   door: 'M5 21V4h9v17 M5 21h14 M11 12.5h.01',
   window: 'M4 5h16v14H4z M12 5v14 M4 12h16',
   glazing: 'M3 6h18 M3 18h18 M7 6v12 M12 6v12 M17 6v12',
+  open: 'M4 5v14 M20 5v14 M7.5 12h2 M11 12h2 M14.5 12h2',
   ruler: 'M3 16 16 3l5 5L8 21z M7 12l2 2 M10 9l2 2 M13 6l2 2',
   plus: 'M12 5v14 M5 12h14',
   minus: 'M5 12h14',

@@ -83,9 +83,10 @@ export function deriveWalls(plan: Plan): WallSeg[] {
     const len = s.a1 - s.a0;
     for (const o of plan.openings) {
       if (o.hz !== s.hz || Math.abs(o.c - s.c) > 0.08 || o.u <= s.a0 || o.u >= s.a1) continue;
-      const w = Math.min(o.w, len - 0.4);
+      const margin = o.kind === 'open' ? 0 : 0.2;   // an open side may run the full length of the wall
+      const w = Math.min(o.w, len - margin * 2);
       if (w < 0.4) continue;
-      const start = Math.min(Math.max(o.u - w / 2, s.a0 + 0.2), s.a1 - w - 0.2);
+      const start = Math.min(Math.max(o.u - w / 2, s.a0 + margin), s.a1 - w - margin);
       s.ops.push({ id: o.id, kind: o.kind, s: start, w });
     }
     s.ops.sort((a, b) => a.s - b.s);
