@@ -27,6 +27,8 @@ Copy `.env.example` to `.env.local` for local work; on Vercel set the same names
 | --- | --- | --- |
 | `ANTHROPIC_API_KEY` | AI plan reading (`api/parse-plan.ts`) | Uploads open as a tracing background and the customer draws the rooms |
 | `RESEND_API_KEY`, `SALES_EMAIL`, `LEAD_FROM_EMAIL` | Emailing each quotation request to sales (`api/lead.ts`) | The PDF still downloads; the customer is asked to email it themselves |
+| `ANTHROPIC_WORKSPACE_ID` (optional) | Only when the API key is organisation-level rather than created inside a workspace; set it to the workspace ID (`wrkspc_…`) | Such a key is rejected with "not scoped to a workspace" |
+| `PLAN_MODEL` (optional) | A different Claude model for plan reading | `claude-opus-5-5` |
 | `PLAN_EFFORT` (optional) | `low`, `medium` (default) or `high` reading effort | — |
 
 `LEAD_FROM_EMAIL` must be on a domain verified in Resend. `SALES_EMAIL` may be a comma-separated list.
