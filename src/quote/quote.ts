@@ -6,7 +6,7 @@ import { planArea } from '../model/walls.ts';
 export const GST_RATE = 0.18;
 export const SALES_EMAIL = 'hello@burosys.com';
 
-export interface QuoteLine { key: string; sku: string; name: string; finish: string; qty: number; unit: number | null; amount: number | null; note?: string; lead?: string; generic?: boolean }
+export interface QuoteLine { key: string; sku: string; name: string; finish: string; fin: Record<string, string>; qty: number; unit: number | null; amount: number | null; note?: string; lead?: string; generic?: boolean }
 export interface Quote { lines: QuoteLine[]; subtotal: number; gst: number; total: number; onRequest: number; pieces: number; seats: number; area: number }
 
 export function buildQuote(d: Design): Quote {
@@ -17,7 +17,7 @@ export function buildQuote(d: Design): Quote {
     if (p.tuck || p.cat === 'lounge' || p.sku === 'phone-booth') seats += p.seats ?? 0;
     const finish = Object.entries(p.roles).map(([k, r]) => `${r.label}: ${FINISHES[it.fin[k] ?? r.def]?.name ?? '—'}`).join(' · ');
     const key = `${it.sku}|${finish}`;
-    const l = map.get(key) ?? { key, sku: p.sku, name: p.name, finish, qty: 0, unit: p.price, amount: p.price == null ? null : 0, note: p.note, lead: p.lead, generic: p.generic };
+    const l = map.get(key) ?? { key, sku: p.sku, name: p.name, finish, fin: Object.fromEntries(Object.entries(p.roles).map(([k, r]) => [k, it.fin[k] ?? r.def])), qty: 0, unit: p.price, amount: p.price == null ? null : 0, note: p.note, lead: p.lead, generic: p.generic };
     l.qty++; if (l.unit != null) l.amount = l.unit * l.qty; map.set(key, l);
   }
   const order = Object.keys(PRODUCT);

@@ -2,10 +2,10 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { GST_RATE, inrPlain, SALES_EMAIL, type Customer, type Quote } from './quote.ts';
 
-export interface QuotePdf { blob: Blob; base64: string; filename: string }
+export interface QuotePdf { blob: Blob; filename: string }
 
 /** A4 quotation: header, customer, a picture of the layout, the item table, totals and terms. */
-export function makeQuotePdf(q: Quote, c: Customer, number: string, shot: { url: string; w: number; h: number } | null): QuotePdf {
+export function makeQuotePdf(q: Quote, c: Customer, number: string, shot: { url: string; w: number; h: number } | null, pics: Record<string, string> = {}): QuotePdf {
   const doc = new jsPDF({ unit: 'mm', format: 'a4' }), M = 14, W = 210 - M * 2;
   const date = new Date(), fmt = (d: Date) => d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
   const until = new Date(date.getTime() + 30 * 864e5);
@@ -16,10 +16,15 @@ export function makeQuotePdf(q: Quote, c: Customer, number: string, shot: { url:
   doc.text([`No. ${number}`, `Date ${fmt(date)}`, `Valid until ${fmt(until)}`], 210 - M, 22, { align: 'right' });
   doc.setDrawColor(210); doc.line(M, 34, 210 - M, 34);
 
-  doc.setFontSize(8); doc.setTextColor(120); doc.text('PREPARED FOR', M, 41);
-  doc.setFontSize(10.5); doc.setTextColor(20); doc.setFont('helvetica', 'bold'); doc.text(c.name || '—', M, 46.5);
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(70);
-  doc.text([c.company, [c.email, c.phone].filter(Boolean).join('  ·  '), c.city].filter(Boolean), M, 51.5);
+  // the customer's details are optional: print only what was given
+  const who = [c.name, c.company, [c.email, c.phone].filter(Boolean).join('  ·  '), c.city].map(s => s.trim()).filter(Boolean);
+  if (who.length) {
+    doc.setFontSize(8); doc.setTextColor(120); doc.text('PREPARED FOR', M, 41);
+    doc.setFontSize(10.5); doc.setTextColor(20); doc.setFont('helvetica', 'bold'); doc.text(who[0], M, 46.5);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(70);
+    if (who.length > 1) doc.text(who.slice(1), M, 51.5);
+  }
+  doc.setFont('helvetica', 'normal');
   doc.setFontSize(8); doc.setTextColor(120); doc.text('LAYOUT', 130, 41);
   doc.setFontSize(9.5); doc.setTextColor(70);
   doc.text([`Floor area  ${q.area.toFixed(0)} sq m (${(q.area * 10.764).toFixed(0)} sq ft)`, `Seats  ${q.seats}`, `Pieces  ${q.pieces}`], 130, 46.5);
@@ -29,12 +34,15 @@ export function makeQuotePdf(q: Quote, c: Customer, number: string, shot: { url:
 
   autoTable(doc, {
     startY: y, margin: { left: M, right: M }, theme: 'plain',
-    head: [['#', 'Item', 'Finish', 'Qty', 'Unit price (INR)', 'Amount (INR)']],
-    body: q.lines.map((l, i) => [String(i + 1), l.name + (l.note ? `\n${l.note}` : '') + (l.lead ? `\nLead time: ${l.lead}` : ''), l.finish || '—', String(l.qty), l.unit == null ? 'On request' : inrPlain(l.unit), l.amount == null ? '—' : inrPlain(l.amount)]),
+    head: [['#', '', 'Item', 'Finish', 'Qty', 'Unit price (INR)', 'Amount (INR)']],
+    body: q.lines.map((l, i) => [String(i + 1), '', l.name + (l.note ? `\n${l.note}` : '') + (l.lead ? `\nLead time: ${l.lead}` : ''), l.finish || '—', String(l.qty), l.unit == null ? 'On request' : inrPlain(l.unit), l.amount == null ? '—' : inrPlain(l.amount)]),
     styles: { font: 'helvetica', fontSize: 8.5, cellPadding: { top: 2.2, bottom: 2.2, left: 1.5, right: 1.5 }, textColor: 40, lineColor: 225, lineWidth: { bottom: 0.2 }, valign: 'top' },
     headStyles: { fontStyle: 'bold', fontSize: 7.5, textColor: 110, lineColor: 150, lineWidth: { bottom: 0.3 } },
-    columnStyles: { 0: { cellWidth: 8 }, 1: { cellWidth: 62 }, 2: { cellWidth: 52, textColor: 100, fontSize: 7.5 }, 3: { cellWidth: 12, halign: 'right' }, 4: { cellWidth: 24, halign: 'right' }, 5: { cellWidth: 24, halign: 'right' } },
-    didParseCell: h => { if (h.section === 'head' && h.column.index >= 3) h.cell.styles.halign = 'right'; },
+    columnStyles: { 0: { cellWidth: 7 }, 1: { cellWidth: 24, minCellHeight: 17 }, 2: { cellWidth: 51 }, 3: { cellWidth: 42, textColor: 100, fontSize: 7.5 }, 4: { cellWidth: 11, halign: 'right' }, 5: { cellWidth: 24, halign: 'right' }, 6: { cellWidth: 23, halign: 'right' } },
+    rowPageBreak: 'avoid',
+    didParseCell: h => { if (h.section === 'head' && h.column.index >= 4) h.cell.styles.halign = 'right'; },
+    // a picture of the piece, in its chosen finishes, beside each line
+    didDrawCell: h => { if (h.section !== 'body' || h.column.index !== 1) return; const pic = pics[q.lines[h.row.index]?.key]; if (pic) doc.addImage(pic, 'PNG', h.cell.x + 1, h.cell.y + 1, 20, 15, undefined, 'FAST'); },
   });
   y = ((doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY) + 6;
   if (y > 240) { doc.addPage(); y = 20; }
@@ -58,6 +66,5 @@ export function makeQuotePdf(q: Quote, c: Customer, number: string, shot: { url:
 
   const pages = doc.getNumberOfPages();
   for (let i = 1; i <= pages; i++) { doc.setPage(i); doc.setFontSize(7.5); doc.setTextColor(150); doc.text(`${number}  ·  page ${i} of ${pages}`, 210 - M, 292, { align: 'right' }); doc.text('Generated with the Burosys Space Planner', M, 292); }
-  const uri = doc.output('datauristring');
-  return { blob: doc.output('blob'), base64: uri.slice(uri.indexOf(',') + 1), filename: `Burosys-quotation-${number}.pdf` };
+  return { blob: doc.output('blob'), filename: `Burosys-quotation-${number}.pdf` };
 }

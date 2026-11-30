@@ -8,9 +8,10 @@ const Studio = lazy(() => import('./Studio.tsx').then(m => ({ default: m.Studio 
 
 function Toast() {
   const toast = useStore(s => s.toast);
-  const [shown, setShown] = useState<{ text: string; n: number } | null>(null);
-  useEffect(() => { if (!toast) return; setShown(toast); const t = setTimeout(() => setShown(null), 2600); return () => clearTimeout(t); }, [toast]);
-  return <div className={'toast' + (shown ? ' show' : '')} role="status" aria-live="polite">{shown?.text}</div>;
+  const [show, setShow] = useState(false);
+  useEffect(() => { if (!toast) return; setShow(true); const t = setTimeout(() => setShow(false), 2600); return () => clearTimeout(t); }, [toast]);
+  // the text stays while the pill fades out, so it never shows empty
+  return <div className={'toast' + (show ? ' show' : '')} role="status" aria-live="polite">{toast?.text}</div>;
 }
 
 export function App() {

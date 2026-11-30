@@ -41,13 +41,16 @@ export function buildItem(p: Product, fin: Record<string, string>): THREE.Group 
     copy.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && !Array.isArray(m.material) && mats[m.material.name]) m.material = mats[m.material.name]; });
     g.add(copy);
   } else p.build(new Builder(g, mats));
+  // which finish role each mesh shows, so a finish can be dropped on, or wiped across, just that part
+  g.traverse(o => { const m = o as THREE.Mesh; if (!m.isMesh) return; for (const k in mats) if (m.material === mats[k]) { m.userData.role = k; break; } });
   return g;
 }
 
 export function disposeItem(g: THREE.Group) { g.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && !loaded.has(g.userData.sku)) m.geometry.dispose(); }); }
 
-/** Catalogue pictures, rendered once from the same models that go into the scene. */
-export async function renderThumbs(products: Product[], onEach: (sku: string, url: string) => void) {
+export interface ThumbJob { key: string; product: Product; fin: Record<string, string> }
+/** Pictures of pieces, rendered from the same models that go into the scene, in the finishes given. */
+export async function renderThumbs(jobs: ThumbJob[], onEach: (key: string, url: string) => void) {
   const W = 240, H = 180, canvas = document.createElement('canvas');
   const r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
   r.setSize(W, H, false); r.setPixelRatio(1.5); r.toneMapping = THREE.ACESFilmicToneMapping; r.setClearAlpha(0);
@@ -55,11 +58,11 @@ export async function renderThumbs(products: Product[], onEach: (sku: string, ur
   scene.add(new THREE.HemisphereLight('#ffffff', '#b4ada1', 2.2));
   const key = new THREE.DirectionalLight('#fff', 2.6); key.position.set(-3, 6, 5); scene.add(key);
   const box = new THREE.Box3(), c = new THREE.Vector3(), sz = new THREE.Vector3(), dir = new THREE.Vector3(0.62, 0.5, 0.85).normalize();
-  for (let i = 0; i < products.length; i++) {
-    const p = products[i], g = buildItem(p, {}); scene.add(g);
+  for (let i = 0; i < jobs.length; i++) {
+    const p = jobs[i].product, g = buildItem(p, jobs[i].fin); scene.add(g);
     box.setFromObject(g); box.getCenter(c); box.getSize(sz);
     cam.position.copy(c).addScaledVector(dir, (sz.length() / 2) / Math.sin((11 * Math.PI) / 180) * 1.02); cam.lookAt(c);
-    r.render(scene, cam); onEach(p.sku, canvas.toDataURL('image/png'));
+    r.render(scene, cam); onEach(jobs[i].key, canvas.toDataURL('image/png'));
     scene.remove(g); g.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) m.geometry.dispose(); });
     if (i % 6 === 5) await new Promise(res => setTimeout(res, 0));
   }

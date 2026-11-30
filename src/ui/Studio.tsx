@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FINISHES, finishesOf } from '../catalog/finishes.ts';
+import { FABRICS, FINISHES, finishesOf, FRAMES, LEATHERS, MESHES, TOPS } from '../catalog/finishes.ts';
 import { CATEGORIES, PRODUCT, PRODUCTS, SITE, type CategoryId, type Product } from '../catalog/products.ts';
-import { ROOM_TYPES } from '../model/types.ts';
 import { buildQuote, inr } from '../quote/quote.ts';
 import { useStore } from '../state/store.ts';
 import { Engine } from '../three/engine.ts';
@@ -20,7 +19,7 @@ function useThumbs() {
   const [, bump] = useState(0);
   useEffect(() => {
     const on = () => bump(n => n + 1); thumbSubs.add(on);
-    if (!thumbsStarted) { thumbsStarted = true; setTimeout(() => void renderThumbs(PRODUCTS, (sku, url) => { thumbs[sku] = url; thumbSubs.forEach(f => f()); }), 250); }
+    if (!thumbsStarted) { thumbsStarted = true; setTimeout(() => void renderThumbs(PRODUCTS.map(p => ({ key: p.sku, product: p, fin: {} })), (sku, url) => { thumbs[sku] = url; thumbSubs.forEach(f => f()); }), 250); }
     return () => { thumbSubs.delete(on); };
   }, []);
   return thumbs;
@@ -28,9 +27,16 @@ function useThumbs() {
 const priceLabel = (p: Product) => p.price == null ? 'On request' : inr(p.price);
 const CHAIRS = PRODUCTS.filter(p => p.tuck);
 
-function Swatches({ ids, value, onPick }: { ids: string[]; value: string; onPick: (id: string) => void }) {
-  return <div className="swatches">{ids.map(id => <button key={id} className={'sw' + (id === value ? ' on' : '')} style={{ background: swatchCss(id) }} title={FINISHES[id]?.name} aria-label={FINISHES[id]?.name} aria-pressed={id === value} onClick={() => onPick(id)} />)}</div>;
+const FINISH_DRAG = 'application/x-burosys-finish';
+/** Round finish buttons. With `drag`, each can also be dragged onto the 3D view. */
+function Swatches({ ids, value, onPick, drag }: { ids: string[]; value?: string; onPick: (id: string) => void; drag?: boolean }) {
+  return <div className="swatches">{ids.map(id => (
+    <button key={id} className={'sw' + (id === value ? ' on' : '') + (drag ? ' drag' : '')} style={{ background: swatchCss(id) }} title={FINISHES[id]?.name + (drag ? ' — click, or drag onto the 3D view' : '')} aria-label={FINISHES[id]?.name} aria-pressed={id === value}
+      draggable={drag} onDragStart={drag ? e => { e.dataTransfer.setData(FINISH_DRAG, id); e.dataTransfer.setData('text/plain', FINISHES[id]?.name ?? id); e.dataTransfer.effectAllowed = 'copy'; } : undefined}
+      onClick={() => onPick(id)} />
+  ))}</div>;
 }
+const FURNITURE_FINISHES: [string, string[]][] = [['Tops and cabinets', [...TOPS, 'lam-marble']], ['Fabrics', FABRICS], ['Leatherette', LEATHERS], ['Frames', FRAMES], ['Mesh', MESHES]];
 
 /* ───────── right-hand dock ───────── */
 function Dock({ onQuote }: { onQuote: () => void }) {
@@ -40,6 +46,15 @@ function Dock({ onQuote }: { onQuote: () => void }) {
   const [tab, setTab] = useState<'furnish' | 'finishes' | 'view'>('furnish');
   const [cat, setCat] = useState<CategoryId>('workstations');
   const [q, setQ] = useState('');
+  const selId = useStore(s => s.sel), selItem = design.items.find(i => i.id === selId);
+  /** put a finish on the selected piece: on the first of its parts that comes in it */
+  const applyToSelected = (id: string) => {
+    if (!selItem) { a.say('Drag it onto a piece, or select a piece first'); return; }
+    const p = PRODUCT[selItem.sku], role = Object.keys(p.roles).find(k => p.roles[k].options.includes(id));
+    if (role) a.setFinish(selItem.id, role, id); else a.say(`${p.name} does not come in ${FINISHES[id].name}`);
+  };
+  const [focus, setFocus] = useState('');
+  const lookAt = (id: string) => { setFocus(id); engine?.focusRoom(id || null); };
   const pics = useThumbs();
   const quote = useMemo(() => buildQuote(design), [design]);
   const shown = useMemo(() => { const s = q.trim().toLowerCase(); return PRODUCTS.filter(p => s ? p.name.toLowerCase().includes(s) : p.cat === cat); }, [q, cat]);
@@ -61,6 +76,12 @@ function Dock({ onQuote }: { onQuote: () => void }) {
           <div><b>{quote.seats}</b><span>seats</span></div>
           <div><b>{quote.pieces}</b><span>pieces</span></div>
         </div>
+        <label className="focus"><Icon name="centre" size={15} /><span className="sr">Look at</span>
+          <select value={design.plan.rooms.some(r => r.id === focus) ? focus : ''} onChange={e => lookAt(e.target.value)} aria-label="Look at a room">
+            <option value="">Whole office</option>
+            {design.plan.rooms.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
+          </select>
+        </label>
         <nav className="tabs" role="tablist">
           {(['furnish', 'finishes', 'view'] as const).map(t => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t === 'furnish' ? 'Furnish' : t === 'finishes' ? 'Finishes' : 'View'}</button>)}
         </nav>
@@ -84,25 +105,28 @@ function Dock({ onQuote }: { onQuote: () => void }) {
         </>}
 
         {tab === 'finishes' && <>
+          <p className="hint">Drag a finish onto a floor, a wall or a piece of furniture. Or click a floor or a piece first, then click a finish.</p>
           <section>
-            <h3>Floor</h3>
-            {room ? <>
-              <p className="hint">{room.name} · {ROOM_TYPES[room.type].label}</p>
-              <Swatches ids={finishesOf('floor').map(f => f.id)} value={design.floors[room.id]} onPick={id => a.setFloor(room.id, id)} />
-              <p className="picked">{FINISHES[design.floors[room.id]]?.name}</p>
-              <button className="link" onClick={() => a.setFloor(room.id, design.floors[room.id], true)}>Use this floor in every room</button>
-            </> : <p className="hint">Click a floor in the 3D view to choose its finish.</p>}
+            <h3>Floors</h3>
+            <Swatches drag ids={finishesOf('floor').map(f => f.id)} value={room ? design.floors[room.id] : undefined} onPick={id => room ? a.setFloor(room.id, id) : a.say('Click a floor first, or drag this onto one')} />
+            {room
+              ? <><p className="picked">{room.name} · {FINISHES[design.floors[room.id]]?.name}</p><button className="link" onClick={() => a.setFloor(room.id, design.floors[room.id], true)}>Use this floor in every room</button></>
+              : <p className="picked muted">No floor selected</p>}
           </section>
           <section>
             <h3>Walls</h3>
-            <Swatches ids={finishesOf('paint').map(f => f.id)} value={design.wallFinish} onPick={a.setWallFinish} />
+            <Swatches drag ids={finishesOf('paint').map(f => f.id)} value={design.wallFinish} onPick={a.setWallFinish} />
             <p className="picked">{FINISHES[design.wallFinish]?.name}</p>
           </section>
-          <section><h3>Furniture</h3><p className="hint">Select a piece in the 3D view to change its top, fabric or frame.</p></section>
+          <section>
+            <h3>Furniture</h3>
+            <p className="picked">{selItem ? `Selected: ${PRODUCT[selItem.sku].name}` : <span className="muted">No piece selected</span>}</p>
+            {FURNITURE_FINISHES.map(([label, ids]) => <div className="fgroup" key={label}><span>{label}</span><Swatches drag ids={ids} onPick={id => applyToSelected(id)} /></div>)}
+          </section>
         </>}
 
         {tab === 'view' && <>
-          <section><h3>Light</h3><div className="seg">{(['morning', 'noon', 'evening'] as const).map(l => <button key={l} className={design.light === l ? 'on' : ''} onClick={() => a.setLight(l)}>{l[0].toUpperCase() + l.slice(1)}</button>)}</div></section>
+          <section><h3>Light</h3><div className="seg">{(['morning', 'noon', 'evening', 'night'] as const).map(l => <button key={l} className={design.light === l ? 'on' : ''} onClick={() => a.setLight(l)}>{l[0].toUpperCase() + l.slice(1)}</button>)}</div></section>
           <section><h3>Walls</h3><div className="seg">{([['cut', 'Cut-away'], ['up', 'All up'], ['down', 'All down']] as const).map(([k, n]) => <button key={k} className={wallMode === k ? 'on' : ''} onClick={() => a.setWallMode(k)}>{n}</button>)}</div><p className="hint">Cut-away lowers the walls between you and the rooms.</p></section>
           <section><h3>Snapping</h3><label className="check"><input type="checkbox" checked={snap} onChange={a.toggleSnap} />Snap to walls and to neighbouring pieces</label></section>
           <section><h3>Plan</h3>
@@ -122,6 +146,25 @@ function Dock({ onQuote }: { onQuote: () => void }) {
 }
 
 /* ───────── card beside the selected piece ───────── */
+/* ───────── round handle in front of the selected piece: drag it to turn the piece ───────── */
+function RotateHandle() {
+  const sel = useStore(s => s.sel), ref = useRef<HTMLButtonElement>(null), turning = useRef(false);
+  useEffect(() => {
+    if (!sel || !engine) return;
+    const place = () => { const el = ref.current, p = engine?.handlePos(sel); if (!el) return; if (!p) { el.style.display = 'none'; return; } el.style.display = ''; el.style.transform = `translate(${Math.round(p.x - 17)}px, ${Math.round(p.y - 17)}px)`; };
+    place(); return engine.onFrame(place);
+  }, [sel]);
+  if (!sel) return null;
+  return (
+    <button ref={ref} className="rot-handle" aria-label="Drag to turn" title="Drag to turn (hold Alt for free angle)"
+      onPointerDown={e => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); turning.current = true; useStore.getState().checkpoint(); }}
+      onPointerMove={e => { if (turning.current) engine?.rotateTo(sel, e.clientX, e.clientY, e.altKey); }}
+      onPointerUp={() => { turning.current = false; }} onPointerCancel={() => { turning.current = false; }}>
+      <Icon name="rotate" size={17} />
+    </button>
+  );
+}
+
 function ItemCard() {
   const sel = useStore(s => s.sel), items = useStore(s => s.design.items), chairSku = useStore(s => s.chairSku);
   const it = items.find(i => i.id === sel), ref = useRef<HTMLDivElement>(null), a = useStore.getState();
@@ -217,10 +260,14 @@ export function Studio() {
 
   return (
     <div className="studio">
-      <canvas ref={canvas} className="gl" />
+      <canvas ref={canvas} className="gl"
+        onDragOver={e => { if (e.dataTransfer.types.includes(FINISH_DRAG)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } }}
+        onDrop={e => { const id = e.dataTransfer.getData(FINISH_DRAG); if (!id) return; e.preventDefault(); const msg = engine?.dropFinish(id, e.clientX, e.clientY); if (msg) useStore.getState().say(msg); }} />
+      <div className="vignette" aria-hidden="true" />
       {ready && <>
         {empty && !placing && <div className="coach card"><b>Your office in 3D</b><span>Drag to turn the view, scroll to zoom, right-drag to slide. Pick a piece on the right and click in a room to place it.</span></div>}
         <Toolbar />
+        <RotateHandle />
         <ItemCard />
         <Dock onQuote={() => setQuoteOpen(true)} />
         {quoteOpen && <QuoteDialog onClose={() => setQuoteOpen(false)} />}

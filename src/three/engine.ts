@@ -4,11 +4,14 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { N8AOPass } from 'n8ao';
-import { PRODUCT } from '../catalog/products.ts';
+import { X } from '../catalog/builders.ts';
+import { FINISHES } from '../catalog/finishes.ts';
+import { PRODUCT, type Product } from '../catalog/products.ts';
 import { blockedBy, resolveMove, snapTarget } from '../model/placement.ts';
 import type { Design, Item, Plan } from '../model/types.ts';
 import { planBounds } from '../model/walls.ts';
 import { useStore, wallsOf, worldOf } from '../state/store.ts';
+import { wipeMaterial } from './effects.ts';
 import { buildItem, disposeItem, loadModels, onModelLoaded } from './models.ts';
 import { buildShell, type Shell } from './shell.ts';
 
@@ -19,13 +22,18 @@ const GHOST_BAD = new THREE.MeshStandardMaterial({ color: '#d64a35', transparent
 
 // The sun sits behind the model as seen from the default camera, so the walls that stay up
 // throw their shadows across the floors towards the viewer.
+// `lamp` is how far the electric light is turned up (ceiling lights in each room, and lamps), `env` the soft fill.
 const LIGHTS = {
-  morning: { dir: [0.62, 0.66, -0.36], sun: '#fff0db', si: 4.2, sky: '#e9eeff', gnd: '#a89c8c', hi: 0.55, bg: '#ebe6dd' },
-  noon: { dir: [0.22, 1, -0.3], sun: '#ffffff', si: 4.2, sky: '#eef3ff', gnd: '#b3ab9f', hi: 0.66, bg: '#edeae4' },
-  evening: { dir: [-0.66, 0.42, -0.6], sun: '#ffb877', si: 4.0, sky: '#c6caea', gnd: '#85715f', hi: 0.46, bg: '#e6d6c6' },
+  morning: { dir: [0.62, 0.66, -0.36], sun: '#fff0db', si: 4.2, sky: '#e9eeff', gnd: '#a89c8c', hi: 0.55, bg: '#ebe6dd', lamp: 0, env: 0.2 },
+  noon: { dir: [0.22, 1, -0.3], sun: '#ffffff', si: 4.2, sky: '#eef3ff', gnd: '#b3ab9f', hi: 0.66, bg: '#edeae4', lamp: 0, env: 0.2 },
+  evening: { dir: [-0.66, 0.42, -0.6], sun: '#ffb877', si: 4.0, sky: '#c6caea', gnd: '#85715f', hi: 0.46, bg: '#e6d6c6', lamp: 0.3, env: 0.18 },
+  night: { dir: [-0.45, 0.8, 0.4], sun: '#8ea3e6', si: 0.45, sky: '#44538a', gnd: '#12151f', hi: 0.2, bg: '#131a2a', lamp: 1, env: 0.04 },
 } as const;
 
 interface Cam { az: number; el: number; dist: number; tx: number; tz: number }
+interface Light { dir: THREE.Vector3; sun: THREE.Color; si: number; sky: THREE.Color; gnd: THREE.Color; hi: number; bg: THREE.Color; lamp: number; env: number }
+const lightOf = (k: keyof typeof LIGHTS): Light => { const L = LIGHTS[k] ?? LIGHTS.morning; return { dir: new THREE.Vector3(...L.dir), sun: new THREE.Color(L.sun), si: L.si, sky: new THREE.Color(L.sky), gnd: new THREE.Color(L.gnd), hi: L.hi, bg: new THREE.Color(L.bg), lamp: L.lamp, env: L.env }; };
+const copyLight = (l: Light): Light => ({ dir: l.dir.clone(), sun: l.sun.clone(), si: l.si, sky: l.sky.clone(), gnd: l.gnd.clone(), hi: l.hi, bg: l.bg.clone(), lamp: l.lamp, env: l.env });
 type Drag =
   | { kind: 'orbit' | 'pan'; sx: number; sy: number; lx: number; ly: number; moved: boolean }
   | { kind: 'item'; id: string; sx: number; sy: number; ox: number; oz: number; moved: boolean };
@@ -44,6 +52,24 @@ export class Engine {
   private objs = new Map<string, { g: THREE.Group; sku: string; fin: string }>();
   private outline: THREE.Mesh | null = null;
   private outlineKey = '';
+  private hoverMesh: THREE.Mesh | null = null;
+  private hoverId: string | null = null;
+  /** running animations: each returns true while it still has work to do */
+  private tweens = new Set<(dt: number) => boolean>();
+  private wallsMoving = false;
+  private lifted: string | null = null;
+  private light: Light | null = null;
+  private lightKey = '';
+  private lightTween: ((dt: number) => boolean) | null = null;
+  private roomLights = new THREE.Group();
+  /** tall pieces currently faded to glass: how far (0–1) and the see-through copies of their materials */
+  private fades = new Map<string, { v: number; mats: Map<THREE.Material, THREE.Material> }>();
+  /** where the pointer last touched the model, so a new finish can spread from there */
+  private touched: { p: THREE.Vector3; at: number } | null = null;
+  private camRate = 11;
+  private intro = true;
+  private introPlaying = false;
+  private still = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   private ghost: { g: THREE.Group; sku: string; x: number; z: number; r: number; ok: boolean; manual: boolean; shown: boolean } | null = null;
   private cam: Cam = { az: -0.62, el: 0.72, dist: 40, tx: 0, tz: 0 };
   private goal: Cam = { ...this.cam };
@@ -69,7 +95,7 @@ export class Engine {
     const pm = new THREE.PMREMGenerator(r); this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; this.scene.environmentIntensity = 0.2; pm.dispose();
     this.sun.castShadow = true; this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.03; this.sun.shadow.radius = 3;
     this.fill.position.set(14, 16, 18);
-    this.scene.add(this.sun, this.sun.target, this.hemi, this.fill, this.itemsG);
+    this.scene.add(this.sun, this.sun.target, this.hemi, this.fill, this.itemsG, this.roomLights);
 
     this.composer = new EffectComposer(r, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }));
     const ao = new N8AOPass(this.scene, this.camera, 4, 4);
@@ -81,7 +107,7 @@ export class Engine {
     this.resize();
     const on = <K extends keyof HTMLElementEventMap>(k: K, fn: (e: HTMLElementEventMap[K]) => void, o?: AddEventListenerOptions) => { canvas.addEventListener(k, fn as EventListener, o); this.off.push(() => canvas.removeEventListener(k, fn as EventListener)); };
     on('pointerdown', e => this.down(e)); on('pointermove', e => this.move(e)); on('pointerup', e => this.up(e)); on('pointercancel', e => this.up(e, true));
-    on('pointerleave', () => { if (this.ghost && !this.drag) { this.ghost.shown = false; this.ghost.g.visible = false; this.dirty = true; } });
+    on('pointerleave', () => { this.setHover(null); if (this.ghost && !this.drag) { this.ghost.shown = false; this.ghost.g.visible = false; this.dirty = true; } });
     on('wheel', e => this.wheel(e), { passive: false }); on('contextmenu', e => e.preventDefault());
 
     this.off.push(useStore.subscribe(() => this.sync()));
@@ -94,7 +120,14 @@ export class Engine {
   dispose() { cancelAnimationFrame(this.raf); this.off.forEach(f => f()); this.shell?.dispose(); this.renderer.dispose(); }
   onFrame(fn: () => void) { this.frameFns.add(fn); return () => { this.frameFns.delete(fn); }; }
   /** pixels of UI covering the right and bottom edges: the model is centred in what remains */
-  setInset(right: number, bottom = 0) { const fresh = this.inset !== right || this.insetB !== bottom; this.inset = right; this.insetB = bottom; this.resize(); if (fresh) { this.goal = this.home(); this.cam = { ...this.goal }; } }
+  setInset(right: number, bottom = 0) {
+    const fresh = this.inset !== right || this.insetB !== bottom; this.inset = right; this.insetB = bottom; this.resize();
+    if (!fresh) return;
+    this.goal = this.home();
+    // the first view sweeps in from further out and round the side
+    if (this.intro && !this.still) { this.cam = { ...this.goal, az: this.goal.az - 0.75, el: this.goal.el + 0.16, dist: this.goal.dist * 1.4 }; this.camRate = 2.4; this.introPlaying = true; }
+    else this.cam = { ...this.goal };
+  }
 
   /* ───────── view ───────── */
   private resize() {
@@ -112,6 +145,14 @@ export class Engine {
     return { az: -0.62, el: 0.72, dist, tx: (b.x0 + b.x1) / 2, tz: (b.z0 + b.z1) / 2 };
   }
   recentre() { this.goal = this.home(); this.dirty = true; }
+  /** fly to one room, or back to the whole plan with null */
+  focusRoom(id: string | null) {
+    const r = useStore.getState().design.plan.rooms.find(q => q.id === id), h = this.home();
+    if (!r) { this.goal = { ...h, az: this.goal.az, el: Math.min(this.goal.el, 1.2) }; this.dirty = true; return; }
+    const x0 = Math.min(...r.rects.map(q => q[0])), x1 = Math.max(...r.rects.map(q => q[2])), z0 = Math.min(...r.rects.map(q => q[1])), z1 = Math.max(...r.rects.map(q => q[3]));
+    const rad = Math.max(2.5, Math.hypot(x1 - x0, z1 - z0) / 2);
+    this.goal = { az: this.goal.az, el: clamp(this.goal.el, 0.55, 1.05), dist: Math.max(7, (h.dist * rad) / this.radius * 1.15), tx: (x0 + x1) / 2, tz: (z0 + z1) / 2 }; this.dirty = true;
+  }
   topView(on: boolean) { const h = this.home(); this.goal = on ? { ...h, az: 0, el: 1.5, dist: h.dist * 0.86 } : h; this.dirty = true; }
   get isTop() { return this.goal.el > 1.3; }
   private placeCamera() {
@@ -121,64 +162,247 @@ export class Engine {
   }
   /** screen position of a point in the plan */
   project(x: number, y: number, z: number): { x: number; y: number } { const v = new THREE.Vector3(x, y, z).project(this.camera); return { x: (v.x * 0.5 + 0.5) * this.W, y: (-v.y * 0.5 + 0.5) * this.H }; }
-  /** a picture of the current view, without selection marks; `centred` ignores the dock so the model sits mid-frame */
-  snapshot(type = 'image/jpeg', q = 0.9, centred = false): string {
-    const o = this.outline?.visible, g = this.ghost?.g.visible;
-    if (this.outline) this.outline.visible = false; if (this.ghost) this.ghost.g.visible = false;
-    if (centred) { this.camera.setViewOffset(this.W, this.H, 0, 0, this.W, this.H); this.camera.updateProjectionMatrix(); }
+  /** a picture without selection marks. `overview` frames the whole plan from the standard angle, whatever the current view. */
+  snapshot(type = 'image/jpeg', q = 0.9, overview = false): string {
+    const marks = [this.outline, this.hoverMesh, this.ghost?.g ?? null], was = marks.map(m => m?.visible);
+    marks.forEach(m => { if (m) m.visible = false; });
+    const keep = { cam: { ...this.cam }, inset: this.inset, insetB: this.insetB };
+    if (overview) {
+      this.inset = this.insetB = 0; this.camera.setViewOffset(this.W, this.H, 0, 0, this.W, this.H); this.camera.updateProjectionMatrix();
+      this.cam = this.home(); this.placeCamera();
+      this.shell?.update('cut', Math.sin(this.cam.az), Math.cos(this.cam.az), false, 1);
+      for (const o of this.objs.values()) { o.g.position.y = 0; o.g.scale.setScalar(1); }
+      for (const f of this.fades.values()) f.mats.forEach(m => { m.opacity = m.userData.full as number; });
+    }
     this.composer.render(); const url = this.canvas.toDataURL(type, q);
-    if (centred) { this.camera.setViewOffset(this.W, this.H, this.inset / 2, this.insetB / 2, this.W, this.H); this.camera.updateProjectionMatrix(); }
-    if (this.outline) this.outline.visible = !!o; if (this.ghost) this.ghost.g.visible = !!g; this.dirty = true; return url;
+    if (overview) {
+      this.inset = keep.inset; this.insetB = keep.insetB; this.cam = keep.cam;
+      this.camera.setViewOffset(this.W, this.H, this.inset / 2, this.insetB / 2, this.W, this.H); this.camera.updateProjectionMatrix();
+    }
+    marks.forEach((m, i) => { if (m) m.visible = !!was[i]; }); this.dirty = true; return url;
+  }
+  /**
+   * Apply a finish to whatever is under a screen point: a floor finish to that room's floor, a paint
+   * to the walls, any other finish to the part of the piece it lands on. Returns a message when it does not fit.
+   */
+  dropFinish(finishId: string, clientX: number, clientY: number): string | null {
+    const f = FINISHES[finishId], s = useStore.getState(); if (!f || !this.shell) return null;
+    this.aim({ clientX, clientY });
+    const shown = (o: THREE.Object3D | null) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
+    const hit = this.ray.intersectObjects([...this.itemsG.children, ...this.shell.floors, ...this.shell.walls], true).find(h => shown(h.object) && !(h.object as THREE.Mesh).userData.wiping);
+    if (!hit) return 'Drop it on a floor, a wall or a piece of furniture';
+    this.touched = { p: hit.point.clone(), at: performance.now() };
+    const u = hit.object.userData, id = u.itemId as string | undefined;
+    if (id) {
+      const it = s.design.items.find(i => i.id === id), p = it && PRODUCT[it.sku]; if (!it || !p) return null;
+      const takes = (k: string) => p.roles[k]?.options.includes(finishId), role = u.role && takes(u.role) ? (u.role as string) : Object.keys(p.roles).find(takes);
+      if (!role) return `${p.name} does not come in ${f.name}`;
+      if ((it.fin[role] ?? p.roles[role].def) !== finishId) s.setFinish(id, role, finishId);
+      return null;
+    }
+    if (u.roomId) { if (f.group !== 'floor') return `${f.name} is not a floor finish`; if (s.design.floors[u.roomId] !== finishId) s.setFloor(u.roomId, finishId); s.selectRoom(u.roomId); return null; }
+    if (u.wall) { if (f.group !== 'paint') return `${f.name} is not a wall colour`; if (s.design.wallFinish !== finishId) s.setWallFinish(finishId); return null; }
+    return null;
+  }
+  /**
+   * While zoomed in, tall pieces standing between the camera and the spot it looks at turn to glass,
+   * so they do not hide what is behind them. Returns true while a fade is still in motion.
+   */
+  private updateFades(dt: number): boolean {
+    const c = this.cam, s = useStore.getState(), zoomed = c.dist < Math.max(10, this.radius * 1.15) && c.el < 1.2;
+    const dx = Math.sin(c.az), dz = Math.cos(c.az), reach = c.dist * Math.cos(c.el), slope = Math.tan(c.el), k = 1 - Math.exp(-dt * 10);
+    let moving = false;
+    for (const it of s.design.items) {
+      const p = PRODUCT[it.sku], o = this.objs.get(it.id); if (!p || !o) continue;
+      let want = 0;
+      if (zoomed && p.h >= 1.1 && it.id !== s.sel && it.id !== this.lifted) {
+        const vx = it.x - c.tx, vz = it.z - c.tz, along = vx * dx + vz * dz, aside = Math.abs(vx * dz - vz * dx), half = Math.max(p.w, p.d) / 2;
+        // on the camera's side of the spot, close to the line of sight, and tall enough to reach it
+        if (along > half * 0.5 + 0.35 && along < reach && aside < half + 0.8 && p.h + 0.25 > (along - half) * slope) want = 1;
+      }
+      let f = this.fades.get(it.id);
+      if (!f && want) {
+        let busy = false; o.g.traverse(m => { if (m.userData.wiping) busy = true; }); if (busy) continue;
+        f = { v: 0, mats: new Map() };
+        o.g.traverse(m => { const mesh = m as THREE.Mesh; if (!mesh.isMesh || Array.isArray(mesh.material)) return; let g = f!.mats.get(mesh.material); if (!g) { g = mesh.material.clone(); g.transparent = true; g.depthWrite = false; g.userData.full = mesh.material.opacity; f!.mats.set(mesh.material, g); } mesh.userData.solid = mesh.material; mesh.material = g; });
+        this.fades.set(it.id, f);
+      }
+      if (!f) continue;
+      f.v += (want - f.v) * k;
+      if (!want && f.v < 0.02) {
+        o.g.traverse(m => { const mesh = m as THREE.Mesh; if (mesh.isMesh && mesh.userData.solid) { mesh.material = mesh.userData.solid; delete mesh.userData.solid; } });
+        f.mats.forEach(m => m.dispose()); this.fades.delete(it.id); moving = true; continue;
+      }
+      f.mats.forEach(m => { m.opacity = (m.userData.full as number) * (1 - 0.86 * f!.v); });
+      if (Math.abs(want - f.v) > 0.01) moving = true;
+    }
+    return moving;
+  }
+  /** where the rotate handle of a piece sits on screen: just in front of it */
+  handlePos(id: string): { x: number; y: number } | null {
+    const it = useStore.getState().design.items.find(i => i.id === id), p = it && PRODUCT[it.sku]; if (!it || !p) return null;
+    const k = p.d / 2 + 0.45; return this.project(it.x + Math.sin(it.r) * k, 0.02, it.z + Math.cos(it.r) * k);
+  }
+  /** turn a piece to face the pointer, in 15° steps unless `free` */
+  rotateTo(id: string, clientX: number, clientY: number, free = false) {
+    const s = useStore.getState(), it = s.design.items.find(i => i.id === id), p = this.floorPoint({ clientX, clientY }); if (!it || !p) return;
+    if (Math.hypot(p.x - it.x, p.z - it.z) < 0.15) return;
+    let r = Math.atan2(p.x - it.x, p.z - it.z); if (!free) r = Math.round(r / (Math.PI / 12)) * (Math.PI / 12);
+    if (Math.abs(r - it.r) < 1e-6 || blockedBy(worldOf(s.design), it, it.x, it.z, r)) return;
+    s.moveItem(id, it.x, it.z, r);
   }
 
   /* ───────── scene from state ───────── */
   private sync(first = false) {
     const s = useStore.getState(), d = s.design;
     if (this.shellOf.plan !== d.plan || this.shellOf.floors !== d.floors || this.shellOf.wall !== d.wallFinish) {
-      const planChanged = this.shellOf.plan !== d.plan;
+      const planChanged = this.shellOf.plan !== d.plan, was = this.shellOf;
       if (this.shell) { this.scene.remove(this.shell.group); this.shell.dispose(); }
       this.shell = buildShell(d.plan, wallsOf(d.plan), d.floors, d.wallFinish); this.scene.add(this.shell.group);
       this.shellOf = { plan: d.plan, floors: d.floors, wall: d.wallFinish };
+      if (planChanged) this.buildRoomLights(d.plan);
+      else {
+        // only a finish changed: walls stay as they stand, and the new finish spreads across its surface
+        this.shell.update(s.wallMode, Math.sin(this.cam.az), Math.cos(this.cam.az), this.cam.el > 1.25, 1);
+        if (!this.still) {
+          for (const r of d.plan.rooms) {
+            const from = was.floors?.[r.id], to = d.floors[r.id]; if (!from || !to || from === to) continue;
+            const x0 = Math.min(...r.rects.map(q => q[0])), x1 = Math.max(...r.rects.map(q => q[2])), z0 = Math.min(...r.rects.map(q => q[1])), z1 = Math.max(...r.rects.map(q => q[3]));
+            this.wipe(this.shell.floors.filter(m => m.userData.roomId === r.id), to, from, this.touchOr(new THREE.Vector3((x0 + x1) / 2, 0, (z0 + z1) / 2), Math.hypot(x1 - x0, z1 - z0) / 2 + 0.5), Math.hypot(x1 - x0, z1 - z0) + 1);
+          }
+          if (was.wall && was.wall !== d.wallFinish) { const b = planBounds(d.plan); this.wipe(this.shell.walls, d.wallFinish, was.wall, this.touchOr(new THREE.Vector3((b.x0 + b.x1) / 2, 1.2, (b.z0 + b.z1) / 2), this.radius + 2), this.radius * 2 + 4, 1.1); }
+        }
+      }
       if (planChanged) {
         const b = planBounds(d.plan), rad = Math.max(4, Math.hypot(b.x1 - b.x0, b.z1 - b.z0) / 2);
         if (first || Math.abs(rad - this.radius) > 0.01) { this.radius = rad; this.goal = this.home(); if (first) this.cam = { ...this.goal }; }
         const sc = this.sun.shadow.camera; sc.left = sc.bottom = -rad - 3; sc.right = sc.top = rad + 3; sc.near = 1; sc.far = rad * 6 + 60; sc.updateProjectionMatrix();
       }
     }
-    const L = LIGHTS[d.light] ?? LIGHTS.morning, b = planBounds(d.plan), cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2;
-    this.sun.color.set(L.sun); this.sun.intensity = L.si; this.sun.target.position.set(cx, 0, cz);
-    this.sun.position.set(cx + L.dir[0] * (this.radius * 2 + 30), L.dir[1] * (this.radius * 2 + 30), cz + L.dir[2] * (this.radius * 2 + 30));
-    this.hemi.color.set(L.sky); this.hemi.groundColor.set(L.gnd); this.hemi.intensity = L.hi; (this.scene.background as THREE.Color).set(L.bg);
+    if (d.light !== this.lightKey) {
+      const to = lightOf(d.light); this.lightKey = d.light;
+      if (this.lightTween) this.tweens.delete(this.lightTween);
+      if (!this.light || this.still) this.light = to;
+      else {   // the sun travels to its new place over about a second
+        const cur = this.light, from = copyLight(cur); let t = 0;
+        this.lightTween = dt => {
+          t = Math.min(1, t + dt / 1.1); const e = t * t * (3 - 2 * t);
+          cur.dir.lerpVectors(from.dir, to.dir, e); cur.sun.lerpColors(from.sun, to.sun, e); cur.sky.lerpColors(from.sky, to.sky, e); cur.gnd.lerpColors(from.gnd, to.gnd, e); cur.bg.lerpColors(from.bg, to.bg, e);
+          cur.si = from.si + (to.si - from.si) * e; cur.hi = from.hi + (to.hi - from.hi) * e; cur.lamp = from.lamp + (to.lamp - from.lamp) * e; cur.env = from.env + (to.env - from.env) * e; this.applyLight(); return t < 1;
+        };
+        this.tweens.add(this.lightTween);
+      }
+    }
+    this.applyLight();
 
     const seen = new Set<string>();
     for (const it of d.items) {
       const p = PRODUCT[it.sku]; if (!p) continue; seen.add(it.id);
       const fin = JSON.stringify(it.fin); let o = this.objs.get(it.id);
+      const existed = !!o, before: Record<string, string> | null = o && o.sku === it.sku && o.fin !== fin ? JSON.parse(o.fin) : null;
       if (o && (o.sku !== it.sku || o.fin !== fin)) { this.dropObj(it.id); o = undefined; }
-      if (!o) { const g = buildItem(p, it.fin); g.userData.sku = it.sku; g.traverse(m => { m.userData.itemId = it.id; }); this.itemsG.add(g); o = { g, sku: it.sku, fin }; this.objs.set(it.id, o); }
-      o.g.position.set(it.x, 0, it.z); o.g.rotation.y = it.r;
+      const built = !o;
+      if (!o) {
+        const g = buildItem(p, it.fin); g.userData.sku = it.sku; g.traverse(m => { m.userData.itemId = it.id; }); this.itemsG.add(g); o = { g, sku: it.sku, fin }; this.objs.set(it.id, o);
+        if (p.lamp && this.itemsG.children.filter(c => c.userData.lamp).length < 6) { const l = new THREE.PointLight('#ffc58a', 0, 6, 1.8); l.position.set(p.lamp[0], p.lamp[1], p.lamp[2]); l.userData.strength = p.lamp[3]; g.add(l); g.userData.lamp = l; }
+      }
+      o.g.position.x = it.x; o.g.position.z = it.z; o.g.rotation.y = it.r;
+      if (built && !first && !this.still) {
+        if (!before) this.pop(o.g, !existed);   // a new piece drops in
+        else {                                  // a refinished part: the new finish spreads across it
+          o.g.updateMatrixWorld(true); const size = Math.hypot(p.w, p.d, p.h);
+          for (const k in p.roles) { const from = before[k] ?? p.roles[k].def, to = it.fin[k] ?? p.roles[k].def; if (from === to) continue; const meshes: THREE.Mesh[] = []; o.g.traverse(m => { if ((m as THREE.Mesh).isMesh && m.userData.role === k) meshes.push(m as THREE.Mesh); }); this.wipe(meshes, to, from, this.touchOr(new THREE.Vector3(it.x, p.h * 0.6, it.z), size), size + 0.4, 0.55); }
+        }
+      }
     }
     for (const id of [...this.objs.keys()]) if (!seen.has(id)) this.dropObj(id);
 
+    this.applyLight();
     this.syncOutline(d.items.find(i => i.id === s.sel));
+    this.syncHover(d.items.find(i => i.id === this.hoverId && i.id !== s.sel));
     if ((s.placing ?? '') !== (this.ghost?.sku ?? '')) this.setGhost(s.placing);
     this.canvas.style.cursor = s.placing ? 'crosshair' : '';
     this.dirty = true;
   }
-  private dropObj(id: string) { const o = this.objs.get(id); if (!o) return; this.itemsG.remove(o.g); disposeItem(o.g); this.objs.delete(id); }
+  private dropObj(id: string) {
+    const o = this.objs.get(id); if (!o) return;
+    const f = this.fades.get(id); if (f) { f.mats.forEach(m => m.dispose()); this.fades.delete(id); }
+    this.itemsG.remove(o.g); disposeItem(o.g); this.objs.delete(id);
+  }
+  /** the last point touched, if recent and within `reach` of where it would be used; otherwise the fallback */
+  private touchOr(fallback: THREE.Vector3, reach: number): THREE.Vector3 {
+    const t = this.touched; return t && performance.now() - t.at < 1500 && t.p.distanceTo(fallback) <= reach ? t.p.clone() : fallback;
+  }
+  /** let a new finish spread over `meshes` from `centre`, showing the old one until the front has passed */
+  private wipe(meshes: THREE.Mesh[], toId: string, fromId: string, centre: THREE.Vector3, reach: number, seconds = 0.8) {
+    if (!meshes.length || !FINISHES[toId] || !FINISHES[fromId]) return;
+    const { mat, radius } = wipeMaterial(toId, fromId, centre), real = meshes.map(m => m.material); let t = 0;
+    meshes.forEach(m => { m.material = mat; m.userData.wiping = true; });
+    this.tweens.add(dt => {
+      t = Math.min(1, t + dt / seconds); radius.value = (t * t * (3 - 2 * t)) * (reach + 0.8);
+      if (t < 1) return true;
+      meshes.forEach((m, i) => { if (m.material === mat) m.material = real[i]; delete m.userData.wiping; }); mat.dispose(); this.dirty = true; return false;
+    });
+  }
+  /** one or two ceiling lights per room, largest rooms first: they come on in the evening and at night */
+  private buildRoomLights(plan: Plan) {
+    this.roomLights.clear();
+    const rooms = [...plan.rooms].map(r => ({ r, q: r.rects.reduce((a, c) => ((c[2] - c[0]) * (c[3] - c[1]) > (a[2] - a[0]) * (a[3] - a[1]) ? c : a)) })).sort((a, b) => (b.q[2] - b.q[0]) * (b.q[3] - b.q[1]) - (a.q[2] - a.q[0]) * (a.q[3] - a.q[1]));
+    const y = Math.min(plan.height - 0.3, 2.5); let left = 9;
+    for (const { q } of rooms) {
+      if (left <= 0) break;
+      const w = q[2] - q[0], d = q[3] - q[1], area = w * d, two = area > 30 && left >= 2, long = w >= d;
+      for (const k of two ? [0.27, 0.73] : [0.5]) {
+        const l = new THREE.PointLight('#ffd2a0', 0, Math.max(6, Math.sqrt(area) * 1.5), 1.9);
+        l.position.set(long ? q[0] + w * k : q[0] + w / 2, y, long ? q[1] + d / 2 : q[1] + d * k); l.userData.strength = Math.min(two ? 24 : 15, 5 + area * (two ? 0.17 : 0.3)); this.roomLights.add(l); left--;
+      }
+    }
+  }
+  private applyLight() {
+    const L = this.light; if (!L) return;
+    this.scene.environmentIntensity = L.env; X.shade.emissiveIntensity = 0.15 + L.lamp * 2.4;
+    // lights that are off are hidden, so daytime scenes do not pay for them
+    this.roomLights.visible = L.lamp > 0.002;
+    for (const l of this.roomLights.children as THREE.PointLight[]) l.intensity = (l.userData.strength as number) * L.lamp;
+    for (const g of this.itemsG.children) { const l = g.userData.lamp as THREE.PointLight | undefined; if (l) l.intensity = (l.userData.strength as number) * (0.12 + L.lamp * 0.88); }
+    const b = planBounds(useStore.getState().design.plan), cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2, far = this.radius * 2 + 30;
+    this.sun.color.copy(L.sun); this.sun.intensity = L.si; this.sun.target.position.set(cx, 0, cz);
+    this.sun.position.set(cx + L.dir.x * far, L.dir.y * far, cz + L.dir.z * far);
+    this.hemi.color.copy(L.sky); this.hemi.groundColor.copy(L.gnd); this.hemi.intensity = L.hi; (this.scene.background as THREE.Color).copy(L.bg);
+  }
+  private pop(g: THREE.Group, isNew: boolean) {
+    const from = isNew ? 0.55 : 0.94, dur = isNew ? 0.32 : 0.2; let t = 0; g.scale.setScalar(from);
+    this.tweens.add(dt => { t = Math.min(1, t + dt / dur); const e = 1 - Math.pow(1 - t, 3), over = isNew ? 1 + Math.sin(t * Math.PI) * 0.07 : 1; g.scale.setScalar((from + (1 - from) * e) * over); return t < 1; });
+  }
+  /** the piece being dragged floats a little above the floor and settles when let go */
+  private liftTween = (dt: number) => {
+    let active = !!this.lifted; const k = 1 - Math.exp(-dt * 18);
+    for (const [id, o] of this.objs) { const ty = id === this.lifted ? 0.1 : 0, y = o.g.position.y; if (Math.abs(ty - y) > 0.002) { o.g.position.y = y + (ty - y) * k; active = true; } else o.g.position.y = ty; }
+    return active;
+  };
+  private ring(p: Product, color: string, opacity: number, t = 0.035): THREE.Mesh {
+    const hw = p.w / 2 + 0.06, hd = p.d / 2 + 0.06;
+    const sh = new THREE.Shape([new THREE.Vector2(-hw, -hd), new THREE.Vector2(hw, -hd), new THREE.Vector2(hw, hd), new THREE.Vector2(-hw, hd)]);
+    sh.holes.push(new THREE.Path([new THREE.Vector2(-hw + t, -hd + t), new THREE.Vector2(-hw + t, hd - t), new THREE.Vector2(hw - t, hd - t), new THREE.Vector2(hw - t, -hd + t)]));
+    const g = new THREE.ShapeGeometry(sh); g.rotateX(-Math.PI / 2);
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true, opacity })); m.renderOrder = 10; this.scene.add(m); return m;
+  }
+  private setHover(id: string | null) {
+    if (id === this.hoverId) return; this.hoverId = id;
+    const s = useStore.getState(); this.syncHover(s.design.items.find(i => i.id === id && i.id !== s.sel)); this.dirty = true;
+  }
+  private syncHover(it: Item | undefined) {
+    if (this.hoverMesh) { this.scene.remove(this.hoverMesh); this.hoverMesh.geometry.dispose(); this.hoverMesh = null; }
+    if (!it || this.drag?.kind === 'item') return;
+    this.hoverMesh = this.ring(PRODUCT[it.sku], '#1c1b19', 0.45, 0.022); this.hoverMesh.position.set(it.x, 0.02, it.z); this.hoverMesh.rotation.y = it.r;
+  }
 
   private syncOutline(it: Item | undefined) {
     const key = it ? `${it.sku}` : '';
     if (key !== this.outlineKey) {
       if (this.outline) { this.scene.remove(this.outline); this.outline.geometry.dispose(); this.outline = null; }
       this.outlineKey = key;
-      if (it) {
-        const p = PRODUCT[it.sku], hw = p.w / 2 + 0.06, hd = p.d / 2 + 0.06, t = 0.035;
-        const sh = new THREE.Shape([new THREE.Vector2(-hw, -hd), new THREE.Vector2(hw, -hd), new THREE.Vector2(hw, hd), new THREE.Vector2(-hw, hd)]);
-        sh.holes.push(new THREE.Path([new THREE.Vector2(-hw + t, -hd + t), new THREE.Vector2(-hw + t, hd - t), new THREE.Vector2(hw - t, hd - t), new THREE.Vector2(hw - t, -hd + t)]));
-        const g = new THREE.ShapeGeometry(sh); g.rotateX(-Math.PI / 2);
-        this.outline = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: ACCENT, depthTest: false, transparent: true, opacity: 0.95 })); this.outline.renderOrder = 10; this.scene.add(this.outline);
-      }
+      if (it) this.outline = this.ring(PRODUCT[it.sku], ACCENT, 0.95);
     }
     if (it && this.outline) { this.outline.position.set(it.x, 0.02, it.z); this.outline.rotation.y = it.r; }
   }
@@ -227,6 +451,7 @@ export class Engine {
     return hit ? (hit.object.userData.itemId as string) ?? null : null;
   }
   private down(e: PointerEvent) {
+    this.intro = false; this.camRate = 11;
     this.canvas.setPointerCapture(e.pointerId); this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (this.pointers.size === 2) { const [a, b] = [...this.pointers.values()]; this.pinch = Math.hypot(a.x - b.x, a.y - b.y); this.drag = { kind: 'pan', sx: (a.x + b.x) / 2, sy: (a.y + b.y) / 2, lx: (a.x + b.x) / 2, ly: (a.y + b.y) / 2, moved: true }; return; }
     const s = useStore.getState(), base = { sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, moved: false };
@@ -245,11 +470,11 @@ export class Engine {
       if (this.pinch > 0) this.goal.dist = clamp(this.goal.dist * (this.pinch / dist), 3, this.radius * 9); this.pinch = dist;
       this.pan(mx - dg.lx, my - dg.ly); dg.lx = mx; dg.ly = my; return;
     }
-    if (!dg) { if (this.ghost) { const p = this.floorPoint(e); if (p) this.updateGhost(p.x, p.z); } else this.canvas.style.cursor = this.pickItem(e) ? 'grab' : ''; return; }
+    if (!dg) { if (this.ghost) { const p = this.floorPoint(e); if (p) this.updateGhost(p.x, p.z); } else { const id = this.pickItem(e); this.setHover(id); this.canvas.style.cursor = id ? 'grab' : ''; } return; }
     const far = Math.hypot(e.clientX - dg.sx, e.clientY - dg.sy) > 5;
     if (dg.kind === 'item') {
       if (!dg.moved && !far) return;
-      if (!dg.moved) { dg.moved = true; s.checkpoint(); this.canvas.style.cursor = 'grabbing'; }
+      if (!dg.moved) { dg.moved = true; s.checkpoint(); this.canvas.style.cursor = 'grabbing'; this.setHover(null); if (!this.still) { this.lifted = dg.id; this.tweens.add(this.liftTween); } }
       const it = s.design.items.find(i => i.id === dg.id), p = this.floorPoint(e); if (!it || !p) return;
       const w = worldOf(s.design), t = snapTarget(w, it, p.x + dg.ox, p.z + dg.oz, it.r, { walls: s.snap, items: s.snap }), m = resolveMove(w, it, t);
       if (m && (m.x !== it.x || m.z !== it.z || m.r !== it.r)) s.moveItem(it.id, m.x, m.z, m.r);
@@ -263,7 +488,7 @@ export class Engine {
   }
   private up(e: PointerEvent, cancelled = false) {
     this.pointers.delete(e.pointerId); const dg = this.drag; this.pinch = 0;
-    if (this.pointers.size) return; this.drag = null; this.canvas.style.cursor = useStore.getState().placing ? 'crosshair' : '';
+    if (this.pointers.size) return; this.drag = null; this.lifted = null; this.canvas.style.cursor = useStore.getState().placing ? 'crosshair' : '';
     if (!dg || cancelled || dg.moved) return;
     const s = useStore.getState();
     if (dg.kind === 'item') return;
@@ -277,7 +502,7 @@ export class Engine {
     }
     // a click on empty floor selects the room under it
     this.aim(e); const hit = this.shell ? this.ray.intersectObjects(this.shell.floors, false)[0] : null;
-    if (hit) s.selectRoom(hit.object.userData.roomId as string); else { s.select(null); s.selectRoom(null); }
+    if (hit) { this.touched = { p: hit.point.clone(), at: performance.now() }; s.selectRoom(hit.object.userData.roomId as string); } else { s.select(null); s.selectRoom(null); }
   }
   private pan(dx: number, dy: number) {
     const k = (this.goal.dist * Math.tan((this.camera.fov * Math.PI) / 360) * 2) / this.H, c = Math.cos(this.goal.az), s = Math.sin(this.goal.az), f = 1 / Math.max(0.35, Math.sin(this.goal.el));
@@ -286,7 +511,7 @@ export class Engine {
     this.goal.tx = clamp(this.goal.tx, b.x0 - m, b.x1 + m); this.goal.tz = clamp(this.goal.tz, b.z0 - m, b.z1 + m); this.dirty = true;
   }
   private wheel(e: WheelEvent) {
-    e.preventDefault(); const before = this.floorPoint(e);
+    e.preventDefault(); this.intro = false; this.camRate = 11; const before = this.floorPoint(e);
     const f = Math.exp(clamp(e.deltaY, -120, 120) * (e.ctrlKey ? 0.01 : 0.0016)), d1 = clamp(this.goal.dist * f, 3, this.radius * 9), k = 1 - d1 / this.goal.dist;
     // keep the spot under the pointer in place while zooming
     if (before && Math.abs(k) > 1e-5) { this.goal.tx += (before.x - this.goal.tx) * k; this.goal.tz += (before.z - this.goal.tz) * k; }
@@ -297,11 +522,15 @@ export class Engine {
   /* ───────── loop ───────── */
   private frame() {
     const now = performance.now(), dt = Math.min(0.05, (now - this.last) / 1000); this.last = now;
-    const k = 1 - Math.exp(-dt * 11), c = this.cam, g = this.goal; let moving = false;
+    const k = 1 - Math.exp(-dt * this.camRate), c = this.cam, g = this.goal; let moving = false;
     for (const key of ['az', 'el', 'dist', 'tx', 'tz'] as const) { const d = g[key] - c[key]; if (Math.abs(d) > 1e-4) { c[key] += d * k; moving = true; } else c[key] = g[key]; }
-    if (!moving && !this.dirty) return;
+    if (!moving && this.introPlaying) { this.intro = this.introPlaying = false; this.camRate = 11; }
+    let animating = false;
+    for (const t of [...this.tweens]) { if (t(dt)) animating = true; else this.tweens.delete(t); }
+    if ((moving || this.dirty || animating || this.fades.size) && this.updateFades(dt)) animating = true;
+    if (!moving && !this.dirty && !animating && !this.wallsMoving) return;
     this.placeCamera();
-    this.shell?.update(useStore.getState().wallMode, Math.sin(c.az), Math.cos(c.az), c.el > 1.25);
+    this.wallsMoving = this.shell?.update(useStore.getState().wallMode, Math.sin(c.az), Math.cos(c.az), c.el > 1.25, this.still ? 1 : dt) ?? false;
     this.composer.render(); this.dirty = false;
     this.frameFns.forEach(fn => fn());
   }
