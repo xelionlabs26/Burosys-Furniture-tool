@@ -5,16 +5,17 @@ import { GST_RATE, inrPlain, SALES_EMAIL, type Customer, type Quote } from './qu
 export interface QuotePdf { blob: Blob; filename: string }
 
 /** A4 quotation: header, customer, a picture of the layout, the item table, totals and terms. */
-export function makeQuotePdf(q: Quote, c: Customer, number: string, shot: { url: string; w: number; h: number } | null, pics: Record<string, string> = {}): QuotePdf {
+export function makeQuotePdf(q: Quote, c: Customer, number: string, shot: { url: string; w: number; h: number } | null, pics: Record<string, string> = {}, logo: { url: string; w: number; h: number } | null = null): QuotePdf {
   const doc = new jsPDF({ unit: 'mm', format: 'a4' }), M = 14, W = 210 - M * 2;
   const date = new Date(), fmt = (d: Date) => d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
   const until = new Date(date.getTime() + 30 * 864e5);
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(22); doc.setTextColor(20); doc.text('BUROSYS', M, 20);
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(110); doc.text('Workspace furniture', M, 25);
+  if (logo) doc.addImage(logo.url, 'PNG', M, 13.2, 44, (44 * logo.h) / logo.w, undefined, 'FAST');
+  else { doc.setFont('helvetica', 'bold'); doc.setFontSize(22); doc.setTextColor(0); doc.text('BUROSYS.', M, 20); }
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(117); doc.text('WORKSPACE FURNITURE', M, 26, { charSpace: 0.4 });
   doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.setTextColor(20); doc.text('Indicative quotation', 210 - M, 17, { align: 'right' });
   doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(90);
   doc.text([`No. ${number}`, `Date ${fmt(date)}`, `Valid until ${fmt(until)}`], 210 - M, 22, { align: 'right' });
-  doc.setDrawColor(210); doc.line(M, 34, 210 - M, 34);
+  doc.setDrawColor(0); doc.setLineWidth(0.4); doc.line(M, 34, 210 - M, 34); doc.setLineWidth(0.2);
 
   // the customer's details are optional: print only what was given
   const who = [c.name, c.company, [c.email, c.phone].filter(Boolean).join('  ·  '), c.city].map(s => s.trim()).filter(Boolean);

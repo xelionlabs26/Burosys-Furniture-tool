@@ -16,7 +16,7 @@ import { buildItem, disposeItem, loadModels, onModelLoaded } from './models.ts';
 import { buildShell, type Shell } from './shell.ts';
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
-const ACCENT = '#d2622a';
+const ACCENT = '#ff5733';   // Burosys accent orange
 const GHOST_OK = new THREE.MeshStandardMaterial({ color: '#f4efe6', transparent: true, opacity: 0.72, roughness: 0.9, depthWrite: false });
 const GHOST_BAD = new THREE.MeshStandardMaterial({ color: '#d64a35', transparent: true, opacity: 0.55, roughness: 0.9, depthWrite: false });
 
@@ -24,8 +24,8 @@ const GHOST_BAD = new THREE.MeshStandardMaterial({ color: '#d64a35', transparent
 // throw their shadows across the floors towards the viewer.
 // `lamp` is how far the electric light is turned up (ceiling lights in each room, and lamps), `env` the soft fill.
 const LIGHTS = {
-  morning: { dir: [0.62, 0.66, -0.36], sun: '#fff0db', si: 4.2, sky: '#e9eeff', gnd: '#a89c8c', hi: 0.55, bg: '#ebe6dd', lamp: 0, env: 0.2 },
-  noon: { dir: [0.22, 1, -0.3], sun: '#ffffff', si: 4.2, sky: '#eef3ff', gnd: '#b3ab9f', hi: 0.66, bg: '#edeae4', lamp: 0, env: 0.2 },
+  morning: { dir: [0.62, 0.66, -0.36], sun: '#fff0db', si: 4.2, sky: '#e9eeff', gnd: '#a89c8c', hi: 0.55, bg: '#ecebe9', lamp: 0, env: 0.2 },
+  noon: { dir: [0.22, 1, -0.3], sun: '#ffffff', si: 4.2, sky: '#eef3ff', gnd: '#b3ab9f', hi: 0.66, bg: '#efefef', lamp: 0, env: 0.2 },
   evening: { dir: [-0.66, 0.42, -0.6], sun: '#ffb877', si: 4.0, sky: '#c6caea', gnd: '#85715f', hi: 0.46, bg: '#e6d6c6', lamp: 0.3, env: 0.18 },
   night: { dir: [-0.45, 0.8, 0.4], sun: '#8ea3e6', si: 0.45, sky: '#44538a', gnd: '#12151f', hi: 0.2, bg: '#131a2a', lamp: 1, env: 0.04 },
 } as const;

@@ -49,6 +49,7 @@ Both endpoints have a small per-instance rate limit. Before pointing real traffi
 | `src/ui/` | Start screen, 2D plan editor, 3D studio, quotation dialog |
 | `src/quote/` | Quotation maths and PDF |
 | `api/` | Plan reader (Claude) |
+| `public/brand/` | The Burosys wordmark, taken from burosys.com. Colours are the site's office palette, set at the top of `src/ui/styles.css`. |
 
 ## Catalogue: what is real and what is a placeholder
 

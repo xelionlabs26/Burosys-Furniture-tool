@@ -3,6 +3,7 @@ import { DetectError, detectPlan, readPlanFile, refineDetection } from '../inges
 import { detectedToPlan } from '../model/planTools.ts';
 import { useStore } from '../state/store.ts';
 import { Icon } from './icons.tsx';
+import { Wordmark } from './Wordmark.tsx';
 
 type Phase = { k: 'idle' } | { k: 'busy'; text: string } | { k: 'error'; text: string };
 
@@ -40,7 +41,7 @@ export function Start() {
   const busy = phase.k === 'busy';
   return (
     <main className="start">
-      <header className="start-top"><span className="wordmark">Burosys</span><span className="tag">Space Planner</span></header>
+      <header className="start-top"><Wordmark /><span className="tag">Space Planner</span></header>
       <section className="start-body">
         <div className="start-copy">
           <h1>See your office furnished before you order.</h1>

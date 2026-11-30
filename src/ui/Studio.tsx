@@ -8,6 +8,7 @@ import { renderThumbs } from '../three/models.ts';
 import { swatchCss } from '../three/textures.ts';
 import { Icon } from './icons.tsx';
 import { QuoteDialog } from './QuoteDialog.tsx';
+import { Wordmark } from './Wordmark.tsx';
 
 let engine: Engine | null = null;
 export const getEngine = () => engine;
@@ -65,7 +66,7 @@ function Dock({ onQuote }: { onQuote: () => void }) {
     <aside className="dock card" aria-label="Planner">
       <header className="dock-head">
         <div className="dock-top">
-          <div className="brandline"><span className="wordmark sm">Burosys</span><span className="tag">Space Planner</span></div>
+          <div className="brandline"><Wordmark small /><span className="tag">Space Planner</span></div>
           <div className="dock-actions">
             <button className="btn sm" onClick={() => a.setStage('plan')} title="Check or correct rooms, doors, windows and scale"><Icon name="edit" size={15} />Edit plan</button>
             <button className="btn sm" onClick={startNew} title="Upload a different floor plan" aria-label="New plan"><Icon name="upload" size={15} /><span className="lbl">New plan</span></button>
