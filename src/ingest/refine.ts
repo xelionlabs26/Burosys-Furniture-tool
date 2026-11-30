@@ -61,10 +61,57 @@ function snapEdge(m: Uint8Array, w: number, h: number, e: Edge, tol: number, thi
   return pick ? pick.centre : null;
 }
 
-/** Move every room edge onto the wall drawn nearest to it. Coordinates stay 0–1000. */
-export function snapToWalls(det: DetectedPlan, g: Gray): { det: DetectedPlan; snapped: number; edges: number } {
+/**
+ * Slide the whole reading so that its room edges fall on drawn walls. A reading is often right in
+ * shape but displaced, typically by the blank margin around the drawing; edge-by-edge snapping
+ * cannot recover that, a search over whole-plan shifts can. Works on a coarse copy of the wall mask.
+ */
+export function registerToWalls(det: DetectedPlan, w: number, h: number, mask: Uint8Array): { det: DetectedPlan; dx: number; dy: number } {
+  const f = Math.max(1, Math.round(Math.max(w, h) / 420)), cw = Math.ceil(w / f), ch = Math.ceil(h / f);
+  const raw = new Uint8Array(cw * ch);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (mask[y * w + x]) raw[((y / f) | 0) * cw + ((x / f) | 0)] = 1;
+  const cm = new Uint8Array(cw * ch);   // one coarse pixel of slack either way
+  for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) if (raw[y * cw + x]) for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const a = x + i, b = y + j; if (a >= 0 && b >= 0 && a < cw && b < ch) cm[b * cw + a] = 1; }
+  const edges: { hz: boolean; at: number; a: number; b: number }[] = [];
+  for (const r of det.rooms) for (const q of r.rects) {
+    const x0 = (Math.min(q.x0, q.x1) / 1000) * cw, x1 = (Math.max(q.x0, q.x1) / 1000) * cw, y0 = (Math.min(q.y0, q.y1) / 1000) * ch, y1 = (Math.max(q.y0, q.y1) / 1000) * ch;
+    if (x1 - x0 < 3 || y1 - y0 < 3) continue;
+    edges.push({ hz: true, at: y0, a: x0, b: x1 }, { hz: true, at: y1, a: x0, b: x1 }, { hz: false, at: x0, a: y0, b: y1 }, { hz: false, at: x1, a: y0, b: y1 });
+  }
+  if (edges.length < 8) return { det, dx: 0, dy: 0 };
+  const score = (dx: number, dy: number) => {
+    let s = 0;
+    for (const e of edges) {
+      const c = Math.round(e.at + (e.hz ? dy : dx)), a = Math.round(e.a + (e.hz ? dx : dy)), b = Math.round(e.b + (e.hz ? dx : dy));
+      if (c < 0 || c >= (e.hz ? ch : cw)) continue;
+      let hit = 0; const lim = e.hz ? cw : ch;
+      for (let t = Math.max(0, a); t <= Math.min(lim - 1, b); t++) hit += e.hz ? cm[c * cw + t] : cm[t * cw + c];
+      s += hit / Math.max(1, b - a + 1);
+    }
+    return s / edges.length;
+  };
+  const R = Math.round(Math.max(cw, ch) * 0.18), s0 = score(0, 0);
+  let best = { s: s0, dx: 0, dy: 0, d: 0 };
+  for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+    const s = score(dx, dy), d = Math.hypot(dx, dy);
+    if (s > best.s + 1e-9 || (Math.abs(s - best.s) <= 1e-9 && d < best.d)) best = { s, dx, dy, d };
+  }
+  // only move the plan for a clear gain; a reading already on its walls stays where it is
+  if (best.d === 0 || best.s < s0 + 0.1 || best.s < 0.3) return { det, dx: 0, dy: 0 };
+  const sx = ((best.dx * f) / w) * 1000, sy = ((best.dy * f) / h) * 1000;
+  return {
+    det: { ...det,
+      rooms: det.rooms.map(r => ({ ...r, rects: r.rects.map(q => ({ x0: q.x0 + sx, y0: q.y0 + sy, x1: q.x1 + sx, y1: q.y1 + sy })) })),
+      openings: det.openings.map(o => ({ ...o, x: o.x + sx, y: o.y + sy })) },
+    dx: best.dx * f, dy: best.dy * f,
+  };
+}
+
+/** Line the reading up with the drawing: slide it into place if displaced, then move every room edge onto the nearest wall. Coordinates stay 0–1000. */
+export function snapToWalls(input: DetectedPlan, g: Gray): { det: DetectedPlan; snapped: number; edges: number; shift: [number, number] } {
   const wm = wallMask(g);
-  if (!wm) return { det, snapped: 0, edges: 0 };
+  if (!wm) return { det: input, snapped: 0, edges: 0, shift: [0, 0] };
+  const reg = registerToWalls(input, g.w, g.h, wm.mask), det = reg.det;
   const { w, h } = g, X = (v: number) => (v / 1000) * w, Y = (v: number) => (v / 1000) * h;
   const tol = Math.max(8, Math.max(w, h) * 0.035, wm.thick * 3);
   let snapped = 0, edges = 0;
@@ -80,7 +127,7 @@ export function snapToWalls(det: DetectedPlan, g: Gray): { det: DetectedPlan; sn
     if (nx1 - nx0 < 4 || ny1 - ny0 < 4) continue;   // never collapse a room
     q.x0 = (nx0 / w) * 1000; q.x1 = (nx1 / w) * 1000; q.y0 = (ny0 / h) * 1000; q.y1 = (ny1 / h) * 1000;
   }
-  return { det: { ...det, rooms }, snapped, edges };
+  return { det: { ...det, rooms }, snapped, edges, shift: [reg.dx, reg.dy] };
 }
 
 /**

@@ -100,7 +100,12 @@ export const useStore = create<State>((set, get) => {
       edit(d => ({ ...d, floors: defaultsFor(d.plan, d.floors), items: d.items.filter(i => roomAt(d.plan.rooms, i.x, i.z)) }), false);
       set({ stage: 'studio', sel: null, selRoom: null, placing: null }); save();
     },
-    reset: () => { try { localStorage.removeItem(KEY); } catch { /* ignore */ } set({ stage: 'start', design: emptyDesign(), bg: null, planNote: null, sel: null, selRoom: null, placing: null, past: [], future: [] }); },
+    reset: () => {
+      try { localStorage.removeItem(KEY); } catch { /* ignore */ }
+      set({ stage: 'start', design: emptyDesign(), bg: null, planNote: null, sel: null, selRoom: null, placing: null, past: [], future: [] });
+      // a tab left open keeps running the version it loaded; starting over is the moment to pick up the current one
+      if (typeof location !== 'undefined') location.reload();
+    },
 
     select: id => set({ sel: id, selRoom: null, placing: id ? null : get().placing }),
     selectRoom: id => set({ selRoom: id, sel: null }),
