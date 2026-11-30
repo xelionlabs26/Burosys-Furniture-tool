@@ -153,3 +153,20 @@ test('an open side builds no wall and does not block furniture', () => {
   const fps: Record<string, Footprint> = { cab: { w: 0.9, d: 0.45 } };
   assert.equal(blockedBy({ plan: p, walls: deriveWalls(p), items: [], fp: k => fps[k] }, { id: 'n', sku: 'cab' }, 6, 2, 0), null);
 });
+
+test('a displaced reading is slid back onto its walls before snapping', () => {
+  const g = drawing(), n = (x0: number, y0: number, x1: number, y1: number) => ({ x0: x0 / 0.4, y0: y0 / 0.3, x1: x1 / 0.4, y1: y1 / 0.3 });
+  // the right shape, but 45 px left and 38 px up: more than edge snapping alone can reach
+  const off = (q: [number, number, number, number]) => n(q[0] - 45, q[1] - 38, q[2] - 45, q[3] - 38);
+  const det: DetectedPlan = { image_width_m: 10, scale_basis: '', scale_confidence: 'low', notes: '', rooms: [
+    { name: 'A', type: 'open', rects: [off([42, 41, 198, 258])] }, { name: 'B', type: 'cabin', rects: [off([202, 43, 357, 262])] }],
+    openings: [{ kind: 'door', x: (200 - 45) / 0.4, y: (150 - 38) / 0.3, width: 30, orientation: 'vertical' }] };
+  const out = snapToWalls(det, g);
+  assert.ok(Math.abs(out.shift[0] - 45) <= 4 && Math.abs(out.shift[1] - 38) <= 4, `shift ${out.shift}`);
+  const px = (q: { x0: number; y0: number; x1: number; y1: number }) => [q.x0 * 0.4, q.y0 * 0.3, q.x1 * 0.4, q.y1 * 0.3].map(Math.round);
+  assert.deepEqual(px(out.det.rooms[0].rects[0]), [40, 40, 200, 260]);
+  assert.deepEqual(px(out.det.rooms[1].rects[0]), [200, 40, 360, 260]);
+  assert.ok(Math.abs(out.det.openings[0].x * 0.4 - 200) <= 4, 'openings move with the rooms');
+  // a reading already in place is not moved
+  assert.deepEqual(snapToWalls({ ...det, rooms: [{ name: 'A', type: 'open', rects: [n(42, 41, 198, 258)] }, { name: 'B', type: 'cabin', rects: [n(202, 43, 357, 262)] }] }, g).shift, [0, 0]);
+});
