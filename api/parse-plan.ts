@@ -1,0 +1,106 @@
+import Anthropic from '@anthropic-ai/sdk';
+import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
+import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { z } from 'zod';
+
+/**
+ * POST /api/parse-plan  { image: base64, mediaType, widthM? }  →  { plan }
+ * Reads an office floor plan with Claude and returns rooms as rectangles plus doors and windows,
+ * in coordinates normalised to the image (0–1000 on each axis). The browser turns that into metres.
+ */
+const RoomType = z.enum(['open', 'cabin', 'meeting', 'conference', 'reception', 'lounge', 'pantry', 'utility', 'corridor']);
+const Plan = z.object({
+  is_floor_plan: z.boolean().describe('false when the image is not a building floor plan'),
+  image_width_m: z.number().describe('real-world width in metres spanned by the full image, from x = 0 to x = 1000'),
+  scale_basis: z.string().describe('how the scale was found, e.g. "dimension string 12000 across the north wall" or "estimated from door widths"'),
+  scale_confidence: z.enum(['high', 'medium', 'low']),
+  rooms: z.array(z.object({
+    name: z.string(),
+    type: RoomType,
+    rects: z.array(z.object({ x0: z.number(), y0: z.number(), x1: z.number(), y1: z.number() })),
+  })),
+  openings: z.array(z.object({
+    kind: z.enum(['door', 'glassdoor', 'window', 'glazing']),
+    x: z.number(), y: z.number(),
+    width: z.number().describe('length of the opening along its wall, in the same 0–1000 units of that axis'),
+    orientation: z.enum(['horizontal', 'vertical']).describe('direction in which the wall it sits on runs across the image'),
+  })),
+  notes: z.string().describe('one or two short sentences for the user about anything uncertain or simplified'),
+});
+
+const SYSTEM = `You convert drawings of office floor plans into a simple room model for a 3D space planner. A person will check and correct your result in a 2D editor, so aim for a faithful, clean first pass.
+
+Coordinate system: normalised to the image. x runs from 0 at the left edge to 1000 at the right edge; y runs from 0 at the top edge to 1000 at the bottom edge. The two axes are normalised separately.
+
+Rooms
+- Describe every enclosed or clearly distinct usable space: open work areas, cabins, meeting and conference rooms, reception, lounges, pantry, corridors and lobbies, stores, server rooms and toilets (use "utility" for stores, server rooms, toilets and similar).
+- Each room is one or more axis-aligned rectangles. Use two or three rectangles for L- or T-shaped rooms. If walls are slightly angled or curved, approximate with rectangles.
+- Measure to the centre-line of the walls so that neighbouring rooms share an edge exactly: use the identical number on both rooms for a shared wall. Rooms must not overlap, and there must be no gap between rooms that share a wall.
+- Leave out lift shafts, stair cores, ducts, balconies outside the office and anything outside the tenancy.
+- Name rooms from the labels on the drawing where they exist; otherwise give a plain name such as "Open office" or "Cabin 2".
+- Types: open (open-plan work area), cabin (private office), meeting (small meeting room, up to about 8 people), conference (large meeting or board room), reception, lounge (breakout or waiting), pantry (pantry, café, cafeteria), utility, corridor (passage or lobby).
+
+Openings
+- List doors, glass doors, windows and full-height glass partitions ("glazing"). Give the centre point on the wall line and the width along the wall.
+- orientation is the direction the wall runs: "horizontal" for a wall drawn left-to-right, "vertical" for one drawn top-to-bottom.
+- Only list openings you can see. Do not invent windows.
+
+Scale
+- image_width_m is the real distance covered by the whole image width. Work it out from dimension strings, a scale bar or a stated scale when the drawing has them, and say which in scale_basis. Dimensions on Indian drawings are usually millimetres, or feet and inches.
+- With no dimensions, estimate from door widths (a single door is about 0.9 m) or furniture, and set scale_confidence to "low".
+
+If the image is not a floor plan, set is_floor_plan to false, return empty rooms and openings, and say what the image shows in notes.`;
+
+const hits = new Map<string, number[]>();
+function limited(ip: string, max = 8, windowMs = 10 * 60_000): boolean {
+  const now = Date.now(), list = (hits.get(ip) ?? []).filter(t => now - t < windowMs);
+  list.push(now); hits.set(ip, list); if (hits.size > 5000) hits.clear();
+  return list.length > max;
+}
+
+export default async function handler(req: VercelRequest, res: VercelResponse) {
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Use POST.' });
+  if (!process.env.ANTHROPIC_API_KEY) return res.status(501).json({ error: 'Automatic plan reading is not configured (ANTHROPIC_API_KEY is missing).' });
+  const ip = String(req.headers['x-forwarded-for'] ?? req.socket?.remoteAddress ?? 'unknown').split(',')[0].trim();
+  if (limited(ip)) return res.status(429).json({ error: 'Too many plans in a short time. Please try again in a few minutes.' });
+
+  const { image, mediaType, widthM } = (req.body ?? {}) as { image?: string; mediaType?: string; widthM?: number };
+  if (typeof image !== 'string' || image.length < 200 || image.length > 6_000_000) return res.status(400).json({ error: 'Send the plan as a base64 image under 4 MB.' });
+  if (mediaType !== 'image/jpeg' && mediaType !== 'image/png') return res.status(400).json({ error: 'Only JPEG or PNG images are accepted.' });
+  const known = typeof widthM === 'number' && widthM > 1 && widthM < 2000 ? widthM : null;
+
+  const client = new Anthropic();
+  const effort = (['low', 'medium', 'high'] as const).find(e => e === process.env.PLAN_EFFORT) ?? 'medium';
+  try {
+    const msg = await client.beta.messages.parse({
+      model: process.env.PLAN_MODEL || 'claude-opus-5-5',
+      max_tokens: 16000,
+      betas: ['server-side-fallback-2026-07-01'],
+      fallbacks: 'default',
+      system: SYSTEM,
+      output_config: { effort, format: betaZodOutputFormat(Plan) },
+      messages: [{
+        role: 'user',
+        content: [
+          { type: 'image', source: { type: 'base64', media_type: mediaType, data: image } },
+          { type: 'text', text: known
+            ? `Read this office floor plan. The drawing comes from a CAD file, so the scale is known: the full image width is exactly ${known.toFixed(3)} m. Return that value as image_width_m with scale_confidence "high".`
+            : 'Read this office floor plan.' },
+        ],
+      }],
+    });
+    if (msg.stop_reason === 'refusal') return res.status(422).json({ error: 'This image could not be processed. Try another export of the plan, or trace it by hand.' });
+    const plan = msg.parsed_output;
+    if (!plan) return res.status(502).json({ error: 'The plan reader returned an incomplete answer. Please try again.' });
+    if (!plan.is_floor_plan || !plan.rooms.length) return res.status(422).json({ error: `That does not look like a floor plan. ${plan.notes}`.trim() });
+    if (known) plan.image_width_m = known;
+    return res.status(200).json({ plan });
+  } catch (err) {
+    if (err instanceof Anthropic.RateLimitError) return res.status(429).json({ error: 'The plan reader is busy. Please try again in a minute.' });
+    if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) { console.error('parse-plan: API key rejected'); return res.status(501).json({ error: 'Automatic plan reading is not configured correctly.' }); }
+    if (err instanceof Anthropic.BadRequestError) { console.error('parse-plan: bad request', err.message); return res.status(400).json({ error: 'The plan image could not be read. Try a JPG or PDF export.' }); }
+    if (err instanceof Anthropic.APIError) { console.error('parse-plan: API error', err.status, err.message); return res.status(502).json({ error: 'The plan reader is unavailable right now. Please try again.' }); }
+    console.error('parse-plan: unexpected', err);
+    return res.status(500).json({ error: 'Something went wrong while reading the plan.' });
+  }
+}

@@ -1,0 +1,114 @@
+import type { Opening, OpeningKind, Plan, Rect, Room } from './types.ts';
+
+export interface WallOp { id: string; kind: OpeningKind; s: number; w: number }
+
+export interface WallSeg {
+  id: string;
+  hz: boolean;
+  c: number;
+  a0: number;
+  a1: number;
+  /** true when only one side has a room */
+  ext: boolean;
+  /** for exterior walls: +1 if outside is the +side (greater z for hz, greater x otherwise), −1 if the −side */
+  nOut: -1 | 0 | 1;
+  /** room id on the +side and on the −side */
+  rooms: [string | null, string | null];
+  t: number;
+  /** openings on this segment, s = start position along the wall (absolute coordinate) */
+  ops: WallOp[];
+}
+
+export const EXT_T = 0.2;
+export const INT_T = 0.1;
+const R = (v: number) => Math.round(v * 1000) / 1000;
+
+export function roomAt(rooms: Room[], x: number, z: number): Room | null {
+  for (const r of rooms) for (const q of r.rects) if (x > q[0] && x < q[2] && z > q[1] && z < q[3]) return r;
+  return null;
+}
+
+export function planBounds(plan: Plan): { x0: number; z0: number; x1: number; z1: number; empty: boolean } {
+  let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+  for (const r of plan.rooms) for (const q of r.rects) {
+    x0 = Math.min(x0, q[0]); z0 = Math.min(z0, q[1]); x1 = Math.max(x1, q[2]); z1 = Math.max(z1, q[3]);
+  }
+  if (x0 > x1) return { x0: 0, z0: 0, x1: 12, z1: 8, empty: true };
+  return { x0, z0, x1, z1, empty: false };
+}
+
+export const rectArea = (q: Rect) => (q[2] - q[0]) * (q[3] - q[1]);
+export const roomArea = (r: Room) => r.rects.reduce((a, q) => a + rectArea(q), 0);
+export const planArea = (p: Plan) => p.rooms.reduce((a, r) => a + roomArea(r), 0);
+
+/**
+ * Walls are derived from the rooms, never stored: every rectangle edge becomes a wall
+ * unless the same room lies on both sides of it. A wall is split wherever the pair of
+ * neighbouring rooms changes, and it is exterior when one side has no room.
+ */
+export function deriveWalls(plan: Plan): WallSeg[] {
+  const lines = new Map<string, { hz: boolean; c: number; iv: [number, number][] }>();
+  const add = (hz: boolean, c: number, a: number, b: number) => {
+    const k = (hz ? 'h' : 'v') + R(c);
+    let l = lines.get(k);
+    if (!l) { l = { hz, c: R(c), iv: [] }; lines.set(k, l); }
+    l.iv.push([R(Math.min(a, b)), R(Math.max(a, b))]);
+  };
+  for (const r of plan.rooms) for (const q of r.rects) {
+    add(true, q[1], q[0], q[2]); add(true, q[3], q[0], q[2]);
+    add(false, q[0], q[1], q[3]); add(false, q[2], q[1], q[3]);
+  }
+  const segs: WallSeg[] = [];
+  const E = 0.02;
+  for (const L of lines.values()) {
+    const pts = [...new Set(L.iv.flat())].sort((a, b) => a - b);
+    let cur: WallSeg | null = null;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a0 = pts[i], a1 = pts[i + 1];
+      if (a1 - a0 < 0.01) continue;
+      const m = (a0 + a1) / 2;
+      if (!L.iv.some(([a, b]) => m > a && m < b)) { cur = null; continue; }
+      const rp = L.hz ? roomAt(plan.rooms, m, L.c + E) : roomAt(plan.rooms, L.c + E, m);
+      const rn = L.hz ? roomAt(plan.rooms, m, L.c - E) : roomAt(plan.rooms, L.c - E, m);
+      if ((rp && rn && rp.id === rn.id) || (!rp && !rn)) { cur = null; continue; }
+      const pid = rp ? rp.id : null, nid = rn ? rn.id : null;
+      if (cur && cur.rooms[0] === pid && cur.rooms[1] === nid && Math.abs(cur.a1 - a0) < 1e-6) { cur.a1 = a1; continue; }
+      const ext = !(rp && rn);
+      cur = { id: '', hz: L.hz, c: L.c, a0, a1, ext, nOut: !rp ? 1 : !rn ? -1 : 0, rooms: [pid, nid], t: ext ? EXT_T : INT_T, ops: [] };
+      segs.push(cur);
+    }
+  }
+  for (const s of segs) {
+    s.id = `${s.hz ? 'h' : 'v'}${s.c}:${s.a0}`;
+    const len = s.a1 - s.a0;
+    for (const o of plan.openings) {
+      if (o.hz !== s.hz || Math.abs(o.c - s.c) > 0.08 || o.u <= s.a0 || o.u >= s.a1) continue;
+      const w = Math.min(o.w, len - 0.4);
+      if (w < 0.4) continue;
+      const start = Math.min(Math.max(o.u - w / 2, s.a0 + 0.2), s.a1 - w - 0.2);
+      s.ops.push({ id: o.id, kind: o.kind, s: start, w });
+    }
+    s.ops.sort((a, b) => a.s - b.s);
+    // drop overlaps: the earlier opening wins
+    s.ops = s.ops.filter((o, i, arr) => i === 0 || o.s >= arr[i - 1].s + arr[i - 1].w + 0.05);
+  }
+  return segs;
+}
+
+/** Openings that no longer sit on any wall (after rooms were moved) */
+export function orphanOpenings(plan: Plan, segs = deriveWalls(plan)): Opening[] {
+  const used = new Set(segs.flatMap(s => s.ops.map(o => o.id)));
+  return plan.openings.filter(o => !used.has(o.id));
+}
+
+/** nearest wall to a point, for dropping openings in the 2D editor */
+export function nearestWall(segs: WallSeg[], x: number, z: number, maxDist = 0.6): { seg: WallSeg; u: number; dist: number } | null {
+  let best: { seg: WallSeg; u: number; dist: number } | null = null;
+  for (const s of segs) {
+    const along = s.hz ? x : z, across = s.hz ? z : x;
+    if (along < s.a0 || along > s.a1) continue;
+    const d = Math.abs(across - s.c);
+    if (d <= maxDist && (!best || d < best.dist)) best = { seg: s, u: along, dist: d };
+  }
+  return best;
+}

@@ -1,0 +1,222 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { FINISHES, finishesOf } from '../catalog/finishes.ts';
+import { CATEGORIES, PRODUCT, PRODUCTS, SITE, type CategoryId, type Product } from '../catalog/products.ts';
+import { ROOM_TYPES } from '../model/types.ts';
+import { buildQuote, inr } from '../quote/quote.ts';
+import { useStore } from '../state/store.ts';
+import { Engine } from '../three/engine.ts';
+import { renderThumbs } from '../three/models.ts';
+import { swatchCss } from '../three/textures.ts';
+import { Icon } from './icons.tsx';
+import { QuoteDialog } from './QuoteDialog.tsx';
+
+let engine: Engine | null = null;
+export const getEngine = () => engine;
+
+const thumbs: Record<string, string> = {};
+let thumbsStarted = false;
+const thumbSubs = new Set<() => void>();
+function useThumbs() {
+  const [, bump] = useState(0);
+  useEffect(() => {
+    const on = () => bump(n => n + 1); thumbSubs.add(on);
+    if (!thumbsStarted) { thumbsStarted = true; setTimeout(() => void renderThumbs(PRODUCTS, (sku, url) => { thumbs[sku] = url; thumbSubs.forEach(f => f()); }), 250); }
+    return () => { thumbSubs.delete(on); };
+  }, []);
+  return thumbs;
+}
+const priceLabel = (p: Product) => p.price == null ? 'On request' : inr(p.price);
+const CHAIRS = PRODUCTS.filter(p => p.tuck);
+
+function Swatches({ ids, value, onPick }: { ids: string[]; value: string; onPick: (id: string) => void }) {
+  return <div className="swatches">{ids.map(id => <button key={id} className={'sw' + (id === value ? ' on' : '')} style={{ background: swatchCss(id) }} title={FINISHES[id]?.name} aria-label={FINISHES[id]?.name} aria-pressed={id === value} onClick={() => onPick(id)} />)}</div>;
+}
+
+/* ───────── right-hand dock ───────── */
+function Dock({ onQuote }: { onQuote: () => void }) {
+  const design = useStore(s => s.design), placing = useStore(s => s.placing), selRoom = useStore(s => s.selRoom), wallMode = useStore(s => s.wallMode), snap = useStore(s => s.snap);
+  const a = useStore.getState();
+  const [tab, setTab] = useState<'furnish' | 'finishes' | 'view'>('furnish');
+  const [cat, setCat] = useState<CategoryId>('workstations');
+  const [q, setQ] = useState('');
+  const pics = useThumbs();
+  const quote = useMemo(() => buildQuote(design), [design]);
+  const shown = useMemo(() => { const s = q.trim().toLowerCase(); return PRODUCTS.filter(p => s ? p.name.toLowerCase().includes(s) : p.cat === cat); }, [q, cat]);
+  const room = design.plan.rooms.find(r => r.id === selRoom);
+  useEffect(() => { if (selRoom) setTab('finishes'); }, [selRoom]);
+
+  return (
+    <aside className="dock card" aria-label="Planner">
+      <header className="dock-head">
+        <div className="brandline"><span className="wordmark sm">Burosys</span><span className="tag">Space Planner</span></div>
+        <div className="kpis">
+          <div><b>{quote.area.toFixed(0)} m²</b><span>{(quote.area * 10.764).toFixed(0)} sq ft</span></div>
+          <div><b>{quote.seats}</b><span>seats</span></div>
+          <div><b>{quote.pieces}</b><span>pieces</span></div>
+        </div>
+        <nav className="tabs" role="tablist">
+          {(['furnish', 'finishes', 'view'] as const).map(t => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t === 'furnish' ? 'Furnish' : t === 'finishes' ? 'Finishes' : 'View'}</button>)}
+        </nav>
+      </header>
+
+      <div className="dock-body">
+        {tab === 'furnish' && <>
+          <div className="search"><Icon name="search" size={16} /><input placeholder="Search furniture" value={q} onChange={e => setQ(e.target.value)} aria-label="Search furniture" />{q && <button onClick={() => setQ('')} aria-label="Clear search"><Icon name="close" size={14} /></button>}</div>
+          {!q && <div className="chips">{CATEGORIES.map(c => <button key={c.id} className={cat === c.id ? 'on' : ''} onClick={() => setCat(c.id)}>{c.label}</button>)}</div>}
+          <p className="hint">{placing ? `Click in a room to place ${PRODUCT[placing].name}. R turns it, Esc finishes.` : 'Pick a piece, then click in a room to place it.'}</p>
+          <div className="grid">
+            {shown.map(p => (
+              <button key={p.sku} className={'tile' + (placing === p.sku ? ' on' : '')} onClick={() => a.setPlacing(placing === p.sku ? null : p.sku)} title={p.name}>
+                <span className="pic">{pics[p.sku] ? <img src={pics[p.sku]} alt="" /> : <span className="ph" />}</span>
+                <span className="nm">{p.name}</span>
+                <span className={'pr' + (p.price == null ? ' req' : '')}>{priceLabel(p)}</span>
+              </button>
+            ))}
+            {!shown.length && <p className="muted">Nothing matches “{q}”.</p>}
+          </div>
+        </>}
+
+        {tab === 'finishes' && <>
+          <section>
+            <h3>Floor</h3>
+            {room ? <>
+              <p className="hint">{room.name} · {ROOM_TYPES[room.type].label}</p>
+              <Swatches ids={finishesOf('floor').map(f => f.id)} value={design.floors[room.id]} onPick={id => a.setFloor(room.id, id)} />
+              <p className="picked">{FINISHES[design.floors[room.id]]?.name}</p>
+              <button className="link" onClick={() => a.setFloor(room.id, design.floors[room.id], true)}>Use this floor in every room</button>
+            </> : <p className="hint">Click a floor in the 3D view to choose its finish.</p>}
+          </section>
+          <section>
+            <h3>Walls</h3>
+            <Swatches ids={finishesOf('paint').map(f => f.id)} value={design.wallFinish} onPick={a.setWallFinish} />
+            <p className="picked">{FINISHES[design.wallFinish]?.name}</p>
+          </section>
+          <section><h3>Furniture</h3><p className="hint">Select a piece in the 3D view to change its top, fabric or frame.</p></section>
+        </>}
+
+        {tab === 'view' && <>
+          <section><h3>Light</h3><div className="seg">{(['morning', 'noon', 'evening'] as const).map(l => <button key={l} className={design.light === l ? 'on' : ''} onClick={() => a.setLight(l)}>{l[0].toUpperCase() + l.slice(1)}</button>)}</div></section>
+          <section><h3>Walls</h3><div className="seg">{([['cut', 'Cut-away'], ['up', 'All up'], ['down', 'All down']] as const).map(([k, n]) => <button key={k} className={wallMode === k ? 'on' : ''} onClick={() => a.setWallMode(k)}>{n}</button>)}</div><p className="hint">Cut-away lowers the walls between you and the rooms.</p></section>
+          <section><h3>Snapping</h3><label className="check"><input type="checkbox" checked={snap} onChange={a.toggleSnap} />Snap to walls and to neighbouring pieces</label></section>
+          <section><h3>Plan</h3>
+            <button className="btn wide" onClick={() => a.setStage('plan')}><Icon name="edit" size={16} />Edit floor plan</button>
+            <button className="btn wide" disabled={!design.items.length} onClick={() => { if (confirm('Remove all furniture from this plan?')) a.clearItems(); }}><Icon name="trash" size={16} />Remove all furniture</button>
+            <button className="btn wide" onClick={() => { if (confirm('Start again with a new plan? This design will be cleared.')) a.reset(); }}><Icon name="upload" size={16} />Start with a new plan</button>
+          </section>
+        </>}
+      </div>
+
+      <footer className="dock-foot">
+        <div className="total"><span>Indicative total, before GST</span><b>{inr(quote.subtotal)}</b>{quote.onRequest > 0 && <small>+ {quote.onRequest} piece{quote.onRequest > 1 ? 's' : ''} priced on request</small>}</div>
+        <button className="btn primary big" disabled={!design.items.length} onClick={onQuote}>Get quotation<Icon name="arrow" size={18} /></button>
+      </footer>
+    </aside>
+  );
+}
+
+/* ───────── card beside the selected piece ───────── */
+function ItemCard() {
+  const sel = useStore(s => s.sel), items = useStore(s => s.design.items), chairSku = useStore(s => s.chairSku);
+  const it = items.find(i => i.id === sel), ref = useRef<HTMLDivElement>(null), a = useStore.getState();
+  useEffect(() => {
+    if (!it || !engine) return;
+    const place = () => {
+      const el = ref.current, p = PRODUCT[it.sku]; if (!el || !engine || !p) return;
+      const cur = useStore.getState().design.items.find(i => i.id === it.id); if (!cur) return;
+      const s = engine.project(cur.x, p.h * 0.6, cur.z), W = innerWidth, H = innerHeight, w = el.offsetWidth, h = el.offsetHeight;
+      if (W < 760) { el.style.transform = ''; return; }
+      const left = s.x + 70 + w > W - 400 ? s.x - 70 - w : s.x + 70;
+      el.style.transform = `translate(${Math.round(Math.max(12, Math.min(W - w - 12, left)))}px, ${Math.round(Math.max(12, Math.min(H - h - 84, s.y - h / 2)))}px)`;
+    };
+    place(); return engine.onFrame(place);
+  }, [it?.id, it?.sku]);
+  const [chairPick, setChairPick] = useState<string | null>(null);
+  useEffect(() => setChairPick(null), [it?.id]);
+  if (!it) return null;
+  const p = PRODUCT[it.sku], same = items.filter(i => i.sku === it.sku).length;
+  // café tables start with a café chair; everything else starts with the chair used last
+  const chair = chairPick ?? (p.cat === 'cafe' ? 'cane' : chairSku);
+  return (
+    <div className="item-card card" ref={ref} role="dialog" aria-label={p.name}>
+      <header><div><b>{p.name}</b><span>{priceLabel(p)}{p.lead ? ` · ${p.lead}` : ''}</span></div><button className="x" onClick={() => a.select(null)} aria-label="Close"><Icon name="close" size={16} /></button></header>
+      {p.note && <p className="cardnote">{p.note}</p>}
+      {p.generic && <p className="cardnote">Planning piece. Burosys will confirm the model and price.</p>}
+      {Object.entries(p.roles).map(([k, r]) => (
+        <div className="role" key={k}><div className="rolehead"><span>{r.label}</span><em>{FINISHES[it.fin[k] ?? r.def]?.name}</em></div><Swatches ids={r.options} value={it.fin[k] ?? r.def} onPick={id => a.setFinish(it.id, k, id)} /></div>
+      ))}
+      {same > 1 && Object.keys(p.roles).length > 0 && <button className="link" onClick={() => { for (const k of Object.keys(p.roles)) a.setFinish(it.id, k, it.fin[k] ?? p.roles[k].def, true); a.say(`Finish applied to all ${same}`); }}>Use these finishes on all {same}</button>}
+      {p.slots && <div className="chairs">
+        <label className="field">Chairs for this piece<select value={chair} onChange={e => { setChairPick(e.target.value); if (p.cat !== 'cafe') useStore.setState({ chairSku: e.target.value }); }}>{CHAIRS.map(c => <option key={c.sku} value={c.sku}>{c.name} · {priceLabel(c)}</option>)}</select></label>
+        <button className="btn wide" onClick={() => a.addChairs(it.id, chair)}><Icon name="chair" size={16} />Add {p.slots.length} chair{p.slots.length > 1 ? 's' : ''}</button>
+      </div>}
+      <div className="acts">
+        <button onClick={() => a.rotateItem(it.id, Math.PI / 2)}><Icon name="rotate" size={18} />Turn</button>
+        <button onClick={() => a.duplicateItem(it.id)}><Icon name="copy" size={18} />Copy</button>
+        <button onClick={() => a.removeItem(it.id)}><Icon name="trash" size={18} />Delete</button>
+      </div>
+      {p.slug && <a className="link" href={`${SITE}/products/${p.slug}`} target="_blank" rel="noreferrer">View on burosys.com</a>}
+    </div>
+  );
+}
+
+/* ───────── toolbar ───────── */
+function Toolbar() {
+  const canUndo = useStore(s => s.past.length > 0), canRedo = useStore(s => s.future.length > 0), wallMode = useStore(s => s.wallMode), snap = useStore(s => s.snap);
+  const a = useStore.getState(), [top, setTop] = useState(false);
+  const B = ({ icon, tip, on, off, onClick }: { icon: string; tip: string; on?: boolean; off?: boolean; onClick: () => void }) => <button className={'ib' + (on ? ' on' : '')} disabled={off} title={tip} aria-label={tip} onClick={onClick}><Icon name={icon} /></button>;
+  return (
+    <div className="toolbar card" role="toolbar" aria-label="View tools">
+      <B icon="undo" tip="Undo (Ctrl+Z)" off={!canUndo} onClick={a.undo} />
+      <B icon="redo" tip="Redo (Ctrl+Shift+Z)" off={!canRedo} onClick={a.redo} />
+      <i />
+      <B icon="centre" tip="Recentre the view" onClick={() => { setTop(false); engine?.recentre(); }} />
+      <B icon={top ? 'cube' : 'plan'} tip={top ? 'Back to 3D view' : 'Top view'} on={top} onClick={() => { engine?.topView(!top); setTop(!top); }} />
+      <B icon="walls" tip={`Walls: ${wallMode === 'cut' ? 'cut-away' : wallMode === 'up' ? 'all up' : 'all down'} (click to change)`} onClick={() => a.setWallMode(wallMode === 'cut' ? 'up' : wallMode === 'up' ? 'down' : 'cut')} />
+      <B icon="magnet" tip={snap ? 'Snapping on' : 'Snapping off'} on={snap} onClick={a.toggleSnap} />
+      <i />
+      <B icon="edit" tip="Edit floor plan" onClick={() => a.setStage('plan')} />
+      <B icon="camera" tip="Save a picture" onClick={() => { if (!engine) return; const l = document.createElement('a'); l.download = 'burosys-office-plan.png'; l.href = engine.snapshot('image/png'); l.click(); a.say('Picture saved to your downloads'); }} />
+    </div>
+  );
+}
+
+export function Studio() {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [ready, setReady] = useState(false), [quoteOpen, setQuoteOpen] = useState(false);
+  const empty = useStore(s => s.design.items.length === 0), placing = useStore(s => s.placing);
+
+  useEffect(() => {
+    const e = engine = new Engine(canvas.current!);
+    if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__planner = { engine: e, store: useStore };
+    const inset = () => innerWidth >= 760 ? e.setInset(392, 0) : e.setInset(0, Math.round(innerHeight * 0.5)); inset(); addEventListener('resize', inset);
+    setReady(true);
+    return () => { removeEventListener('resize', inset); e.dispose(); engine = null; };
+  }, []);
+
+  useEffect(() => {
+    const key = (ev: KeyboardEvent) => {
+      if ((ev.target as HTMLElement).closest('input,select,textarea') || quoteOpen) return;
+      const s = useStore.getState(), k = ev.key.toLowerCase(), mod = ev.ctrlKey || ev.metaKey;
+      if (k === 'escape') { if (s.placing) s.setPlacing(null); else { s.select(null); s.selectRoom(null); } }
+      else if (k === 'r' && !mod) { const dr = ev.shiftKey ? Math.PI / 12 : Math.PI / 2; if (s.placing) engine?.rotateGhost(dr); else if (s.sel) s.rotateItem(s.sel, dr); }
+      else if ((k === 'delete' || k === 'backspace') && s.sel) { ev.preventDefault(); s.removeItem(s.sel); }
+      else if (mod && k === 'z') { ev.preventDefault(); if (ev.shiftKey) s.redo(); else s.undo(); }
+      else if (mod && k === 'y') { ev.preventDefault(); s.redo(); }
+      else if (mod && k === 'd' && s.sel) { ev.preventDefault(); s.duplicateItem(s.sel); }
+    };
+    addEventListener('keydown', key); return () => removeEventListener('keydown', key);
+  }, [quoteOpen]);
+
+  return (
+    <div className="studio">
+      <canvas ref={canvas} className="gl" />
+      {ready && <>
+        {empty && !placing && <div className="coach card"><b>Your office in 3D</b><span>Drag to turn the view, scroll to zoom, right-drag to slide. Pick a piece on the right and click in a room to place it.</span></div>}
+        <Toolbar />
+        <ItemCard />
+        <Dock onQuote={() => setQuoteOpen(true)} />
+        {quoteOpen && <QuoteDialog onClose={() => setQuoteOpen(false)} />}
+      </>}
+    </div>
+  );
+}
