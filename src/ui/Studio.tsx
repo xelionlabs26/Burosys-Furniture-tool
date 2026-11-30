@@ -48,7 +48,10 @@ function Dock({ onQuote }: { onQuote: () => void }) {
   return (
     <aside className="dock card" aria-label="Planner">
       <header className="dock-head">
-        <div className="brandline"><span className="wordmark sm">Burosys</span><span className="tag">Space Planner</span></div>
+        <div className="dock-top">
+          <div className="brandline"><span className="wordmark sm">Burosys</span><span className="tag">Space Planner</span></div>
+          <button className="btn sm" onClick={() => a.setStage('plan')} title="Check or correct rooms, doors, windows and scale"><Icon name="edit" size={15} />Edit plan</button>
+        </div>
         <div className="kpis">
           <div><b>{quote.area.toFixed(0)} m²</b><span>{(quote.area * 10.764).toFixed(0)} sq ft</span></div>
           <div><b>{quote.seats}</b><span>seats</span></div>
@@ -163,19 +166,20 @@ function ItemCard() {
 function Toolbar() {
   const canUndo = useStore(s => s.past.length > 0), canRedo = useStore(s => s.future.length > 0), wallMode = useStore(s => s.wallMode), snap = useStore(s => s.snap);
   const a = useStore.getState(), [top, setTop] = useState(false);
-  const B = ({ icon, tip, on, off, onClick }: { icon: string; tip: string; on?: boolean; off?: boolean; onClick: () => void }) => <button className={'ib' + (on ? ' on' : '')} disabled={off} title={tip} aria-label={tip} onClick={onClick}><Icon name={icon} /></button>;
+  const B = ({ icon, label, tip, on, off, onClick }: { icon: string; label: string; tip: string; on?: boolean; off?: boolean; onClick: () => void }) =>
+    <button className={'ib' + (on ? ' on' : '')} disabled={off} title={tip} aria-label={tip} onClick={onClick}><Icon name={icon} /><span>{label}</span></button>;
   return (
     <div className="toolbar card" role="toolbar" aria-label="View tools">
-      <B icon="undo" tip="Undo (Ctrl+Z)" off={!canUndo} onClick={a.undo} />
-      <B icon="redo" tip="Redo (Ctrl+Shift+Z)" off={!canRedo} onClick={a.redo} />
+      <B icon="undo" label="Undo" tip="Undo (Ctrl+Z)" off={!canUndo} onClick={a.undo} />
+      <B icon="redo" label="Redo" tip="Redo (Ctrl+Shift+Z)" off={!canRedo} onClick={a.redo} />
       <i />
-      <B icon="centre" tip="Recentre the view" onClick={() => { setTop(false); engine?.recentre(); }} />
-      <B icon={top ? 'cube' : 'plan'} tip={top ? 'Back to 3D view' : 'Top view'} on={top} onClick={() => { engine?.topView(!top); setTop(!top); }} />
-      <B icon="walls" tip={`Walls: ${wallMode === 'cut' ? 'cut-away' : wallMode === 'up' ? 'all up' : 'all down'} (click to change)`} onClick={() => a.setWallMode(wallMode === 'cut' ? 'up' : wallMode === 'up' ? 'down' : 'cut')} />
-      <B icon="magnet" tip={snap ? 'Snapping on' : 'Snapping off'} on={snap} onClick={a.toggleSnap} />
+      <B icon="centre" label="Recentre" tip="Recentre the view" onClick={() => { setTop(false); engine?.recentre(); }} />
+      <B icon={top ? 'cube' : 'plan'} label={top ? '3D view' : 'Top view'} tip={top ? 'Back to 3D view' : 'Top view'} on={top} onClick={() => { engine?.topView(!top); setTop(!top); }} />
+      <B icon="walls" label={wallMode === 'cut' ? 'Cut-away' : wallMode === 'up' ? 'Walls up' : 'Walls down'} tip={`Walls: ${wallMode === 'cut' ? 'cut-away' : wallMode === 'up' ? 'all up' : 'all down'} (click to change)`} onClick={() => a.setWallMode(wallMode === 'cut' ? 'up' : wallMode === 'up' ? 'down' : 'cut')} />
+      <B icon="magnet" label={snap ? 'Snap on' : 'Snap off'} tip={snap ? 'Snapping on' : 'Snapping off'} on={snap} onClick={a.toggleSnap} />
       <i />
-      <B icon="edit" tip="Edit floor plan" onClick={() => a.setStage('plan')} />
-      <B icon="camera" tip="Save a picture" onClick={() => { if (!engine) return; const l = document.createElement('a'); l.download = 'burosys-office-plan.png'; l.href = engine.snapshot('image/png'); l.click(); a.say('Picture saved to your downloads'); }} />
+      <B icon="edit" label="Edit plan" tip="Edit floor plan" onClick={() => a.setStage('plan')} />
+      <B icon="camera" label="Picture" tip="Save a picture" onClick={() => { if (!engine) return; const l = document.createElement('a'); l.download = 'burosys-office-plan.png'; l.href = engine.snapshot('image/png'); l.click(); a.say('Picture saved to your downloads'); }} />
     </div>
   );
 }

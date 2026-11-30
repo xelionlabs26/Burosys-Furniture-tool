@@ -69,7 +69,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (mediaType !== 'image/jpeg' && mediaType !== 'image/png') return res.status(400).json({ error: 'Only JPEG or PNG images are accepted.' });
   const known = typeof widthM === 'number' && widthM > 1 && widthM < 2000 ? widthM : null;
 
-  const client = new Anthropic();
+  // An organisation-level key (not tied to a workspace) must name the workspace on every request.
+  const workspace = process.env.ANTHROPIC_WORKSPACE_ID?.trim();
+  const client = new Anthropic(workspace ? { defaultHeaders: { 'anthropic-workspace-id': workspace } } : {});
   const effort = (['low', 'medium', 'high'] as const).find(e => e === process.env.PLAN_EFFORT) ?? 'medium';
   try {
     const msg = await client.beta.messages.parse({
@@ -98,7 +100,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   } catch (err) {
     if (err instanceof Anthropic.RateLimitError) return res.status(429).json({ error: 'The plan reader is busy. Please try again in a minute.' });
     if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) { console.error('parse-plan: API key rejected'); return res.status(501).json({ error: 'Automatic plan reading is not configured correctly.' }); }
-    if (err instanceof Anthropic.BadRequestError) { console.error('parse-plan: bad request', err.message); return res.status(400).json({ error: 'The plan image could not be read. Try a JPG or PDF export.' }); }
+    if (err instanceof Anthropic.BadRequestError) {
+      console.error('parse-plan: bad request', err.message);
+      // a problem with the key or its settings is ours to fix, not the customer's file
+      if (/api key|workspace|model|permission|beta/i.test(err.message)) return res.status(501).json({ error: 'Automatic plan reading is not configured correctly.' });
+      return res.status(400).json({ error: 'The plan image could not be read. Try a JPG or PDF export.' });
+    }
     if (err instanceof Anthropic.APIError) { console.error('parse-plan: API error', err.status, err.message); return res.status(502).json({ error: 'The plan reader is unavailable right now. Please try again.' }); }
     console.error('parse-plan: unexpected', err);
     return res.status(500).json({ error: 'Something went wrong while reading the plan.' });
