@@ -4,7 +4,7 @@ A web tool for Burosys customers: upload an office floor plan, see it as a 3D mo
 
 1. **Plan** — upload a JPG, PNG, PDF or DXF. An AI reader proposes rooms, walls, doors and the scale; the customer checks and corrects it in a 2D editor. They can also trace over the drawing by hand or draw from scratch.
 2. **Furnish** — the plan becomes a 3D model with cut-away walls. Pick a piece, click to place it, drag to move, snap to walls and to neighbouring pieces, choose finishes, add chairs to a desk or table in one click.
-3. **Quote** — an itemised list with GST, a PDF download, and an email to the sales team with the PDF and the layout attached.
+3. **Quote** — an itemised list with GST, downloaded as a PDF quotation. Nothing is emailed or stored on a server.
 
 The design reference was [Roomtone](https://madebysourasith-sudo.github.io/roomtone/); see [`docs/roomtone-reverse-engineering.md`](docs/roomtone-reverse-engineering.md) for what was learned from it. No Roomtone code is used.
 
@@ -26,12 +26,9 @@ Copy `.env.example` to `.env.local` for local work; on Vercel set the same names
 | Variable | Needed for | Without it |
 | --- | --- | --- |
 | `ANTHROPIC_API_KEY` | AI plan reading (`api/parse-plan.ts`) | Uploads open as a tracing background and the customer draws the rooms |
-| `RESEND_API_KEY`, `SALES_EMAIL`, `LEAD_FROM_EMAIL` | Emailing each quotation request to sales (`api/lead.ts`) | The PDF still downloads; the customer is asked to email it themselves |
 | `ANTHROPIC_WORKSPACE_ID` (optional) | Only when the API key is organisation-level rather than created inside a workspace; set it to the workspace ID (`wrkspc_…`) | Such a key is rejected with "not scoped to a workspace" |
 | `PLAN_MODEL` (optional) | A different Claude model for plan reading | `claude-opus-5-5` |
 | `PLAN_EFFORT` (optional) | `low`, `medium` (default) or `high` reading effort | — |
-
-`LEAD_FROM_EMAIL` must be on a domain verified in Resend. `SALES_EMAIL` may be a comma-separated list.
 
 ## Deploy
 
@@ -51,7 +48,7 @@ Both endpoints have a small per-instance rate limit. Before pointing real traffi
 | `src/ingest/files.ts` | Image, PDF and DXF readers |
 | `src/ui/` | Start screen, 2D plan editor, 3D studio, quotation dialog |
 | `src/quote/` | Quotation maths and PDF |
-| `api/` | Plan reader (Claude) and lead email (Resend) |
+| `api/` | Plan reader (Claude) |
 
 ## Catalogue: what is real and what is a placeholder
 

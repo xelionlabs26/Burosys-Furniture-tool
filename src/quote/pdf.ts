@@ -2,7 +2,7 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { GST_RATE, inrPlain, SALES_EMAIL, type Customer, type Quote } from './quote.ts';
 
-export interface QuotePdf { blob: Blob; base64: string; filename: string }
+export interface QuotePdf { blob: Blob; filename: string }
 
 /** A4 quotation: header, customer, a picture of the layout, the item table, totals and terms. */
 export function makeQuotePdf(q: Quote, c: Customer, number: string, shot: { url: string; w: number; h: number } | null): QuotePdf {
@@ -16,10 +16,15 @@ export function makeQuotePdf(q: Quote, c: Customer, number: string, shot: { url:
   doc.text([`No. ${number}`, `Date ${fmt(date)}`, `Valid until ${fmt(until)}`], 210 - M, 22, { align: 'right' });
   doc.setDrawColor(210); doc.line(M, 34, 210 - M, 34);
 
-  doc.setFontSize(8); doc.setTextColor(120); doc.text('PREPARED FOR', M, 41);
-  doc.setFontSize(10.5); doc.setTextColor(20); doc.setFont('helvetica', 'bold'); doc.text(c.name || '—', M, 46.5);
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(70);
-  doc.text([c.company, [c.email, c.phone].filter(Boolean).join('  ·  '), c.city].filter(Boolean), M, 51.5);
+  // the customer's details are optional: print only what was given
+  const who = [c.name, c.company, [c.email, c.phone].filter(Boolean).join('  ·  '), c.city].map(s => s.trim()).filter(Boolean);
+  if (who.length) {
+    doc.setFontSize(8); doc.setTextColor(120); doc.text('PREPARED FOR', M, 41);
+    doc.setFontSize(10.5); doc.setTextColor(20); doc.setFont('helvetica', 'bold'); doc.text(who[0], M, 46.5);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(70);
+    if (who.length > 1) doc.text(who.slice(1), M, 51.5);
+  }
+  doc.setFont('helvetica', 'normal');
   doc.setFontSize(8); doc.setTextColor(120); doc.text('LAYOUT', 130, 41);
   doc.setFontSize(9.5); doc.setTextColor(70);
   doc.text([`Floor area  ${q.area.toFixed(0)} sq m (${(q.area * 10.764).toFixed(0)} sq ft)`, `Seats  ${q.seats}`, `Pieces  ${q.pieces}`], 130, 46.5);
@@ -58,6 +63,5 @@ export function makeQuotePdf(q: Quote, c: Customer, number: string, shot: { url:
 
   const pages = doc.getNumberOfPages();
   for (let i = 1; i <= pages; i++) { doc.setPage(i); doc.setFontSize(7.5); doc.setTextColor(150); doc.text(`${number}  ·  page ${i} of ${pages}`, 210 - M, 292, { align: 'right' }); doc.text('Generated with the Burosys Space Planner', M, 292); }
-  const uri = doc.output('datauristring');
-  return { blob: doc.output('blob'), base64: uri.slice(uri.indexOf(',') + 1), filename: `Burosys-quotation-${number}.pdf` };
+  return { blob: doc.output('blob'), filename: `Burosys-quotation-${number}.pdf` };
 }

@@ -1,25 +1,24 @@
 import { useMemo, useState } from 'react';
-import { buildQuote, GST_RATE, inr, quoteNumber, SALES_EMAIL, type Customer } from '../quote/quote.ts';
+import { buildQuote, GST_RATE, inr, quoteNumber, type Customer } from '../quote/quote.ts';
 import { useStore } from '../state/store.ts';
 import { Icon } from './icons.tsx';
 import { getEngine } from './Studio.tsx';
 
-type Sent = { state: 'idle' } | { state: 'working' } | { state: 'done'; emailed: boolean; number: string; url: string; filename: string };
+type Sent = { state: 'idle' } | { state: 'working' } | { state: 'done'; number: string; url: string; filename: string };
 const EMPTY: Customer = { name: '', company: '', email: '', phone: '', city: '', notes: '' };
 const REMEMBER = 'burosys.planner.contact';
 
+/** The quotation: item list with totals, optional details to print on it, and a PDF download. Nothing leaves the browser. */
 export function QuoteDialog({ onClose }: { onClose: () => void }) {
   const design = useStore(s => s.design);
   const quote = useMemo(() => buildQuote(design), [design]);
-  const [c, setC] = useState<Customer>(() => { try { return { ...EMPTY, ...JSON.parse(localStorage.getItem(REMEMBER) || '{}'), notes: '' }; } catch { return EMPTY; } });
+  const [c, setC] = useState<Customer>(() => { try { const s = JSON.parse(localStorage.getItem(REMEMBER) || '{}'); return { ...EMPTY, name: s.name ?? '', company: s.company ?? '', city: s.city ?? '' }; } catch { return EMPTY; } });
   const [sent, setSent] = useState<Sent>({ state: 'idle' });
   const [err, setErr] = useState('');
   const set = (k: keyof Customer) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setC(v => ({ ...v, [k]: e.target.value }));
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault(); setErr('');
-    if (!c.name.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(c.email.trim()) || c.phone.replace(/\D/g, '').length < 8) { setErr('Please enter your name, a valid email address and a phone number.'); return; }
-    setSent({ state: 'working' });
+  async function download(e: React.FormEvent) {
+    e.preventDefault(); setErr(''); setSent({ state: 'working' });
     try {
       const number = quoteNumber(), eng = getEngine();
       useStore.getState().select(null);
@@ -28,13 +27,8 @@ export function QuoteDialog({ onClose }: { onClose: () => void }) {
       const { makeQuotePdf } = await import('../quote/pdf.ts');
       const pdf = makeQuotePdf(quote, c, number, shot), url = URL.createObjectURL(pdf.blob);
       const a = document.createElement('a'); a.href = url; a.download = pdf.filename; a.click();
-      try { localStorage.setItem(REMEMBER, JSON.stringify({ name: c.name, company: c.company, email: c.email, phone: c.phone, city: c.city })); } catch { /* ignore */ }
-      let emailed = false;
-      try {
-        const res = await fetch('/api/lead', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ number, customer: c, quote, pdf: pdf.base64, design }) });
-        emailed = res.ok;
-      } catch { /* offline or not deployed: the PDF is already with the customer */ }
-      setSent({ state: 'done', emailed, number, url, filename: pdf.filename });
+      try { localStorage.setItem(REMEMBER, JSON.stringify({ name: c.name, company: c.company, city: c.city })); } catch { /* ignore */ }
+      setSent({ state: 'done', number, url, filename: pdf.filename });
     } catch (e2) {
       console.error(e2); setSent({ state: 'idle' }); setErr('The quotation could not be created. Please try again.');
     }
@@ -48,9 +42,7 @@ export function QuoteDialog({ onClose }: { onClose: () => void }) {
           <div className="done">
             <div className="tick"><Icon name="check" size={28} /></div>
             <h3>Quotation {sent.number} is in your downloads</h3>
-            {sent.emailed
-              ? <p>We have also sent it to the Burosys team. They will get in touch to confirm sizes, finishes and the final price.</p>
-              : <p>We could not notify Burosys automatically. Please email the PDF to <a href={`mailto:${SALES_EMAIL}?subject=${encodeURIComponent('Quotation request ' + sent.number)}`}>{SALES_EMAIL}</a> and the team will take it from there.</p>}
+            <p>Prices are indicative. Share the PDF with Burosys to confirm sizes, finishes and the final price.</p>
             <div className="row2"><a className="btn" href={sent.url} download={sent.filename}><Icon name="download" size={16} />Download again</a><button className="btn primary" onClick={onClose}>Back to my plan</button></div>
           </div>
         ) : (
@@ -67,19 +59,16 @@ export function QuoteDialog({ onClose }: { onClose: () => void }) {
               </dl>
               <p className="fine">{quote.onRequest > 0 ? `${quote.onRequest} piece${quote.onRequest > 1 ? 's are' : ' is'} priced on request and not in the total. ` : ''}Prices are indicative, before delivery and installation. Burosys confirms the final quotation after reviewing your site.</p>
             </div>
-            <form className="lead" onSubmit={submit} noValidate>
-              <h3>Where should we send it?</h3>
-              <label className="field">Your name<input required autoComplete="name" value={c.name} onChange={set('name')} /></label>
-              <label className="field">Company<input autoComplete="organization" value={c.company} onChange={set('company')} /></label>
-              <label className="field">Email<input required type="email" autoComplete="email" value={c.email} onChange={set('email')} /></label>
-              <div className="row2">
-                <label className="field">Phone / WhatsApp<input required type="tel" autoComplete="tel" value={c.phone} onChange={set('phone')} /></label>
-                <label className="field">City<input autoComplete="address-level2" value={c.city} onChange={set('city')} /></label>
-              </div>
-              <label className="field">Anything we should know? <span className="muted">(optional)</span><textarea rows={2} value={c.notes} onChange={set('notes')} placeholder="Timeline, handover date, special requirements" /></label>
+            <form className="lead" onSubmit={download} noValidate>
+              <h3>Download your quotation</h3>
+              <p className="fine">Add your details to print them on the PDF, or leave them blank.</p>
+              <label className="field"><span>Name <span className="muted">(optional)</span></span><input autoComplete="name" value={c.name} onChange={set('name')} /></label>
+              <label className="field"><span>Company <span className="muted">(optional)</span></span><input autoComplete="organization" value={c.company} onChange={set('company')} /></label>
+              <label className="field"><span>City <span className="muted">(optional)</span></span><input autoComplete="address-level2" value={c.city} onChange={set('city')} /></label>
+              <label className="field"><span>Note for the quotation <span className="muted">(optional)</span></span><textarea rows={2} value={c.notes} onChange={set('notes')} placeholder="Timeline, handover date, special requirements" /></label>
               {err && <p className="alert" role="alert"><Icon name="warn" size={16} />{err}</p>}
               <button className="btn primary big" disabled={sent.state === 'working' || !quote.lines.length}>{sent.state === 'working' ? 'Preparing your PDF…' : <><Icon name="download" size={18} />Download quotation (PDF)</>}</button>
-              <p className="fine">Your details and this layout are shared with the Burosys sales team so they can follow up on this quotation.</p>
+              <p className="fine">The PDF is created in your browser. Nothing is sent anywhere.</p>
             </form>
           </div>
         )}
