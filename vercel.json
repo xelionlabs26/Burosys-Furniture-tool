@@ -1,0 +1,9 @@
+{
+  "framework": "vite",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "functions": {
+    "api/parse-plan.ts": { "maxDuration": 60 },
+    "api/lead.ts": { "maxDuration": 30 }
+  }
+}

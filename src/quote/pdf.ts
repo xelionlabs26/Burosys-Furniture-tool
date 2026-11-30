@@ -1,0 +1,63 @@
+import { jsPDF } from 'jspdf';
+import autoTable from 'jspdf-autotable';
+import { GST_RATE, inrPlain, SALES_EMAIL, type Customer, type Quote } from './quote.ts';
+
+export interface QuotePdf { blob: Blob; base64: string; filename: string }
+
+/** A4 quotation: header, customer, a picture of the layout, the item table, totals and terms. */
+export function makeQuotePdf(q: Quote, c: Customer, number: string, shot: { url: string; w: number; h: number } | null): QuotePdf {
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' }), M = 14, W = 210 - M * 2;
+  const date = new Date(), fmt = (d: Date) => d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+  const until = new Date(date.getTime() + 30 * 864e5);
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(22); doc.setTextColor(20); doc.text('BUROSYS', M, 20);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(110); doc.text('Workspace furniture', M, 25);
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.setTextColor(20); doc.text('Indicative quotation', 210 - M, 17, { align: 'right' });
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(90);
+  doc.text([`No. ${number}`, `Date ${fmt(date)}`, `Valid until ${fmt(until)}`], 210 - M, 22, { align: 'right' });
+  doc.setDrawColor(210); doc.line(M, 34, 210 - M, 34);
+
+  doc.setFontSize(8); doc.setTextColor(120); doc.text('PREPARED FOR', M, 41);
+  doc.setFontSize(10.5); doc.setTextColor(20); doc.setFont('helvetica', 'bold'); doc.text(c.name || '—', M, 46.5);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(70);
+  doc.text([c.company, [c.email, c.phone].filter(Boolean).join('  ·  '), c.city].filter(Boolean), M, 51.5);
+  doc.setFontSize(8); doc.setTextColor(120); doc.text('LAYOUT', 130, 41);
+  doc.setFontSize(9.5); doc.setTextColor(70);
+  doc.text([`Floor area  ${q.area.toFixed(0)} sq m (${(q.area * 10.764).toFixed(0)} sq ft)`, `Seats  ${q.seats}`, `Pieces  ${q.pieces}`], 130, 46.5);
+
+  let y = 68;
+  if (shot) { const h = Math.min(92, (W * shot.h) / shot.w), w = (h * shot.w) / shot.h; doc.addImage(shot.url, 'JPEG', M + (W - w) / 2, y, w, h, undefined, 'FAST'); y += h + 6; }
+
+  autoTable(doc, {
+    startY: y, margin: { left: M, right: M }, theme: 'plain',
+    head: [['#', 'Item', 'Finish', 'Qty', 'Unit price (INR)', 'Amount (INR)']],
+    body: q.lines.map((l, i) => [String(i + 1), l.name + (l.note ? `\n${l.note}` : '') + (l.lead ? `\nLead time: ${l.lead}` : ''), l.finish || '—', String(l.qty), l.unit == null ? 'On request' : inrPlain(l.unit), l.amount == null ? '—' : inrPlain(l.amount)]),
+    styles: { font: 'helvetica', fontSize: 8.5, cellPadding: { top: 2.2, bottom: 2.2, left: 1.5, right: 1.5 }, textColor: 40, lineColor: 225, lineWidth: { bottom: 0.2 }, valign: 'top' },
+    headStyles: { fontStyle: 'bold', fontSize: 7.5, textColor: 110, lineColor: 150, lineWidth: { bottom: 0.3 } },
+    columnStyles: { 0: { cellWidth: 8 }, 1: { cellWidth: 62 }, 2: { cellWidth: 52, textColor: 100, fontSize: 7.5 }, 3: { cellWidth: 12, halign: 'right' }, 4: { cellWidth: 24, halign: 'right' }, 5: { cellWidth: 24, halign: 'right' } },
+    didParseCell: h => { if (h.section === 'head' && h.column.index >= 3) h.cell.styles.halign = 'right'; },
+  });
+  y = ((doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY) + 6;
+  if (y > 240) { doc.addPage(); y = 20; }
+  const row = (label: string, value: string, bold = false) => { doc.setFont('helvetica', bold ? 'bold' : 'normal'); doc.setFontSize(bold ? 11 : 9.5); doc.setTextColor(bold ? 20 : 70); doc.text(label, 132, y); doc.text(value, 210 - M, y, { align: 'right' }); y += bold ? 7 : 5.5; };
+  row('Subtotal (priced items)', `INR ${inrPlain(q.subtotal)}`);
+  row(`GST @ ${Math.round(GST_RATE * 100)}%`, `INR ${inrPlain(q.gst)}`);
+  doc.setDrawColor(150); doc.line(132, y - 2.5, 210 - M, y - 2.5); y += 2.5;
+  row('Indicative total', `INR ${inrPlain(q.total)}`, true);
+
+  y += 3; doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(110); doc.text('NOTES', M, y); y += 4.5;
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(8.2); doc.setTextColor(80);
+  const notes = [
+    'Prices are indicative, before delivery and installation. A confirmed quotation follows a site review by the Burosys team.',
+    q.onRequest ? `${q.onRequest} piece${q.onRequest > 1 ? 's are' : ' is'} priced on request and ${q.onRequest > 1 ? 'are' : 'is'} not included in the totals above.` : '',
+    'The 3D view is a planning aid: models are representative and sizes are typical. Finishes and dimensions are confirmed with the final quotation.',
+    'Quick Office pieces are made to order; lead times are from order confirmation.',
+    c.notes ? `Customer note: ${c.notes}` : '',
+    `Questions: ${SALES_EMAIL}  ·  www.burosys.com`,
+  ].filter(Boolean);
+  for (const n of notes) { const lines = doc.splitTextToSize(`•  ${n}`, W) as string[]; if (y + lines.length * 4 > 285) { doc.addPage(); y = 20; } doc.text(lines, M, y); y += lines.length * 4 + 1.2; }
+
+  const pages = doc.getNumberOfPages();
+  for (let i = 1; i <= pages; i++) { doc.setPage(i); doc.setFontSize(7.5); doc.setTextColor(150); doc.text(`${number}  ·  page ${i} of ${pages}`, 210 - M, 292, { align: 'right' }); doc.text('Generated with the Burosys Space Planner', M, 292); }
+  const uri = doc.output('datauristring');
+  return { blob: doc.output('blob'), base64: uri.slice(uri.indexOf(',') + 1), filename: `Burosys-quotation-${number}.pdf` };
+}

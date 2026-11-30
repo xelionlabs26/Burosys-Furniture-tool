@@ -1,0 +1,256 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { scalePlan, snapTo } from '../model/planTools.ts';
+import { OPENING_KINDS, ROOM_TYPES, uid, type OpeningKind, type Plan, type Rect, type RoomType } from '../model/types.ts';
+import { deriveWalls, nearestWall, planArea, planBounds, rectArea } from '../model/walls.ts';
+import { useStore } from '../state/store.ts';
+import { Icon } from './icons.tsx';
+
+type Tool = 'select' | 'room' | OpeningKind | 'scale';
+type Sel = { k: 'room'; id: string; ri: number } | { k: 'op'; id: string } | null;
+type Gesture =
+  | { k: 'pan'; sx: number; sy: number; ox: number; oy: number; moved: boolean }
+  | { k: 'move'; id: string; ri: number; start: Rect; px: number; pz: number }
+  | { k: 'resize'; id: string; ri: number; start: Rect; hx: number; hz: number }
+  | { k: 'draw'; x0: number; z0: number }
+  | { k: 'op'; id: string };
+
+const OP_COLOR: Record<OpeningKind, string> = { door: '#c2571f', glassdoor: '#1f8a8f', window: '#2f6fb5', glazing: '#57a9c4' };
+const TOOLS: { id: Tool; label: string; icon: string; tip: string }[] = [
+  { id: 'select', label: 'Select', icon: 'select', tip: 'Move and resize rooms, slide doors and windows' },
+  { id: 'room', label: 'Room', icon: 'room', tip: 'Drag to draw a room' },
+  { id: 'door', label: 'Door', icon: 'door', tip: 'Click a wall to add a door' },
+  { id: 'glassdoor', label: 'Glass door', icon: 'door', tip: 'Click a wall to add a glass door' },
+  { id: 'window', label: 'Window', icon: 'window', tip: 'Click an outside wall to add a window' },
+  { id: 'glazing', label: 'Glass wall', icon: 'glazing', tip: 'Click a wall to add a glass partition' },
+  { id: 'scale', label: 'Set scale', icon: 'ruler', tip: 'Click two points you know the distance between' },
+];
+
+export function PlanEditor() {
+  const plan = useStore(s => s.design.plan), bg = useStore(s => s.bg), note = useStore(s => s.planNote);
+  const canUndo = useStore(s => s.past.length > 0), canRedo = useStore(s => s.future.length > 0);
+  const { setPlan, setBg, enterStudio, undo, redo, reset, say } = useStore.getState();
+  const [draft, setDraft] = useState<Plan | null>(null);
+  const cur = draft ?? plan;
+  const walls = useMemo(() => deriveWalls(cur), [cur]);
+  const [tool, setTool] = useState<Tool>(plan.rooms.length ? 'select' : bg && !bg.scaleKnown ? 'scale' : 'room');
+  const [sel, setSel] = useState<Sel>(null);
+  const [newType, setNewType] = useState<RoomType>('open');
+  const [view, setView] = useState({ k: 40, ox: 60, oy: 60 });
+  const [size, setSize] = useState({ w: 800, h: 600 });
+  const [bgOpacity, setBgOpacity] = useState(0.55);
+  const [hover, setHover] = useState<{ x: number; z: number } | null>(null);
+  const [box, setBox] = useState<Rect | null>(null);
+  const [meas, setMeas] = useState<{ a: [number, number]; b?: [number, number] } | null>(null);
+  const [real, setReal] = useState('');
+  const wrap = useRef<HTMLDivElement>(null), gest = useRef<Gesture | null>(null), fitted = useRef(false);
+
+  // fit the drawing to the canvas once it has a size
+  useEffect(() => {
+    const el = wrap.current; if (!el) return;
+    const ro = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight })); ro.observe(el); return () => ro.disconnect();
+  }, []);
+  useEffect(() => {
+    if (fitted.current || size.w < 50) return; fitted.current = true;
+    const b = planBounds(plan), blank = b.empty && !bg, x1 = Math.max(b.empty ? 0 : b.x1, bg ? bg.wPx * bg.mPerPx : 0, blank ? 30 : 6), z1 = Math.max(b.empty ? 0 : b.z1, bg ? bg.hPx * bg.mPerPx : 0, blank ? 18 : 4);
+    const k = Math.min((size.w - 80) / x1, (size.h - 80) / z1);
+    setView({ k, ox: (size.w - x1 * k) / 2, oy: (size.h - z1 * k) / 2 });
+  }, [size, plan, bg]);
+
+  const X = (x: number) => view.ox + x * view.k, Z = (z: number) => view.oy + z * view.k;
+  const toM = (e: { clientX: number; clientY: number }): [number, number] => { const r = wrap.current!.getBoundingClientRect(); return [(e.clientX - r.left - view.ox) / view.k, (e.clientY - r.top - view.oy) / view.k]; };
+
+  /** snap a coordinate to another room's edge when close, otherwise to the 5 cm grid */
+  const edges = (skip?: { id: string; ri: number }) => { const xs: number[] = [], zs: number[] = []; for (const r of plan.rooms) r.rects.forEach((q, i) => { if (skip && r.id === skip.id && i === skip.ri) return; xs.push(q[0], q[2]); zs.push(q[1], q[3]); }); return { xs, zs }; };
+  const near = (v: number, list: number[]) => { let best = snapTo(v), d = 0.16; for (const c of list) { const dd = Math.abs(c - v); if (dd < d) { d = dd; best = c; } } return best; };
+  const update = (id: string, ri: number, q: Rect) => ({ ...plan, rooms: plan.rooms.map(r => r.id === id ? { ...r, rects: r.rects.map((o, i) => i === ri ? q : o) } : r) });
+
+  function down(e: React.PointerEvent) {
+    (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    const [x, z] = toM(e), t = e.target as SVGElement, pan = (): Gesture => ({ k: 'pan', sx: e.clientX, sy: e.clientY, ox: view.ox, oy: view.oy, moved: false });
+    if (e.button !== 0) { gest.current = pan(); return; }
+    if (tool === 'room') { gest.current = { k: 'draw', x0: near(x, edges().xs), z0: near(z, edges().zs) }; return; }
+    if (tool === 'scale') { setMeas(m => !m || m.b ? { a: [x, z] } : { ...m, b: [x, z] }); return; }
+    if (tool !== 'select') {
+      const hit = nearestWall(walls, x, z, 0.7);
+      if (!hit) { say('Click on a wall to place it'); return; }
+      const o = { id: uid('o'), kind: tool, hz: hit.seg.hz, c: hit.seg.c, u: snapTo(hit.u), w: Math.min(OPENING_KINDS[tool].width, hit.seg.a1 - hit.seg.a0 - 0.5) };
+      if (o.w < 0.5) { say('That wall is too short for it'); return; }
+      setPlan({ ...plan, openings: [...plan.openings, o] }); setSel({ k: 'op', id: o.id }); return;
+    }
+    const op = t.dataset?.op, room = t.dataset?.room, handle = t.dataset?.handle;
+    if (op) { setSel({ k: 'op', id: op }); gest.current = { k: 'op', id: op }; return; }
+    if (handle && sel?.k === 'room') { const [hx, hz] = handle.split(',').map(Number), r = plan.rooms.find(q => q.id === sel.id); if (r) gest.current = { k: 'resize', id: sel.id, ri: sel.ri, start: r.rects[sel.ri], hx, hz }; return; }
+    if (room) { const ri = Number(t.dataset.ri), r = plan.rooms.find(q => q.id === room)!; setSel({ k: 'room', id: room, ri }); gest.current = { k: 'move', id: room, ri, start: r.rects[ri], px: x, pz: z }; return; }
+    gest.current = pan();
+  }
+  function move(e: React.PointerEvent) {
+    const g = gest.current, [x, z] = toM(e); setHover({ x, z });
+    if (!g) return;
+    if (g.k === 'pan') { if (Math.hypot(e.clientX - g.sx, e.clientY - g.sy) > 3) g.moved = true; setView(v => ({ ...v, ox: g.ox + e.clientX - g.sx, oy: g.oy + e.clientY - g.sy })); return; }
+    if (g.k === 'draw') { const ed = edges(); setBox([Math.min(g.x0, near(x, ed.xs)), Math.min(g.z0, near(z, ed.zs)), Math.max(g.x0, near(x, ed.xs)), Math.max(g.z0, near(z, ed.zs))]); return; }
+    if (g.k === 'op') {
+      const o = plan.openings.find(q => q.id === g.id), hit = nearestWall(walls, x, z, 1.2); if (!o || !hit) return;
+      const len = hit.seg.a1 - hit.seg.a0, w = Math.min(o.w, len - 0.5); if (w < 0.5) return;
+      const u = Math.min(Math.max(snapTo(hit.u), hit.seg.a0 + w / 2 + 0.2), hit.seg.a1 - w / 2 - 0.2);
+      setDraft({ ...plan, openings: plan.openings.map(q => q.id === g.id ? { ...q, hz: hit.seg.hz, c: hit.seg.c, u, w } : q) }); return;
+    }
+    const ed = edges({ id: g.id, ri: g.ri }), s = g.start; let q: Rect;
+    if (g.k === 'move') {
+      const dx = x - g.px, dz = z - g.pz, w = s[2] - s[0], d = s[3] - s[1];
+      const a = near(s[0] + dx, ed.xs), b = near(s[2] + dx, ed.xs), nx = Math.abs(a - (s[0] + dx)) <= Math.abs(b - (s[2] + dx)) ? a : b - w;
+      const c = near(s[1] + dz, ed.zs), f = near(s[3] + dz, ed.zs), nz = Math.abs(c - (s[1] + dz)) <= Math.abs(f - (s[3] + dz)) ? c : f - d;
+      q = [nx, nz, nx + w, nz + d];
+    } else {
+      q = [...s] as Rect;
+      if (g.hx < 0) q[0] = Math.min(near(x, ed.xs), s[2] - 0.8); if (g.hx > 0) q[2] = Math.max(near(x, ed.xs), s[0] + 0.8);
+      if (g.hz < 0) q[1] = Math.min(near(z, ed.zs), s[3] - 0.8); if (g.hz > 0) q[3] = Math.max(near(z, ed.zs), s[1] + 0.8);
+    }
+    setDraft(update(g.id, g.ri, q));
+  }
+  function up() {
+    const g = gest.current; gest.current = null;
+    if (g?.k === 'draw') {
+      if (box && box[2] - box[0] >= 0.8 && box[3] - box[1] >= 0.8) {
+        const n = plan.rooms.filter(r => r.type === newType).length, id = uid('r');
+        setPlan({ ...plan, rooms: [...plan.rooms, { id, name: ROOM_TYPES[newType].label + (n ? ` ${n + 1}` : ''), type: newType, rects: [box] }] }); setSel({ k: 'room', id, ri: 0 });
+      } else if (box) say('Drag a larger area: rooms need to be at least 0.8 m each way');
+      setBox(null); return;
+    }
+    if (g?.k === 'pan' && !g.moved && tool === 'select') setSel(null);
+    if (draft) { setPlan(draft); setDraft(null); }
+  }
+  function wheel(e: React.WheelEvent) {
+    const r = wrap.current!.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top, f = Math.exp(-Math.max(-120, Math.min(120, e.deltaY)) * 0.0018);
+    setView(v => { const k = Math.min(400, Math.max(4, v.k * f)); return { k, ox: mx - ((mx - v.ox) / v.k) * k, oy: my - ((my - v.oy) / v.k) * k }; });
+  }
+
+  const selRoom = sel?.k === 'room' ? cur.rooms.find(r => r.id === sel.id) : undefined;
+  const selRect = selRoom && sel?.k === 'room' ? selRoom.rects[sel.ri] : undefined;
+  const selOp = sel?.k === 'op' ? cur.openings.find(o => o.id === sel.id) : undefined;
+  const remove = () => {
+    if (sel?.k === 'op') setPlan({ ...plan, openings: plan.openings.filter(o => o.id !== sel.id) });
+    else if (sel?.k === 'room') setPlan({ ...plan, rooms: plan.rooms.map(r => r.id === sel.id ? { ...r, rects: r.rects.filter((_, i) => i !== sel.ri) } : r).filter(r => r.rects.length) });
+    setSel(null);
+  };
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement).closest('input,select,textarea')) return;
+      if ((e.key === 'Delete' || e.key === 'Backspace') && sel) { e.preventDefault(); remove(); }
+      else if (e.key === 'Escape') { setTool('select'); setMeas(null); }
+      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
+    };
+    addEventListener('keydown', key); return () => removeEventListener('keydown', key);
+  });
+
+  const applyScale = () => {
+    const v = parseFloat(real.replace(',', '.')); if (!meas?.b || !(v > 0)) return;
+    const dist = Math.hypot(meas.b[0] - meas.a[0], meas.b[1] - meas.a[1]); if (dist < 1e-3) return;
+    const f = v / dist;
+    setPlan(scalePlan(plan, f), false); if (bg) setBg({ ...bg, mPerPx: bg.mPerPx * f, scaleKnown: true });
+    setView(vw => ({ ...vw, k: vw.k / f })); setMeas(null); setReal(''); setTool(plan.rooms.length ? 'select' : 'room'); say('Scale set');
+  };
+  const build = () => {
+    const used = new Set(walls.flatMap(w => w.ops.map(o => o.id)));
+    if (plan.openings.some(o => !used.has(o.id))) setPlan({ ...plan, openings: plan.openings.filter(o => used.has(o.id)) }, false);
+    enterStudio();
+  };
+
+  const area = planArea(cur), step = view.k >= 14 ? 1 : 5, b = planBounds(cur);
+  const gx0 = Math.floor(-view.ox / view.k / step) * step, gz0 = Math.floor(-view.oy / view.k / step) * step;
+  const wallHover = tool !== 'select' && tool !== 'room' && tool !== 'scale' && hover ? nearestWall(walls, hover.x, hover.z, 0.7) : null;
+  const HANDLES: [number, number][] = [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]];
+
+  return (
+    <div className="editor">
+      <header className="ed-top">
+        <button className="btn ghost" onClick={() => { if (!plan.rooms.length || confirm('Leave this plan and start again?')) reset(); }}><Icon name="back" size={16} />Start over</button>
+        <div className="ed-title"><span className="wordmark sm">Burosys</span><b>Check your floor plan</b><span className="muted">Step 1 of 3</span></div>
+        <button className="btn primary" disabled={!plan.rooms.length} onClick={build}>Build 3D view<Icon name="arrow" size={16} /></button>
+      </header>
+      <div className="ed-body">
+        <aside className="ed-side">
+          {note && <p className="note"><Icon name="info" size={16} /><span>{note}</span></p>}
+          <div className="tools">
+            {TOOLS.map(t => <button key={t.id} className={'tool' + (tool === t.id ? ' on' : '')} title={t.tip} onClick={() => { setTool(t.id); setMeas(null); }}><Icon name={t.icon} size={18} /><span>{t.label}</span></button>)}
+          </div>
+          <p className="hint">{TOOLS.find(t => t.id === tool)!.tip}. Scroll to zoom, drag empty space to pan.</p>
+          {tool === 'room' && <label className="field">Room type<select value={newType} onChange={e => setNewType(e.target.value as RoomType)}>{Object.entries(ROOM_TYPES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select></label>}
+          {tool === 'scale' && (
+            <div className="panel">
+              <b>Set the scale</b>
+              <p className="muted">{!meas ? 'Click the first point, for example one end of a wall you know the length of.' : !meas.b ? 'Now click the second point.' : 'Enter the real distance between the two points.'}</p>
+              {meas?.b && <><label className="field">Real distance (metres)<input autoFocus inputMode="decimal" value={real} onChange={e => setReal(e.target.value)} onKeyDown={e => e.key === 'Enter' && applyScale()} placeholder="e.g. 12.5" /></label><button className="btn primary" onClick={applyScale}>Apply scale</button></>}
+            </div>
+          )}
+          {selRoom && selRect && sel?.k === 'room' && (
+            <div className="panel">
+              <label className="field">Room name<input value={selRoom.name} onChange={e => setPlan({ ...plan, rooms: plan.rooms.map(r => r.id === selRoom.id ? { ...r, name: e.target.value.slice(0, 40) } : r) }, false)} /></label>
+              <label className="field">Type<select value={selRoom.type} onChange={e => setPlan({ ...plan, rooms: plan.rooms.map(r => r.id === selRoom.id ? { ...r, type: e.target.value as RoomType } : r) })}>{Object.entries(ROOM_TYPES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select></label>
+              <div className="row2">
+                <label className="field">Width (m)<input type="number" step="0.05" min="0.8" value={+(selRect[2] - selRect[0]).toFixed(2)} onChange={e => { const v = +e.target.value; if (v >= 0.8) setPlan(update(selRoom.id, sel.ri, [selRect[0], selRect[1], snapTo(selRect[0] + v), selRect[3]])); }} /></label>
+                <label className="field">Depth (m)<input type="number" step="0.05" min="0.8" value={+(selRect[3] - selRect[1]).toFixed(2)} onChange={e => { const v = +e.target.value; if (v >= 0.8) setPlan(update(selRoom.id, sel.ri, [selRect[0], selRect[1], selRect[2], snapTo(selRect[1] + v)])); }} /></label>
+              </div>
+              <div className="row2">
+                <button className="btn sm" title="Add a second rectangle to make an L-shaped room" onClick={() => { const q: Rect = [selRect[2], selRect[1], selRect[2] + 2, selRect[1] + 2]; setPlan({ ...plan, rooms: plan.rooms.map(r => r.id === selRoom.id ? { ...r, rects: [...r.rects, q] } : r) }); setSel({ k: 'room', id: selRoom.id, ri: selRoom.rects.length }); }}><Icon name="plus" size={14} />Add a part</button>
+                <button className="btn sm danger" onClick={remove}><Icon name="trash" size={14} />Delete</button>
+              </div>
+            </div>
+          )}
+          {selOp && (
+            <div className="panel">
+              <label className="field">Opening<select value={selOp.kind} onChange={e => setPlan({ ...plan, openings: plan.openings.map(o => o.id === selOp.id ? { ...o, kind: e.target.value as OpeningKind } : o) })}>{Object.entries(OPENING_KINDS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select></label>
+              <label className="field">Width (m)<input type="number" step="0.05" min="0.6" value={+selOp.w.toFixed(2)} onChange={e => { const v = +e.target.value; if (v >= 0.6) setPlan({ ...plan, openings: plan.openings.map(o => o.id === selOp.id ? { ...o, w: v } : o) }); }} /></label>
+              <button className="btn sm danger" onClick={remove}><Icon name="trash" size={14} />Delete</button>
+            </div>
+          )}
+          <div className="ed-foot">
+            <div className="stat"><span>Rooms</span><b>{cur.rooms.length}</b></div>
+            <div className="stat"><span>Floor area</span><b>{area.toFixed(1)} m²<small> · {(area * 10.764).toFixed(0)} sq ft</small></b></div>
+            {!b.empty && <div className="stat"><span>Overall</span><b>{(b.x1 - b.x0).toFixed(2)} × {(b.z1 - b.z0).toFixed(2)} m</b></div>}
+            <label className="field inline">Ceiling height (m)<input type="number" step="0.1" min="2.2" max="6" value={plan.height} onChange={e => { const v = +e.target.value; if (v >= 2.2 && v <= 6) setPlan({ ...plan, height: v }, false); }} /></label>
+            {bg && <label className="field inline">Drawing opacity<input type="range" min="0" max="1" step="0.05" value={bgOpacity} onChange={e => setBgOpacity(+e.target.value)} /></label>}
+            <div className="row2"><button className="btn sm" disabled={!canUndo} onClick={undo}><Icon name="undo" size={14} />Undo</button><button className="btn sm" disabled={!canRedo} onClick={redo}><Icon name="redo" size={14} />Redo</button></div>
+          </div>
+        </aside>
+        <div className={'ed-canvas tool-' + tool} ref={wrap} onWheel={wheel}>
+          <svg width={size.w} height={size.h} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={() => setHover(null)}>
+            <rect width={size.w} height={size.h} fill="#f6f4f0" />
+            {bg && <image href={bg.url} x={X(0)} y={Z(0)} width={bg.wPx * bg.mPerPx * view.k} height={bg.hPx * bg.mPerPx * view.k} opacity={bgOpacity} preserveAspectRatio="none" />}
+            <g stroke="rgba(28,27,25,.07)" strokeWidth="1">
+              {Array.from({ length: Math.ceil(size.w / view.k / step) + 2 }, (_, i) => <line key={'x' + i} x1={X(gx0 + i * step)} x2={X(gx0 + i * step)} y1={0} y2={size.h} />)}
+              {Array.from({ length: Math.ceil(size.h / view.k / step) + 2 }, (_, i) => <line key={'z' + i} y1={Z(gz0 + i * step)} y2={Z(gz0 + i * step)} x1={0} x2={size.w} />)}
+            </g>
+            {cur.rooms.map(r => r.rects.map((q, i) => {
+              const on = sel?.k === 'room' && sel.id === r.id, hue = ROOM_TYPES[r.type].hue;
+              return <rect key={r.id + i} data-room={r.id} data-ri={i} x={X(q[0])} y={Z(q[1])} width={(q[2] - q[0]) * view.k} height={(q[3] - q[1]) * view.k} fill={hue} fillOpacity={on ? 0.42 : 0.26} stroke={on && sel.ri === i ? '#1c1b19' : 'none'} strokeDasharray="5 4" style={{ cursor: tool === 'select' ? 'move' : undefined }} />;
+            }))}
+            {walls.map(w => {
+              const t = Math.max(3, w.t * view.k), p = (a: number) => w.hz ? [X(a), Z(w.c)] : [X(w.c), Z(a)];
+              const [x1, y1] = p(w.a0), [x2, y2] = p(w.a1);
+              return <g key={w.id} pointerEvents="none">
+                <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={wallHover?.seg === w ? '#d2622a' : '#2a2927'} strokeWidth={t} strokeLinecap="square" />
+                {w.ops.map(o => { const [a1, b1] = p(o.s), [a2, b2] = p(o.s + o.w); return <line key={o.id} x1={a1} y1={b1} x2={a2} y2={b2} stroke="#f6f4f0" strokeWidth={t + 2} />; })}
+              </g>;
+            })}
+            {walls.flatMap(w => w.ops.map(o => {
+              const p = (a: number) => w.hz ? [X(a), Z(w.c)] : [X(w.c), Z(a)], [a1, b1] = p(o.s), [a2, b2] = p(o.s + o.w), on = sel?.k === 'op' && sel.id === o.id, r = o.w * view.k;
+              const swing = o.kind === 'door' || o.kind === 'glassdoor' ? (w.hz ? `M${a1} ${b1} v${r} A${r} ${r} 0 0 0 ${a2} ${b2}` : `M${a1} ${b1} h${r} A${r} ${r} 0 0 1 ${a2} ${b2}`) : null;
+              return <g key={o.id}>
+                {swing && <path d={swing} fill="none" stroke={OP_COLOR[o.kind]} strokeWidth="1" opacity=".55" pointerEvents="none" />}
+                <line data-op={o.id} x1={a1} y1={b1} x2={a2} y2={b2} stroke={OP_COLOR[o.kind]} strokeWidth={on ? 7 : 5} strokeLinecap="round" style={{ cursor: tool === 'select' ? 'grab' : undefined }} />
+                <line data-op={o.id} x1={a1} y1={b1} x2={a2} y2={b2} stroke="transparent" strokeWidth="18" />
+              </g>;
+            }))}
+            {cur.rooms.map(r => { const q = r.rects.reduce((a, c) => rectArea(c) > rectArea(a) ? c : a), w = (q[2] - q[0]) * view.k, h = (q[3] - q[1]) * view.k; if (w < 54 || h < 30) return null;
+              return <text key={'t' + r.id} x={X((q[0] + q[2]) / 2)} y={Z((q[1] + q[3]) / 2)} textAnchor="middle" pointerEvents="none" className="rlabel"><tspan x={X((q[0] + q[2]) / 2)} dy="-0.2em" className="rname">{w < r.name.length * 6.6 ? r.name.slice(0, Math.max(3, Math.floor(w / 7))) + '…' : r.name}</tspan>{h > 46 && <tspan x={X((q[0] + q[2]) / 2)} dy="1.35em">{(q[2] - q[0]).toFixed(2)} × {(q[3] - q[1]).toFixed(2)} m</tspan>}</text>; })}
+            {tool === 'select' && selRect && HANDLES.map(([hx, hz]) => <rect key={hx + ',' + hz} data-handle={hx + ',' + hz} x={X(hx < 0 ? selRect[0] : hx > 0 ? selRect[2] : (selRect[0] + selRect[2]) / 2) - 6} y={Z(hz < 0 ? selRect[1] : hz > 0 ? selRect[3] : (selRect[1] + selRect[3]) / 2) - 6} width="12" height="12" rx="3" fill="#fff" stroke="#1c1b19" strokeWidth="1.5" style={{ cursor: hx && hz ? (hx * hz > 0 ? 'nwse-resize' : 'nesw-resize') : hx ? 'ew-resize' : 'ns-resize' }} />)}
+            {box && <><rect x={X(box[0])} y={Z(box[1])} width={(box[2] - box[0]) * view.k} height={(box[3] - box[1]) * view.k} fill={ROOM_TYPES[newType].hue} fillOpacity=".3" stroke="#1c1b19" strokeDasharray="5 4" pointerEvents="none" /><text x={X(box[2]) + 8} y={Z(box[3]) + 16} className="rlabel">{(box[2] - box[0]).toFixed(2)} × {(box[3] - box[1]).toFixed(2)} m</text></>}
+            {meas && <g pointerEvents="none" stroke="#d2622a" fill="#d2622a"><circle cx={X(meas.a[0])} cy={Z(meas.a[1])} r="5" />{(meas.b ?? (hover ? [hover.x, hover.z] as [number, number] : null)) && (() => { const e = meas.b ?? [hover!.x, hover!.z]; return <><line x1={X(meas.a[0])} y1={Z(meas.a[1])} x2={X(e[0])} y2={Z(e[1])} strokeWidth="2" strokeDasharray={meas.b ? undefined : '5 4'} /><circle cx={X(e[0])} cy={Z(e[1])} r="5" /><text x={(X(meas.a[0]) + X(e[0])) / 2 + 8} y={(Z(meas.a[1]) + Z(e[1])) / 2 - 8} stroke="none" className="rlabel">{Math.hypot(e[0] - meas.a[0], e[1] - meas.a[1]).toFixed(2)} m now</text></>; })()}</g>}
+          </svg>
+          {!cur.rooms.length && tool !== 'scale' && <div className="ed-empty"><b>{bg ? 'Trace your rooms over the drawing' : 'Draw your first room'}</b><span>Pick “Room”, then drag from one corner to the opposite corner. Rooms snap to each other, and shared edges become walls.</span></div>}
+          <div className="zoomer"><button onClick={() => setView(v => ({ ...v, k: Math.min(400, v.k * 1.25) }))} aria-label="Zoom in"><Icon name="plus" size={16} /></button><button onClick={() => setView(v => ({ ...v, k: Math.max(4, v.k / 1.25) }))} aria-label="Zoom out"><Icon name="minus" size={16} /></button></div>
+        </div>
+      </div>
+    </div>
+  );
+}
