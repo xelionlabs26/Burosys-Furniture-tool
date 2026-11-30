@@ -1,6 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { PRODUCT } from '../catalog/products.ts';
 import { buildQuote, GST_RATE, inr, quoteNumber, type Customer } from '../quote/quote.ts';
 import { useStore } from '../state/store.ts';
+import { renderThumbs } from '../three/models.ts';
 import { Icon } from './icons.tsx';
 import { getEngine } from './Studio.tsx';
 
@@ -15,17 +17,22 @@ export function QuoteDialog({ onClose }: { onClose: () => void }) {
   const [c, setC] = useState<Customer>(() => { try { const s = JSON.parse(localStorage.getItem(REMEMBER) || '{}'); return { ...EMPTY, name: s.name ?? '', company: s.company ?? '', city: s.city ?? '' }; } catch { return EMPTY; } });
   const [sent, setSent] = useState<Sent>({ state: 'idle' });
   const [err, setErr] = useState('');
+  // a picture of the whole office from the standard angle, and one of each line in its chosen finishes
+  const [shot] = useState(() => { const eng = getEngine(), cv = document.querySelector<HTMLCanvasElement>('canvas.gl'); useStore.getState().select(null); return eng && cv ? { url: eng.snapshot('image/jpeg', 0.88, true), w: cv.width, h: cv.height } : null; });
+  const [pics, setPics] = useState<Record<string, string>>({});
+  useEffect(() => {
+    let live = true;
+    void renderThumbs(quote.lines.map(l => ({ key: l.key, product: PRODUCT[l.sku], fin: l.fin })), (key, url) => { if (live) setPics(p => ({ ...p, [key]: url })); });
+    return () => { live = false; };
+  }, [quote]);
   const set = (k: keyof Customer) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setC(v => ({ ...v, [k]: e.target.value }));
 
   async function download(e: React.FormEvent) {
     e.preventDefault(); setErr(''); setSent({ state: 'working' });
     try {
-      const number = quoteNumber(), eng = getEngine();
-      useStore.getState().select(null);
-      const canvas = document.querySelector<HTMLCanvasElement>('canvas.gl');
-      const shot = eng && canvas ? { url: eng.snapshot('image/jpeg', 0.88, true), w: canvas.width, h: canvas.height } : null;
+      const number = quoteNumber();
       const { makeQuotePdf } = await import('../quote/pdf.ts');
-      const pdf = makeQuotePdf(quote, c, number, shot), url = URL.createObjectURL(pdf.blob);
+      const pdf = makeQuotePdf(quote, c, number, shot, pics), url = URL.createObjectURL(pdf.blob);
       const a = document.createElement('a'); a.href = url; a.download = pdf.filename; a.click();
       try { localStorage.setItem(REMEMBER, JSON.stringify({ name: c.name, company: c.company, city: c.city })); } catch { /* ignore */ }
       setSent({ state: 'done', number, url, filename: pdf.filename });
@@ -48,9 +55,10 @@ export function QuoteDialog({ onClose }: { onClose: () => void }) {
         ) : (
           <div className="quote-body">
             <div className="lines">
+              {shot && <figure className="overview"><img src={shot.url} alt="Your office layout in 3D" /></figure>}
               <table>
-                <thead><tr><th>Item</th><th className="n">Qty</th><th className="n">Unit</th><th className="n">Amount</th></tr></thead>
-                <tbody>{quote.lines.map(l => <tr key={l.key}><td><b>{l.name}</b><span>{l.finish}</span></td><td className="n">{l.qty}</td><td className="n">{l.unit == null ? <em>On request</em> : inr(l.unit)}</td><td className="n">{l.amount == null ? '—' : inr(l.amount)}</td></tr>)}</tbody>
+                <thead><tr><th colSpan={2}>Item</th><th className="n">Qty</th><th className="n">Unit</th><th className="n">Amount</th></tr></thead>
+                <tbody>{quote.lines.map(l => <tr key={l.key}><td className="pic">{pics[l.key] ? <img src={pics[l.key]} alt="" /> : <span className="ph" />}</td><td><b>{l.name}</b><span>{l.finish}</span></td><td className="n">{l.qty}</td><td className="n">{l.unit == null ? <em>On request</em> : inr(l.unit)}</td><td className="n">{l.amount == null ? '—' : inr(l.amount)}</td></tr>)}</tbody>
               </table>
               <dl className="sums">
                 <div><dt>Subtotal</dt><dd>{inr(quote.subtotal)}</dd></div>
@@ -67,7 +75,7 @@ export function QuoteDialog({ onClose }: { onClose: () => void }) {
               <label className="field"><span>City <span className="muted">(optional)</span></span><input autoComplete="address-level2" value={c.city} onChange={set('city')} /></label>
               <label className="field"><span>Note for the quotation <span className="muted">(optional)</span></span><textarea rows={2} value={c.notes} onChange={set('notes')} placeholder="Timeline, handover date, special requirements" /></label>
               {err && <p className="alert" role="alert"><Icon name="warn" size={16} />{err}</p>}
-              <button className="btn primary big" disabled={sent.state === 'working' || !quote.lines.length}>{sent.state === 'working' ? 'Preparing your PDF…' : <><Icon name="download" size={18} />Download quotation (PDF)</>}</button>
+              <button className="btn primary big" disabled={sent.state === 'working' || !quote.lines.length || Object.keys(pics).length < quote.lines.length}>{sent.state === 'working' ? 'Preparing your PDF…' : <><Icon name="download" size={18} />Download quotation (PDF)</>}</button>
               <p className="fine">The PDF is created in your browser. Nothing is sent anywhere.</p>
             </form>
           </div>

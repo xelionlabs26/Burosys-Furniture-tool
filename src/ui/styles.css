@@ -208,3 +208,35 @@ a { color: inherit; }
   .item-card { left: 8px; right: 8px; top: 62px; width: auto; max-height: 40vh; overflow: auto; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* ── motion and the pieces added with it ── */
+.vignette { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 50% 46%, transparent 52%, rgba(40, 30, 20, .13) 100%); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.focus { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px; border-radius: 10px; background: rgba(255, 255, 255, .7); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink3); }
+.focus select { flex: 1; min-width: 0; border: 0; background: none; outline: 0; font-weight: 500; color: var(--ink); height: 100%; cursor: pointer; }
+.rot-handle { position: absolute; left: 0; top: 0; z-index: 4; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: #fff; color: var(--acc); box-shadow: 0 0 0 1.5px var(--acc), 0 4px 12px rgba(28, 27, 25, .22); cursor: grab; touch-action: none; will-change: transform; transition: box-shadow var(--t), background var(--t); }
+.rot-handle:hover { background: var(--acc); color: #fff; }
+.rot-handle:active { cursor: grabbing; }
+.overview { margin: 0; border-radius: 12px; overflow: hidden; background: #ebe6dd; box-shadow: inset 0 0 0 1px var(--line); }
+.overview img { display: block; width: 100%; height: 230px; object-fit: cover; }
+.lines td.pic { width: 76px; padding: 4px 6px 4px 0; }
+.lines td.pic img, .lines td.pic .ph { display: block; width: 70px; height: 52px; object-fit: contain; }
+.lines td.pic .ph { border-radius: 8px; }
+.tile { transition: box-shadow var(--t), background var(--t), transform var(--t); }
+.tile:hover { transform: translateY(-2px); }
+.tile:active { transform: translateY(0) scale(.98); }
+@keyframes rise { from { opacity: 0; transform: translateY(10px) scale(.98); } }
+@keyframes fade { from { opacity: 0; } }
+@keyframes slide-in { from { opacity: 0; transform: translateX(18px); } }
+@keyframes slide-up { from { opacity: 0; transform: translateY(14px); } }
+.scrim { animation: fade .18s ease-out; }
+.quote { animation: rise .26s cubic-bezier(.2, .8, .2, 1); }
+.dock { animation: slide-in .5s cubic-bezier(.2, .8, .2, 1) .15s backwards; }
+.toolbar, .coach { animation: slide-up .5s cubic-bezier(.2, .8, .2, 1) .3s backwards; }
+.item-card > * { animation: fade .22s ease-out; }
+.rot-handle { animation: fade .2s ease-out; }
+.done .tick { animation: rise .4s cubic-bezier(.2, 1.4, .4, 1); }
+.start-copy > *, .start-card { animation: slide-up .6s cubic-bezier(.2, .8, .2, 1) backwards; }
+.start-copy > :nth-child(2) { animation-delay: .06s; } .start-copy > :nth-child(3) { animation-delay: .12s; } .start-card { animation-delay: .1s; }
+@media (max-width: 759px) { .focus { display: none; } .overview img { height: 170px; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

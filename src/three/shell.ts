@@ -10,14 +10,19 @@ const glassMat = new THREE.MeshStandardMaterial({ color: '#bfd6dd', roughness: 0
 const slabMat = new THREE.MeshStandardMaterial({ color: '#c9c3b8', roughness: 0.9 });
 const capMat = new THREE.MeshStandardMaterial({ color: '#f6f3ee', roughness: 0.9 });
 
-interface WallView { seg: WallSeg; full: THREE.Group; low: THREE.Group; stub: THREE.Group; shown: number }
+/** k: the height variant wanted (0 full, 1 low, 2 stub); from: the one it is leaving; h: the height drawn right now */
+interface WallView { seg: WallSeg; groups: [THREE.Group, THREE.Group, THREE.Group]; k: number; from: number; h: number }
 interface Post { mesh: THREE.Mesh; segs: number[] }
 
 export interface Shell {
   group: THREE.Group;
   floors: THREE.Mesh[];
-  /** show the right wall heights for a camera direction (unit vector in xz from the target towards the camera) */
-  update(mode: WallMode, cx: number, cz: number, topDown: boolean): void;
+  /**
+   * Set wall heights for a camera direction (unit vector in xz from the target towards the camera) and
+   * move them a step towards it. `dt` is seconds since the last call; 1 or more jumps straight there.
+   * Returns true while walls are still moving.
+   */
+  update(mode: WallMode, cx: number, cz: number, topDown: boolean, dt: number): boolean;
   dispose(): void;
 }
 
@@ -78,7 +83,7 @@ export function buildShell(plan: Plan, walls: WallSeg[], floors: Record<string, 
       solid(cur, d1, 0, h);
       group.add(g); return g;
     };
-    return { seg, full: make(H), low: make(Math.min(LOW, H)), stub: make(STUB), shown: -1 };
+    return { seg, groups: [make(H), make(Math.min(LOW, H)), make(STUB)], k: -1, from: 0, h: 0 };
   });
 
   const posts: Post[] = [...verts.values()].map(v => {
@@ -94,7 +99,10 @@ export function buildShell(plan: Plan, walls: WallSeg[], floors: Record<string, 
   const heights = [H, Math.min(LOW, H), STUB];
   return {
     group, floors: floorMeshes,
-    update(mode, cx, cz, topDown) {
+    update(mode, cx, cz, topDown, dt) {
+      const ease = dt >= 1 ? 1 : 1 - Math.exp(-dt * 9); let moving = false;
+      // while a wall changes height it is drawn with the taller of the two variants, scaled down
+      const shown = (v: WallView) => (heights[v.from] >= heights[v.k] ? v.from : v.k);
       for (const v of views) {
         const s = v.seg; let k = 0;
         if (mode === 'down') k = 2;
@@ -102,9 +110,16 @@ export function buildShell(plan: Plan, walls: WallSeg[], floors: Record<string, 
           if (s.ext) k = !topDown && (s.hz ? cz * s.nOut : cx * s.nOut) > 0.18 ? 2 : 0;
           else k = 1;
         }
-        if (k !== v.shown) { v.shown = k; v.full.visible = k === 0; v.low.visible = k === 1; v.stub.visible = k === 2; }
+        if (v.k < 0) { v.k = v.from = k; v.h = dt >= 1 ? heights[k] : 0; }   // first frame: walls rise from the floor
+        else if (k !== v.k) { v.from = shown(v); v.k = k; }
+        const target = heights[v.k];
+        if (v.h !== target) { v.h += (target - v.h) * ease; if (Math.abs(target - v.h) < 0.012) { v.h = target; v.from = v.k; } else moving = true; }
+        const d = shown(v);
+        v.groups.forEach((g, i) => { g.visible = i === d; });
+        v.groups[d].scale.y = Math.max(0.001, v.h / heights[d]);
       }
-      for (const p of posts) { let h = STUB; for (const i of p.segs) h = Math.max(h, heights[views[i].shown]); p.mesh.scale.y = h; }
+      for (const p of posts) { let h = 0.001; for (const i of p.segs) h = Math.max(h, views[i].h); p.mesh.scale.y = h; }
+      return moving;
     },
     dispose() { group.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) m.geometry.dispose(); }); (ground.material as THREE.Material).dispose(); },
   };

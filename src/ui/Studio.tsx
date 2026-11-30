@@ -20,7 +20,7 @@ function useThumbs() {
   const [, bump] = useState(0);
   useEffect(() => {
     const on = () => bump(n => n + 1); thumbSubs.add(on);
-    if (!thumbsStarted) { thumbsStarted = true; setTimeout(() => void renderThumbs(PRODUCTS, (sku, url) => { thumbs[sku] = url; thumbSubs.forEach(f => f()); }), 250); }
+    if (!thumbsStarted) { thumbsStarted = true; setTimeout(() => void renderThumbs(PRODUCTS.map(p => ({ key: p.sku, product: p, fin: {} })), (sku, url) => { thumbs[sku] = url; thumbSubs.forEach(f => f()); }), 250); }
     return () => { thumbSubs.delete(on); };
   }, []);
   return thumbs;
@@ -40,6 +40,8 @@ function Dock({ onQuote }: { onQuote: () => void }) {
   const [tab, setTab] = useState<'furnish' | 'finishes' | 'view'>('furnish');
   const [cat, setCat] = useState<CategoryId>('workstations');
   const [q, setQ] = useState('');
+  const [focus, setFocus] = useState('');
+  const lookAt = (id: string) => { setFocus(id); engine?.focusRoom(id || null); };
   const pics = useThumbs();
   const quote = useMemo(() => buildQuote(design), [design]);
   const shown = useMemo(() => { const s = q.trim().toLowerCase(); return PRODUCTS.filter(p => s ? p.name.toLowerCase().includes(s) : p.cat === cat); }, [q, cat]);
@@ -61,6 +63,12 @@ function Dock({ onQuote }: { onQuote: () => void }) {
           <div><b>{quote.seats}</b><span>seats</span></div>
           <div><b>{quote.pieces}</b><span>pieces</span></div>
         </div>
+        <label className="focus"><Icon name="centre" size={15} /><span className="sr">Look at</span>
+          <select value={design.plan.rooms.some(r => r.id === focus) ? focus : ''} onChange={e => lookAt(e.target.value)} aria-label="Look at a room">
+            <option value="">Whole office</option>
+            {design.plan.rooms.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
+          </select>
+        </label>
         <nav className="tabs" role="tablist">
           {(['furnish', 'finishes', 'view'] as const).map(t => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t === 'furnish' ? 'Furnish' : t === 'finishes' ? 'Finishes' : 'View'}</button>)}
         </nav>
@@ -122,6 +130,25 @@ function Dock({ onQuote }: { onQuote: () => void }) {
 }
 
 /* ───────── card beside the selected piece ───────── */
+/* ───────── round handle in front of the selected piece: drag it to turn the piece ───────── */
+function RotateHandle() {
+  const sel = useStore(s => s.sel), ref = useRef<HTMLButtonElement>(null), turning = useRef(false);
+  useEffect(() => {
+    if (!sel || !engine) return;
+    const place = () => { const el = ref.current, p = engine?.handlePos(sel); if (!el) return; if (!p) { el.style.display = 'none'; return; } el.style.display = ''; el.style.transform = `translate(${Math.round(p.x - 17)}px, ${Math.round(p.y - 17)}px)`; };
+    place(); return engine.onFrame(place);
+  }, [sel]);
+  if (!sel) return null;
+  return (
+    <button ref={ref} className="rot-handle" aria-label="Drag to turn" title="Drag to turn (hold Alt for free angle)"
+      onPointerDown={e => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); turning.current = true; useStore.getState().checkpoint(); }}
+      onPointerMove={e => { if (turning.current) engine?.rotateTo(sel, e.clientX, e.clientY, e.altKey); }}
+      onPointerUp={() => { turning.current = false; }} onPointerCancel={() => { turning.current = false; }}>
+      <Icon name="rotate" size={17} />
+    </button>
+  );
+}
+
 function ItemCard() {
   const sel = useStore(s => s.sel), items = useStore(s => s.design.items), chairSku = useStore(s => s.chairSku);
   const it = items.find(i => i.id === sel), ref = useRef<HTMLDivElement>(null), a = useStore.getState();
@@ -218,9 +245,11 @@ export function Studio() {
   return (
     <div className="studio">
       <canvas ref={canvas} className="gl" />
+      <div className="vignette" aria-hidden="true" />
       {ready && <>
         {empty && !placing && <div className="coach card"><b>Your office in 3D</b><span>Drag to turn the view, scroll to zoom, right-drag to slide. Pick a piece on the right and click in a room to place it.</span></div>}
         <Toolbar />
+        <RotateHandle />
         <ItemCard />
         <Dock onQuote={() => setQuoteOpen(true)} />
         {quoteOpen && <QuoteDialog onClose={() => setQuoteOpen(false)} />}

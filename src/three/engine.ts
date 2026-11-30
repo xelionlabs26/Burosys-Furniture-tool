@@ -4,7 +4,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { N8AOPass } from 'n8ao';
-import { PRODUCT } from '../catalog/products.ts';
+import { PRODUCT, type Product } from '../catalog/products.ts';
 import { blockedBy, resolveMove, snapTarget } from '../model/placement.ts';
 import type { Design, Item, Plan } from '../model/types.ts';
 import { planBounds } from '../model/walls.ts';
@@ -26,6 +26,9 @@ const LIGHTS = {
 } as const;
 
 interface Cam { az: number; el: number; dist: number; tx: number; tz: number }
+interface Light { dir: THREE.Vector3; sun: THREE.Color; si: number; sky: THREE.Color; gnd: THREE.Color; hi: number; bg: THREE.Color }
+const lightOf = (k: keyof typeof LIGHTS): Light => { const L = LIGHTS[k] ?? LIGHTS.morning; return { dir: new THREE.Vector3(...L.dir), sun: new THREE.Color(L.sun), si: L.si, sky: new THREE.Color(L.sky), gnd: new THREE.Color(L.gnd), hi: L.hi, bg: new THREE.Color(L.bg) }; };
+const copyLight = (l: Light): Light => ({ dir: l.dir.clone(), sun: l.sun.clone(), si: l.si, sky: l.sky.clone(), gnd: l.gnd.clone(), hi: l.hi, bg: l.bg.clone() });
 type Drag =
   | { kind: 'orbit' | 'pan'; sx: number; sy: number; lx: number; ly: number; moved: boolean }
   | { kind: 'item'; id: string; sx: number; sy: number; ox: number; oz: number; moved: boolean };
@@ -44,6 +47,19 @@ export class Engine {
   private objs = new Map<string, { g: THREE.Group; sku: string; fin: string }>();
   private outline: THREE.Mesh | null = null;
   private outlineKey = '';
+  private hoverMesh: THREE.Mesh | null = null;
+  private hoverId: string | null = null;
+  /** running animations: each returns true while it still has work to do */
+  private tweens = new Set<(dt: number) => boolean>();
+  private wallsMoving = false;
+  private lifted: string | null = null;
+  private light: Light | null = null;
+  private lightKey = '';
+  private lightTween: ((dt: number) => boolean) | null = null;
+  private camRate = 11;
+  private intro = true;
+  private introPlaying = false;
+  private still = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   private ghost: { g: THREE.Group; sku: string; x: number; z: number; r: number; ok: boolean; manual: boolean; shown: boolean } | null = null;
   private cam: Cam = { az: -0.62, el: 0.72, dist: 40, tx: 0, tz: 0 };
   private goal: Cam = { ...this.cam };
@@ -81,7 +97,7 @@ export class Engine {
     this.resize();
     const on = <K extends keyof HTMLElementEventMap>(k: K, fn: (e: HTMLElementEventMap[K]) => void, o?: AddEventListenerOptions) => { canvas.addEventListener(k, fn as EventListener, o); this.off.push(() => canvas.removeEventListener(k, fn as EventListener)); };
     on('pointerdown', e => this.down(e)); on('pointermove', e => this.move(e)); on('pointerup', e => this.up(e)); on('pointercancel', e => this.up(e, true));
-    on('pointerleave', () => { if (this.ghost && !this.drag) { this.ghost.shown = false; this.ghost.g.visible = false; this.dirty = true; } });
+    on('pointerleave', () => { this.setHover(null); if (this.ghost && !this.drag) { this.ghost.shown = false; this.ghost.g.visible = false; this.dirty = true; } });
     on('wheel', e => this.wheel(e), { passive: false }); on('contextmenu', e => e.preventDefault());
 
     this.off.push(useStore.subscribe(() => this.sync()));
@@ -94,7 +110,14 @@ export class Engine {
   dispose() { cancelAnimationFrame(this.raf); this.off.forEach(f => f()); this.shell?.dispose(); this.renderer.dispose(); }
   onFrame(fn: () => void) { this.frameFns.add(fn); return () => { this.frameFns.delete(fn); }; }
   /** pixels of UI covering the right and bottom edges: the model is centred in what remains */
-  setInset(right: number, bottom = 0) { const fresh = this.inset !== right || this.insetB !== bottom; this.inset = right; this.insetB = bottom; this.resize(); if (fresh) { this.goal = this.home(); this.cam = { ...this.goal }; } }
+  setInset(right: number, bottom = 0) {
+    const fresh = this.inset !== right || this.insetB !== bottom; this.inset = right; this.insetB = bottom; this.resize();
+    if (!fresh) return;
+    this.goal = this.home();
+    // the first view sweeps in from further out and round the side
+    if (this.intro && !this.still) { this.cam = { ...this.goal, az: this.goal.az - 0.75, el: this.goal.el + 0.16, dist: this.goal.dist * 1.4 }; this.camRate = 2.4; this.introPlaying = true; }
+    else this.cam = { ...this.goal };
+  }
 
   /* ───────── view ───────── */
   private resize() {
@@ -112,6 +135,14 @@ export class Engine {
     return { az: -0.62, el: 0.72, dist, tx: (b.x0 + b.x1) / 2, tz: (b.z0 + b.z1) / 2 };
   }
   recentre() { this.goal = this.home(); this.dirty = true; }
+  /** fly to one room, or back to the whole plan with null */
+  focusRoom(id: string | null) {
+    const r = useStore.getState().design.plan.rooms.find(q => q.id === id), h = this.home();
+    if (!r) { this.goal = { ...h, az: this.goal.az, el: Math.min(this.goal.el, 1.2) }; this.dirty = true; return; }
+    const x0 = Math.min(...r.rects.map(q => q[0])), x1 = Math.max(...r.rects.map(q => q[2])), z0 = Math.min(...r.rects.map(q => q[1])), z1 = Math.max(...r.rects.map(q => q[3]));
+    const rad = Math.max(2.5, Math.hypot(x1 - x0, z1 - z0) / 2);
+    this.goal = { az: this.goal.az, el: clamp(this.goal.el, 0.55, 1.05), dist: Math.max(7, (h.dist * rad) / this.radius * 1.15), tx: (x0 + x1) / 2, tz: (z0 + z1) / 2 }; this.dirty = true;
+  }
   topView(on: boolean) { const h = this.home(); this.goal = on ? { ...h, az: 0, el: 1.5, dist: h.dist * 0.86 } : h; this.dirty = true; }
   get isTop() { return this.goal.el > 1.3; }
   private placeCamera() {
@@ -121,14 +152,36 @@ export class Engine {
   }
   /** screen position of a point in the plan */
   project(x: number, y: number, z: number): { x: number; y: number } { const v = new THREE.Vector3(x, y, z).project(this.camera); return { x: (v.x * 0.5 + 0.5) * this.W, y: (-v.y * 0.5 + 0.5) * this.H }; }
-  /** a picture of the current view, without selection marks; `centred` ignores the dock so the model sits mid-frame */
-  snapshot(type = 'image/jpeg', q = 0.9, centred = false): string {
-    const o = this.outline?.visible, g = this.ghost?.g.visible;
-    if (this.outline) this.outline.visible = false; if (this.ghost) this.ghost.g.visible = false;
-    if (centred) { this.camera.setViewOffset(this.W, this.H, 0, 0, this.W, this.H); this.camera.updateProjectionMatrix(); }
+  /** a picture without selection marks. `overview` frames the whole plan from the standard angle, whatever the current view. */
+  snapshot(type = 'image/jpeg', q = 0.9, overview = false): string {
+    const marks = [this.outline, this.hoverMesh, this.ghost?.g ?? null], was = marks.map(m => m?.visible);
+    marks.forEach(m => { if (m) m.visible = false; });
+    const keep = { cam: { ...this.cam }, inset: this.inset, insetB: this.insetB };
+    if (overview) {
+      this.inset = this.insetB = 0; this.camera.setViewOffset(this.W, this.H, 0, 0, this.W, this.H); this.camera.updateProjectionMatrix();
+      this.cam = this.home(); this.placeCamera();
+      this.shell?.update('cut', Math.sin(this.cam.az), Math.cos(this.cam.az), false, 1);
+      for (const o of this.objs.values()) { o.g.position.y = 0; o.g.scale.setScalar(1); }
+    }
     this.composer.render(); const url = this.canvas.toDataURL(type, q);
-    if (centred) { this.camera.setViewOffset(this.W, this.H, this.inset / 2, this.insetB / 2, this.W, this.H); this.camera.updateProjectionMatrix(); }
-    if (this.outline) this.outline.visible = !!o; if (this.ghost) this.ghost.g.visible = !!g; this.dirty = true; return url;
+    if (overview) {
+      this.inset = keep.inset; this.insetB = keep.insetB; this.cam = keep.cam;
+      this.camera.setViewOffset(this.W, this.H, this.inset / 2, this.insetB / 2, this.W, this.H); this.camera.updateProjectionMatrix();
+    }
+    marks.forEach((m, i) => { if (m) m.visible = !!was[i]; }); this.dirty = true; return url;
+  }
+  /** where the rotate handle of a piece sits on screen: just in front of it */
+  handlePos(id: string): { x: number; y: number } | null {
+    const it = useStore.getState().design.items.find(i => i.id === id), p = it && PRODUCT[it.sku]; if (!it || !p) return null;
+    const k = p.d / 2 + 0.45; return this.project(it.x + Math.sin(it.r) * k, 0.02, it.z + Math.cos(it.r) * k);
+  }
+  /** turn a piece to face the pointer, in 15° steps unless `free` */
+  rotateTo(id: string, clientX: number, clientY: number, free = false) {
+    const s = useStore.getState(), it = s.design.items.find(i => i.id === id), p = this.floorPoint({ clientX, clientY }); if (!it || !p) return;
+    if (Math.hypot(p.x - it.x, p.z - it.z) < 0.15) return;
+    let r = Math.atan2(p.x - it.x, p.z - it.z); if (!free) r = Math.round(r / (Math.PI / 12)) * (Math.PI / 12);
+    if (Math.abs(r - it.r) < 1e-6 || blockedBy(worldOf(s.design), it, it.x, it.z, r)) return;
+    s.moveItem(id, it.x, it.z, r);
   }
 
   /* ───────── scene from state ───────── */
@@ -145,40 +198,83 @@ export class Engine {
         const sc = this.sun.shadow.camera; sc.left = sc.bottom = -rad - 3; sc.right = sc.top = rad + 3; sc.near = 1; sc.far = rad * 6 + 60; sc.updateProjectionMatrix();
       }
     }
-    const L = LIGHTS[d.light] ?? LIGHTS.morning, b = planBounds(d.plan), cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2;
-    this.sun.color.set(L.sun); this.sun.intensity = L.si; this.sun.target.position.set(cx, 0, cz);
-    this.sun.position.set(cx + L.dir[0] * (this.radius * 2 + 30), L.dir[1] * (this.radius * 2 + 30), cz + L.dir[2] * (this.radius * 2 + 30));
-    this.hemi.color.set(L.sky); this.hemi.groundColor.set(L.gnd); this.hemi.intensity = L.hi; (this.scene.background as THREE.Color).set(L.bg);
+    if (d.light !== this.lightKey) {
+      const to = lightOf(d.light); this.lightKey = d.light;
+      if (this.lightTween) this.tweens.delete(this.lightTween);
+      if (!this.light || this.still) this.light = to;
+      else {   // the sun travels to its new place over about a second
+        const cur = this.light, from = copyLight(cur); let t = 0;
+        this.lightTween = dt => {
+          t = Math.min(1, t + dt / 1.1); const e = t * t * (3 - 2 * t);
+          cur.dir.lerpVectors(from.dir, to.dir, e); cur.sun.lerpColors(from.sun, to.sun, e); cur.sky.lerpColors(from.sky, to.sky, e); cur.gnd.lerpColors(from.gnd, to.gnd, e); cur.bg.lerpColors(from.bg, to.bg, e);
+          cur.si = from.si + (to.si - from.si) * e; cur.hi = from.hi + (to.hi - from.hi) * e; this.applyLight(); return t < 1;
+        };
+        this.tweens.add(this.lightTween);
+      }
+    }
+    this.applyLight();
 
     const seen = new Set<string>();
     for (const it of d.items) {
       const p = PRODUCT[it.sku]; if (!p) continue; seen.add(it.id);
       const fin = JSON.stringify(it.fin); let o = this.objs.get(it.id);
+      const existed = !!o;
       if (o && (o.sku !== it.sku || o.fin !== fin)) { this.dropObj(it.id); o = undefined; }
-      if (!o) { const g = buildItem(p, it.fin); g.userData.sku = it.sku; g.traverse(m => { m.userData.itemId = it.id; }); this.itemsG.add(g); o = { g, sku: it.sku, fin }; this.objs.set(it.id, o); }
-      o.g.position.set(it.x, 0, it.z); o.g.rotation.y = it.r;
+      if (!o) {
+        const g = buildItem(p, it.fin); g.userData.sku = it.sku; g.traverse(m => { m.userData.itemId = it.id; }); this.itemsG.add(g); o = { g, sku: it.sku, fin }; this.objs.set(it.id, o);
+        if (!first && !this.still) this.pop(g, !existed);   // a new piece drops in; a refinished one gives a small pulse
+      }
+      o.g.position.x = it.x; o.g.position.z = it.z; o.g.rotation.y = it.r;
     }
     for (const id of [...this.objs.keys()]) if (!seen.has(id)) this.dropObj(id);
 
     this.syncOutline(d.items.find(i => i.id === s.sel));
+    this.syncHover(d.items.find(i => i.id === this.hoverId && i.id !== s.sel));
     if ((s.placing ?? '') !== (this.ghost?.sku ?? '')) this.setGhost(s.placing);
     this.canvas.style.cursor = s.placing ? 'crosshair' : '';
     this.dirty = true;
   }
   private dropObj(id: string) { const o = this.objs.get(id); if (!o) return; this.itemsG.remove(o.g); disposeItem(o.g); this.objs.delete(id); }
+  private applyLight() {
+    const L = this.light; if (!L) return;
+    const b = planBounds(useStore.getState().design.plan), cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2, far = this.radius * 2 + 30;
+    this.sun.color.copy(L.sun); this.sun.intensity = L.si; this.sun.target.position.set(cx, 0, cz);
+    this.sun.position.set(cx + L.dir.x * far, L.dir.y * far, cz + L.dir.z * far);
+    this.hemi.color.copy(L.sky); this.hemi.groundColor.copy(L.gnd); this.hemi.intensity = L.hi; (this.scene.background as THREE.Color).copy(L.bg);
+  }
+  private pop(g: THREE.Group, isNew: boolean) {
+    const from = isNew ? 0.55 : 0.94, dur = isNew ? 0.32 : 0.2; let t = 0; g.scale.setScalar(from);
+    this.tweens.add(dt => { t = Math.min(1, t + dt / dur); const e = 1 - Math.pow(1 - t, 3), over = isNew ? 1 + Math.sin(t * Math.PI) * 0.07 : 1; g.scale.setScalar((from + (1 - from) * e) * over); return t < 1; });
+  }
+  /** the piece being dragged floats a little above the floor and settles when let go */
+  private liftTween = (dt: number) => {
+    let active = !!this.lifted; const k = 1 - Math.exp(-dt * 18);
+    for (const [id, o] of this.objs) { const ty = id === this.lifted ? 0.1 : 0, y = o.g.position.y; if (Math.abs(ty - y) > 0.002) { o.g.position.y = y + (ty - y) * k; active = true; } else o.g.position.y = ty; }
+    return active;
+  };
+  private ring(p: Product, color: string, opacity: number, t = 0.035): THREE.Mesh {
+    const hw = p.w / 2 + 0.06, hd = p.d / 2 + 0.06;
+    const sh = new THREE.Shape([new THREE.Vector2(-hw, -hd), new THREE.Vector2(hw, -hd), new THREE.Vector2(hw, hd), new THREE.Vector2(-hw, hd)]);
+    sh.holes.push(new THREE.Path([new THREE.Vector2(-hw + t, -hd + t), new THREE.Vector2(-hw + t, hd - t), new THREE.Vector2(hw - t, hd - t), new THREE.Vector2(hw - t, -hd + t)]));
+    const g = new THREE.ShapeGeometry(sh); g.rotateX(-Math.PI / 2);
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true, opacity })); m.renderOrder = 10; this.scene.add(m); return m;
+  }
+  private setHover(id: string | null) {
+    if (id === this.hoverId) return; this.hoverId = id;
+    const s = useStore.getState(); this.syncHover(s.design.items.find(i => i.id === id && i.id !== s.sel)); this.dirty = true;
+  }
+  private syncHover(it: Item | undefined) {
+    if (this.hoverMesh) { this.scene.remove(this.hoverMesh); this.hoverMesh.geometry.dispose(); this.hoverMesh = null; }
+    if (!it || this.drag?.kind === 'item') return;
+    this.hoverMesh = this.ring(PRODUCT[it.sku], '#1c1b19', 0.45, 0.022); this.hoverMesh.position.set(it.x, 0.02, it.z); this.hoverMesh.rotation.y = it.r;
+  }
 
   private syncOutline(it: Item | undefined) {
     const key = it ? `${it.sku}` : '';
     if (key !== this.outlineKey) {
       if (this.outline) { this.scene.remove(this.outline); this.outline.geometry.dispose(); this.outline = null; }
       this.outlineKey = key;
-      if (it) {
-        const p = PRODUCT[it.sku], hw = p.w / 2 + 0.06, hd = p.d / 2 + 0.06, t = 0.035;
-        const sh = new THREE.Shape([new THREE.Vector2(-hw, -hd), new THREE.Vector2(hw, -hd), new THREE.Vector2(hw, hd), new THREE.Vector2(-hw, hd)]);
-        sh.holes.push(new THREE.Path([new THREE.Vector2(-hw + t, -hd + t), new THREE.Vector2(-hw + t, hd - t), new THREE.Vector2(hw - t, hd - t), new THREE.Vector2(hw - t, -hd + t)]));
-        const g = new THREE.ShapeGeometry(sh); g.rotateX(-Math.PI / 2);
-        this.outline = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: ACCENT, depthTest: false, transparent: true, opacity: 0.95 })); this.outline.renderOrder = 10; this.scene.add(this.outline);
-      }
+      if (it) this.outline = this.ring(PRODUCT[it.sku], ACCENT, 0.95);
     }
     if (it && this.outline) { this.outline.position.set(it.x, 0.02, it.z); this.outline.rotation.y = it.r; }
   }
@@ -227,6 +323,7 @@ export class Engine {
     return hit ? (hit.object.userData.itemId as string) ?? null : null;
   }
   private down(e: PointerEvent) {
+    this.intro = false; this.camRate = 11;
     this.canvas.setPointerCapture(e.pointerId); this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (this.pointers.size === 2) { const [a, b] = [...this.pointers.values()]; this.pinch = Math.hypot(a.x - b.x, a.y - b.y); this.drag = { kind: 'pan', sx: (a.x + b.x) / 2, sy: (a.y + b.y) / 2, lx: (a.x + b.x) / 2, ly: (a.y + b.y) / 2, moved: true }; return; }
     const s = useStore.getState(), base = { sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, moved: false };
@@ -245,11 +342,11 @@ export class Engine {
       if (this.pinch > 0) this.goal.dist = clamp(this.goal.dist * (this.pinch / dist), 3, this.radius * 9); this.pinch = dist;
       this.pan(mx - dg.lx, my - dg.ly); dg.lx = mx; dg.ly = my; return;
     }
-    if (!dg) { if (this.ghost) { const p = this.floorPoint(e); if (p) this.updateGhost(p.x, p.z); } else this.canvas.style.cursor = this.pickItem(e) ? 'grab' : ''; return; }
+    if (!dg) { if (this.ghost) { const p = this.floorPoint(e); if (p) this.updateGhost(p.x, p.z); } else { const id = this.pickItem(e); this.setHover(id); this.canvas.style.cursor = id ? 'grab' : ''; } return; }
     const far = Math.hypot(e.clientX - dg.sx, e.clientY - dg.sy) > 5;
     if (dg.kind === 'item') {
       if (!dg.moved && !far) return;
-      if (!dg.moved) { dg.moved = true; s.checkpoint(); this.canvas.style.cursor = 'grabbing'; }
+      if (!dg.moved) { dg.moved = true; s.checkpoint(); this.canvas.style.cursor = 'grabbing'; this.setHover(null); if (!this.still) { this.lifted = dg.id; this.tweens.add(this.liftTween); } }
       const it = s.design.items.find(i => i.id === dg.id), p = this.floorPoint(e); if (!it || !p) return;
       const w = worldOf(s.design), t = snapTarget(w, it, p.x + dg.ox, p.z + dg.oz, it.r, { walls: s.snap, items: s.snap }), m = resolveMove(w, it, t);
       if (m && (m.x !== it.x || m.z !== it.z || m.r !== it.r)) s.moveItem(it.id, m.x, m.z, m.r);
@@ -263,7 +360,7 @@ export class Engine {
   }
   private up(e: PointerEvent, cancelled = false) {
     this.pointers.delete(e.pointerId); const dg = this.drag; this.pinch = 0;
-    if (this.pointers.size) return; this.drag = null; this.canvas.style.cursor = useStore.getState().placing ? 'crosshair' : '';
+    if (this.pointers.size) return; this.drag = null; this.lifted = null; this.canvas.style.cursor = useStore.getState().placing ? 'crosshair' : '';
     if (!dg || cancelled || dg.moved) return;
     const s = useStore.getState();
     if (dg.kind === 'item') return;
@@ -286,7 +383,7 @@ export class Engine {
     this.goal.tx = clamp(this.goal.tx, b.x0 - m, b.x1 + m); this.goal.tz = clamp(this.goal.tz, b.z0 - m, b.z1 + m); this.dirty = true;
   }
   private wheel(e: WheelEvent) {
-    e.preventDefault(); const before = this.floorPoint(e);
+    e.preventDefault(); this.intro = false; this.camRate = 11; const before = this.floorPoint(e);
     const f = Math.exp(clamp(e.deltaY, -120, 120) * (e.ctrlKey ? 0.01 : 0.0016)), d1 = clamp(this.goal.dist * f, 3, this.radius * 9), k = 1 - d1 / this.goal.dist;
     // keep the spot under the pointer in place while zooming
     if (before && Math.abs(k) > 1e-5) { this.goal.tx += (before.x - this.goal.tx) * k; this.goal.tz += (before.z - this.goal.tz) * k; }
@@ -297,11 +394,14 @@ export class Engine {
   /* ───────── loop ───────── */
   private frame() {
     const now = performance.now(), dt = Math.min(0.05, (now - this.last) / 1000); this.last = now;
-    const k = 1 - Math.exp(-dt * 11), c = this.cam, g = this.goal; let moving = false;
+    const k = 1 - Math.exp(-dt * this.camRate), c = this.cam, g = this.goal; let moving = false;
     for (const key of ['az', 'el', 'dist', 'tx', 'tz'] as const) { const d = g[key] - c[key]; if (Math.abs(d) > 1e-4) { c[key] += d * k; moving = true; } else c[key] = g[key]; }
-    if (!moving && !this.dirty) return;
+    if (!moving && this.introPlaying) { this.intro = this.introPlaying = false; this.camRate = 11; }
+    let animating = false;
+    for (const t of [...this.tweens]) { if (t(dt)) animating = true; else this.tweens.delete(t); }
+    if (!moving && !this.dirty && !animating && !this.wallsMoving) return;
     this.placeCamera();
-    this.shell?.update(useStore.getState().wallMode, Math.sin(c.az), Math.cos(c.az), c.el > 1.25);
+    this.wallsMoving = this.shell?.update(useStore.getState().wallMode, Math.sin(c.az), Math.cos(c.az), c.el > 1.25, this.still ? 1 : dt) ?? false;
     this.composer.render(); this.dirty = false;
     this.frameFns.forEach(fn => fn());
   }
