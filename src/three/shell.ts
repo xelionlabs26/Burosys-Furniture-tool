@@ -17,6 +17,8 @@ interface Post { mesh: THREE.Mesh; segs: number[] }
 export interface Shell {
   group: THREE.Group;
   floors: THREE.Mesh[];
+  /** every painted wall mesh, including corner posts */
+  walls: THREE.Mesh[];
   /**
    * Set wall heights for a camera direction (unit vector in xz from the target towards the camera) and
    * move them a step towards it. `dt` is seconds since the last call; 1 or more jumps straight there.
@@ -29,7 +31,7 @@ export interface Shell {
 /** Floors, slab and walls for a plan. Each wall is built at three heights and the right one is shown per frame. */
 export function buildShell(plan: Plan, walls: WallSeg[], floors: Record<string, string>, wallFinish: string): Shell {
   const group = new THREE.Group(), H = plan.height, wallMat = materialFor(wallFinish);
-  const floorMeshes: THREE.Mesh[] = [];
+  const floorMeshes: THREE.Mesh[] = [], wallMeshes: THREE.Mesh[] = [];
 
   for (const room of plan.rooms) {
     const fin = FINISHES[floors[room.id]] ?? FINISHES[ROOM_TYPES[room.type].floor], tile = fin.tile ?? 1.5;
@@ -59,6 +61,7 @@ export function buildShell(plan: Plan, walls: WallSeg[], floors: Record<string, 
         const len = a1 - a0, m = new THREE.Mesh(new THREE.BoxGeometry(seg.hz ? len : thick, y1 - y0, seg.hz ? thick : len), mat);
         m.position.set(seg.hz ? (a0 + a1) / 2 : seg.c, (y0 + y1) / 2, seg.hz ? seg.c : (a0 + a1) / 2);
         m.castShadow = shadow; m.receiveShadow = true; g.add(m);
+        if (mat === wallMat) { m.userData.wall = true; wallMeshes.push(m); }
       };
       const solid = (a0: number, a1: number, y0: number, y1: number) => { box(a0, a1, y0, y1, wallMat); if (h < H - 0.01 && y1 >= h - 0.001) box(a0, a1, y1, y1 + 0.004, capMat, seg.t, false); };
       let cur = d0;
@@ -89,6 +92,7 @@ export function buildShell(plan: Plan, walls: WallSeg[], floors: Record<string, 
   const posts: Post[] = [...verts.values()].map(v => {
     const g = new THREE.BoxGeometry(v.t, 1, v.t); g.translate(0, 0.5, 0);
     const mesh = new THREE.Mesh(g, wallMat); mesh.position.set(v.x, 0, v.z); mesh.castShadow = true; mesh.receiveShadow = true; group.add(mesh);
+    mesh.userData.wall = true; wallMeshes.push(mesh);
     return { mesh, segs: v.segs };
   });
 
@@ -98,7 +102,7 @@ export function buildShell(plan: Plan, walls: WallSeg[], floors: Record<string, 
 
   const heights = [H, Math.min(LOW, H), STUB];
   return {
-    group, floors: floorMeshes,
+    group, floors: floorMeshes, walls: wallMeshes,
     update(mode, cx, cz, topDown, dt) {
       const ease = dt >= 1 ? 1 : 1 - Math.exp(-dt * 9); let moving = false;
       // while a wall changes height it is drawn with the taller of the two variants, scaled down

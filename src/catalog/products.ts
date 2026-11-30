@@ -44,6 +44,8 @@ export interface Product {
   tuck?: boolean;      // a chair: may slide under a surface
   surface?: boolean;   // a desk or table: chairs may slide under it
   round?: boolean;
+  /** a lamp: where its light sits (x, y, z) and how strong it is after dark */
+  lamp?: [x: number, y: number, z: number, strength: number];
   roles: Record<string, Role>;
   build: (b: B.Builder) => void;
 }
@@ -181,6 +183,8 @@ add({ sku: 'phone-booth', name: 'Phone booth, single', cat: 'extras', price: nul
   roles: { shell: role('Shell', [...FABRICS, 'lam-white', 'lam-black'], 'fab-graphite'), seat: role('Seat', FABRICS, 'fab-ochre') }, build: b => B.phoneBooth(b, { w: 1, d: 1, h: 2.2 }) });
 add({ sku: 'whiteboard', name: 'Mobile whiteboard, 1500', cat: 'extras', price: null, generic: true, w: 1.5, d: 0.5, h: 1.85, roles: { frame: FRAME('met-silver') }, build: b => B.whiteboard(b, { w: 1.5, h: 1.85 }) });
 add({ sku: 'planter', name: 'Floor planter', cat: 'extras', price: null, generic: true, w: 0.5, d: 0.5, h: 1.4, round: true, roles: { pot: role('Pot', ['lam-white', 'lam-black', 'lam-grey', 'fab-rust']) }, build: b => B.planter(b, { r: 0.22, h: 1.4 }) });
+
+add({ sku: 'floor-lamp', name: 'Floor lamp', cat: 'extras', price: null, generic: true, w: 0.42, d: 0.42, h: 1.58, round: true, lamp: [0, 1.25, 0, 20], roles: { frame: FRAME() }, build: b => B.floorLamp(b) });
 
 export const PRODUCTS: Product[] = list;
 export const PRODUCT: Record<string, Product> = Object.fromEntries(list.map(p => [p.sku, p]));

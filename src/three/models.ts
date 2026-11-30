@@ -41,6 +41,8 @@ export function buildItem(p: Product, fin: Record<string, string>): THREE.Group 
     copy.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && !Array.isArray(m.material) && mats[m.material.name]) m.material = mats[m.material.name]; });
     g.add(copy);
   } else p.build(new Builder(g, mats));
+  // which finish role each mesh shows, so a finish can be dropped on, or wiped across, just that part
+  g.traverse(o => { const m = o as THREE.Mesh; if (!m.isMesh) return; for (const k in mats) if (m.material === mats[k]) { m.userData.role = k; break; } });
   return g;
 }
 

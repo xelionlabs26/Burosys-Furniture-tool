@@ -53,7 +53,7 @@ export interface Design {
   /** floor finish per room id */
   floors: Record<string, string>;
   wallFinish: string;
-  light: 'morning' | 'noon' | 'evening';
+  light: 'morning' | 'noon' | 'evening' | 'night';
 }
 
 export const ROOM_TYPES: Record<RoomType, { label: string; floor: string; hue: string }> = {

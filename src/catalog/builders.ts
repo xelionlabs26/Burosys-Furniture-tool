@@ -21,6 +21,8 @@ export const X = {
   soil: std('#3a2b20', { roughness: 1 }),
   board: std('#fbfbf9', { roughness: 0.25 }),
   screen: std('#101114', { roughness: 0.2 }),
+  /** lamp shades: the engine raises the glow after dark */
+  shade: new THREE.MeshStandardMaterial({ color: '#f1e7d2', emissive: '#ffc078', emissiveIntensity: 0.15, roughness: 0.9 }),
 };
 
 const TS = 0.9; // texture tiles per metre on furniture
@@ -241,4 +243,10 @@ export function whiteboard(b: Builder, p: { w: number; h: number }) {
   const fr = b.m.frame ?? X.chrome;
   for (const s of [-1, 1]) { b.box(0.04, 0.03, 0.5, fr, s * (p.w / 2 - 0.02), 0.06, 0); b.box(0.035, p.h - 0.09, 0.035, fr, s * (p.w / 2 - 0.02), 0.09, 0); for (const z of [-0.22, 0.22]) b.cyl(0.03, 0.03, 0.03, X.black, s * (p.w / 2 - 0.02), 0, z, { rz: Math.PI / 2, seg: 10 }); }
   b.box(p.w - 0.06, 1.05, 0.025, X.board, 0, p.h - 1.1, 0); b.box(p.w - 0.04, 0.02, 0.07, fr, 0, p.h - 1.12, 0.03);
+}
+
+export function floorLamp(b: Builder) {
+  const fr = b.m.frame ?? X.black;
+  b.cyl(0.16, 0.17, 0.025, fr, 0, 0, 0, { seg: 28 }); b.cyl(0.013, 0.013, 1.32, fr, 0, 0.025, 0, { seg: 8 });
+  b.cyl(0.15, 0.2, 0.26, X.shade, 0, 1.3, 0, { seg: 28, noShadow: true });
 }
