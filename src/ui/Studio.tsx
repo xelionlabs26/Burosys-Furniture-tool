@@ -36,6 +36,7 @@ function Swatches({ ids, value, onPick }: { ids: string[]; value: string; onPick
 function Dock({ onQuote }: { onQuote: () => void }) {
   const design = useStore(s => s.design), placing = useStore(s => s.placing), selRoom = useStore(s => s.selRoom), wallMode = useStore(s => s.wallMode), snap = useStore(s => s.snap);
   const a = useStore.getState();
+  const startNew = () => { if (confirm('Start again with a new floor plan? This plan and its furniture will be cleared.')) a.reset(); };
   const [tab, setTab] = useState<'furnish' | 'finishes' | 'view'>('furnish');
   const [cat, setCat] = useState<CategoryId>('workstations');
   const [q, setQ] = useState('');
@@ -50,7 +51,10 @@ function Dock({ onQuote }: { onQuote: () => void }) {
       <header className="dock-head">
         <div className="dock-top">
           <div className="brandline"><span className="wordmark sm">Burosys</span><span className="tag">Space Planner</span></div>
-          <button className="btn sm" onClick={() => a.setStage('plan')} title="Check or correct rooms, doors, windows and scale"><Icon name="edit" size={15} />Edit plan</button>
+          <div className="dock-actions">
+            <button className="btn sm" onClick={() => a.setStage('plan')} title="Check or correct rooms, doors, windows and scale"><Icon name="edit" size={15} />Edit plan</button>
+            <button className="btn sm" onClick={startNew} title="Upload a different floor plan" aria-label="New plan"><Icon name="upload" size={15} /><span className="lbl">New plan</span></button>
+          </div>
         </div>
         <div className="kpis">
           <div><b>{quote.area.toFixed(0)} m²</b><span>{(quote.area * 10.764).toFixed(0)} sq ft</span></div>
@@ -104,7 +108,7 @@ function Dock({ onQuote }: { onQuote: () => void }) {
           <section><h3>Plan</h3>
             <button className="btn wide" onClick={() => a.setStage('plan')}><Icon name="edit" size={16} />Edit floor plan</button>
             <button className="btn wide" disabled={!design.items.length} onClick={() => { if (confirm('Remove all furniture from this plan?')) a.clearItems(); }}><Icon name="trash" size={16} />Remove all furniture</button>
-            <button className="btn wide" onClick={() => { if (confirm('Start again with a new plan? This design will be cleared.')) a.reset(); }}><Icon name="upload" size={16} />Start with a new plan</button>
+            <button className="btn wide" onClick={startNew}><Icon name="upload" size={16} />Start with a new plan</button>
           </section>
         </>}
       </div>
