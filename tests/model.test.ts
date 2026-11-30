@@ -46,11 +46,12 @@ test('detectedToPlan: image units become metres and openings land on walls', () 
     openings: [{ kind: 'door', x: 600, y: 300, width: 45, orientation: 'vertical' }, { kind: 'window', x: 350, y: 100, width: 100, orientation: 'horizontal' }] };
   const { plan, widthM } = detectedToPlan(d, 2000, 1000);
   assert.equal(widthM, 20);
-  assert.deepEqual(plan.rooms[0].rects[0], [0, 0, 10, 8]);        // 500/1000 × 20 m wide, 800/1000 × 10 m tall
-  assert.deepEqual(plan.rooms[1].rects[0], [10, 0, 16, 4]);
+  // rooms keep their place on the drawing: 100/1000 of 20 m = 2 m in, 100/1000 of 10 m = 1 m down
+  assert.deepEqual(plan.rooms[0].rects[0], [2, 1, 12, 9]);
+  assert.deepEqual(plan.rooms[1].rects[0], [12, 1, 18, 5]);
   const walls = deriveWalls(plan);
   assert.equal(walls.flatMap(w => w.ops).length, 2);
-  assert.equal(detectedToPlan(d, 2000, 1000, 40).plan.rooms[0].rects[0][2], 20, 'a known CAD width overrides the estimate');
+  assert.equal(detectedToPlan(d, 2000, 1000, 40).plan.rooms[0].rects[0][2], 24, 'a known CAD width overrides the estimate');
 });
 
 test('scalePlan keeps door widths and scales everything else', () => {
@@ -76,4 +77,79 @@ test('sample office derives cleanly', () => {
   const p = samplePlan(), w = deriveWalls(p);
   assert.equal(planArea(p), 280);
   assert.equal(w.flatMap(s => s.ops).length, p.openings.length, 'every opening sits on a wall');
+});
+
+/* ───────── corrections applied to a plan reading ───────── */
+import { scaleFromLabels, snapToWalls, wallMask, type Gray } from '../src/ingest/refine.ts';
+import { fillGaps, resolveOverlaps } from '../src/model/planTools.ts';
+import type { Room } from '../src/model/types.ts';
+
+/** a white 400×300 image with 8 px black walls: outline 40..360 × 40..260 and a partition at x = 200 */
+function drawing(): Gray {
+  const w = 400, h = 300, d = new Uint8Array(w * h).fill(250);
+  const box = (x0: number, y0: number, x1: number, y1: number) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) d[y * w + x] = 20; };
+  box(36, 36, 364, 44); box(36, 256, 364, 264); box(36, 36, 44, 264); box(356, 36, 364, 264); box(196, 36, 204, 264);
+  for (let x = 60; x < 340; x += 7) for (let y = 120; y < 122; y++) d[y * w + x] = 20;   // thin dashes, like text or furniture
+  return { w, h, d };
+}
+
+test('wall mask finds thick walls and ignores thin strokes', () => {
+  const m = wallMask(drawing())!;
+  assert.equal(m.thick, 8);
+  assert.equal(m.mask[40 * 400 + 100], 1);
+  assert.equal(m.mask[121 * 400 + 60], 0);
+});
+
+test('snapping moves rough room edges onto the wall centres', () => {
+  const g = drawing(), n = (x: number, y: number) => ({ x: (x / 400) * 1000, y: (y / 300) * 1000 });
+  const rect = (x0: number, y0: number, x1: number, y1: number) => { const a = n(x0, y0), b = n(x1, y1); return { x0: a.x, y0: a.y, x1: b.x, y1: b.y }; };
+  const det: DetectedPlan = { image_width_m: 10, scale_basis: '', scale_confidence: 'low', notes: '', openings: [], rooms: [
+    { name: 'A', type: 'open', rects: [rect(48, 33, 192, 268)] }, { name: 'B', type: 'cabin', rects: [rect(210, 46, 352, 250)] }] };
+  const { det: out, snapped } = snapToWalls(det, g);
+  assert.equal(snapped, 8);
+  const px = (q: { x0: number; y0: number; x1: number; y1: number }) => [q.x0 * 0.4, q.y0 * 0.3, q.x1 * 0.4, q.y1 * 0.3].map(v => Math.round(v * 2) / 2);
+  assert.deepEqual(px(out.rooms[0].rects[0]), [40, 40, 200, 260]);
+  assert.deepEqual(px(out.rooms[1].rects[0]), [200, 40, 360, 260]);
+});
+
+test('scale from printed room sizes', () => {
+  // a 4 m × 5.5 m room (clear) drawn 200 × 260 units on a 1000 × 1000 image of equal sides
+  const det: DetectedPlan = { image_width_m: 99, scale_basis: '', scale_confidence: 'low', notes: '', openings: [], rooms: [
+    { name: 'A', type: 'open', label_size_m: { a: 4, b: 5.5 }, rects: [{ x0: 100, y0: 100, x1: 300, y1: 360 }] },
+    { name: 'B', type: 'open', label_size_m: { a: 9, b: 9 }, rects: [{ x0: 400, y0: 100, x1: 500, y1: 600 }] }] };   // proportions disagree: ignored
+  const W = scaleFromLabels(det, 1000, 1000)!;
+  // the clear area (half a 0.15 m wall off each side) matches the printed 4 × 5.5 m
+  assert.ok(Math.abs((W * 0.2 - 0.15) * (W * 0.26 - 0.15) - 22) < 0.01, `width ${W}`);
+  assert.equal(scaleFromLabels({ ...det, rooms: [det.rooms[1]] }, 1000, 1000), null);
+});
+
+test('overlapping rooms: the corridor gives way', () => {
+  const rooms: Room[] = [{ id: 'c', name: 'Corridor', type: 'corridor', rects: [[0, 0, 2, 6]] }, { id: 'b', name: 'Bed', type: 'cabin', rects: [[1, 0, 5, 3]] }];
+  const out = resolveOverlaps(rooms);
+  assert.deepEqual(out.find(r => r.id === 'b')!.rects, [[1, 0, 5, 3]]);
+  const c = out.find(r => r.id === 'c')!; assert.equal(c.rects.reduce((s, q) => s + (q[2] - q[0]) * (q[3] - q[1]), 0), 12 - 3);
+});
+
+test('missed corridor is recreated; space open to the outside is left alone', () => {
+  const rooms: Room[] = [
+    { id: 'a', name: 'A', type: 'open', rects: [[0, 0, 4, 6]] }, { id: 'b', name: 'B', type: 'cabin', rects: [[5.5, 0, 9, 6]] },
+    { id: 't', name: 'Top', type: 'meeting', rects: [[4, 0, 5.5, 1]] }, { id: 'u', name: 'Bottom', type: 'utility', rects: [[4, 5, 5.5, 6]] },
+    { id: 'l', name: 'Wing', type: 'cabin', rects: [[0, 6, 4, 9]] }];
+  const out = fillGaps(rooms);
+  const corr = out.filter(r => r.type === 'corridor');
+  assert.equal(corr.length, 1);
+  assert.deepEqual(corr[0].rects, [[4, 1, 5.5, 5]]);
+  assert.equal(out.length, rooms.length + 1, 'the notch beside the wing (x 4–9, z 6–9) is outside, not a room');
+  // a sliver joins its neighbour instead of becoming a room
+  const sliver = fillGaps([{ id: 'a', name: 'A', type: 'open', rects: [[0, 0, 4, 3]] }, { id: 'b', name: 'B', type: 'open', rects: [[4.2, 0, 8, 3]] },
+    { id: 't', name: 'T', type: 'open', rects: [[4, 0, 4.2, 1]] }, { id: 'u', name: 'U', type: 'open', rects: [[4, 2, 4.2, 3]] }]);
+  assert.equal(sliver.length, 4);
+});
+
+test('an open side builds no wall and does not block furniture', () => {
+  const p: Plan = { ...two, openings: [{ id: 'o', kind: 'open', hz: false, c: 6, u: 2, w: 4 }] };
+  const inner = deriveWalls(p).find(s => !s.ext)!;
+  assert.deepEqual([inner.ops[0].kind, inner.ops[0].s, inner.ops[0].w], ['open', 0, 4]);
+  const fps: Record<string, Footprint> = { cab: { w: 0.9, d: 0.45 } };
+  assert.equal(blockedBy({ plan: p, walls: deriveWalls(p), items: [], fp: k => fps[k] }, { id: 'n', sku: 'cab' }, 6, 2, 0), null);
 });

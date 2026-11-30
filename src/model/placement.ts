@@ -36,8 +36,8 @@ export function blockedBy(w: World, it: Pick<Item, 'id' | 'sku'>, x: number, z: 
   const o = obb(x, z, r, f.w, f.d);
   if (!roomAt(w.plan.rooms, x, z) && !onSharedEdge(w.plan, x, z)) return 'outside';
   for (const p of corners(obb(x, z, r, f.w, f.d, 0.06))) if (!roomAt(w.plan.rooms, p[0], p[1]) && !onSharedEdge(w.plan, p[0], p[1])) return 'outside';
-  if (!f.flat) for (const s of w.walls) {
-    const len = s.a1 - s.a0, mid = (s.a0 + s.a1) / 2;
+  if (!f.flat) for (const s of w.walls) for (const [a0, a1] of solidRuns(s)) {
+    const len = a1 - a0, mid = (a0 + a1) / 2;
     const wb: OBB = s.hz ? { x: mid, z: s.c, hw: len / 2, hd: s.t / 2, c: 1, s: 0 } : { x: s.c, z: mid, hw: s.t / 2, hd: len / 2, c: 1, s: 0 };
     if (overlap(o, wb)) return 'wall';
   }
@@ -48,6 +48,14 @@ export function blockedBy(w: World, it: Pick<Item, 'id' | 'sku'>, x: number, z: 
     if (overlap(o, obb(other.x, other.z, other.r, g.w, g.d))) return 'item';
   }
   return null;
+}
+
+/** the stretches of a wall that are built, i.e. without its open sides */
+function solidRuns(s: WallSeg): [number, number][] {
+  const out: [number, number][] = []; let cur = s.a0;
+  for (const o of s.ops) if (o.kind === 'open') { if (o.s - cur > 0.01) out.push([cur, o.s]); cur = o.s + o.w; }
+  if (s.a1 - cur > 0.01) out.push([cur, s.a1]);
+  return out;
 }
 
 // a corner exactly on the line between two rects of the plan is still "inside"
@@ -72,7 +80,7 @@ export function snapTarget(w: World, it: Pick<Item, 'id' | 'sku'>, x: number, z:
     for (const s of w.walls) for (const n of [1, -1]) {
       if (!s.rooms[n > 0 ? 0 : 1]) continue;
       const face = s.c + n * s.t / 2, dist = ((s.hz ? z : x) - face) * n, al = s.hz ? x : z;
-      if (dist < 0 || dist > f.d / 2 + 0.45 || al < s.a0 || al > s.a1) continue;
+      if (dist < 0 || dist > f.d / 2 + 0.45 || al < s.a0 || al > s.a1 || s.ops.some(op => op.kind === 'open' && al > op.s && al < op.s + op.w)) continue;
       if (!best || dist < best.dist) best = { dist, s, n, face };
     }
     if (best) {

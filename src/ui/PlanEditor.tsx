@@ -14,7 +14,7 @@ type Gesture =
   | { k: 'draw'; x0: number; z0: number }
   | { k: 'op'; id: string };
 
-const OP_COLOR: Record<OpeningKind, string> = { door: '#c2571f', glassdoor: '#1f8a8f', window: '#2f6fb5', glazing: '#57a9c4' };
+const OP_COLOR: Record<OpeningKind, string> = { door: '#c2571f', glassdoor: '#1f8a8f', window: '#2f6fb5', glazing: '#57a9c4', open: '#8a8478' };
 const TOOLS: { id: Tool; label: string; icon: string; tip: string }[] = [
   { id: 'select', label: 'Select', icon: 'select', tip: 'Move and resize rooms, slide doors and windows' },
   { id: 'room', label: 'Room', icon: 'room', tip: 'Drag to draw a room' },
@@ -22,6 +22,7 @@ const TOOLS: { id: Tool; label: string; icon: string; tip: string }[] = [
   { id: 'glassdoor', label: 'Glass door', icon: 'door', tip: 'Click a wall to add a glass door' },
   { id: 'window', label: 'Window', icon: 'window', tip: 'Click an outside wall to add a window' },
   { id: 'glazing', label: 'Glass wall', icon: 'glazing', tip: 'Click a wall to add a glass partition' },
+  { id: 'open', label: 'No wall', icon: 'open', tip: 'Click a wall between two rooms to remove it (open-plan)' },
   { id: 'scale', label: 'Set scale', icon: 'ruler', tip: 'Click two points you know the distance between' },
 ];
 
@@ -73,7 +74,9 @@ export function PlanEditor() {
     if (tool !== 'select') {
       const hit = nearestWall(walls, x, z, 0.7);
       if (!hit) { say('Click on a wall to place it'); return; }
-      const o = { id: uid('o'), kind: tool, hz: hit.seg.hz, c: hit.seg.c, u: snapTo(hit.u), w: Math.min(OPENING_KINDS[tool].width, hit.seg.a1 - hit.seg.a0 - 0.5) };
+      const len = hit.seg.a1 - hit.seg.a0, open = tool === 'open';
+      if (open && hit.seg.ext) { say('Outer walls stay. Use this on a wall between two rooms'); return; }
+      const o = { id: uid('o'), kind: tool, hz: hit.seg.hz, c: hit.seg.c, u: open ? (hit.seg.a0 + hit.seg.a1) / 2 : snapTo(hit.u), w: open ? len : Math.min(OPENING_KINDS[tool].width, len - 0.5) };
       if (o.w < 0.5) { say('That wall is too short for it'); return; }
       setPlan({ ...plan, openings: [...plan.openings, o] }); setSel({ k: 'op', id: o.id }); return;
     }
@@ -90,7 +93,9 @@ export function PlanEditor() {
     if (g.k === 'draw') { const ed = edges(); setBox([Math.min(g.x0, near(x, ed.xs)), Math.min(g.z0, near(z, ed.zs)), Math.max(g.x0, near(x, ed.xs)), Math.max(g.z0, near(z, ed.zs))]); return; }
     if (g.k === 'op') {
       const o = plan.openings.find(q => q.id === g.id), hit = nearestWall(walls, x, z, 1.2); if (!o || !hit) return;
-      const len = hit.seg.a1 - hit.seg.a0, w = Math.min(o.w, len - 0.5); if (w < 0.5) return;
+      const len = hit.seg.a1 - hit.seg.a0, open = o.kind === 'open';
+      if (open) { if (hit.seg.ext) return; setDraft({ ...plan, openings: plan.openings.map(q => q.id === g.id ? { ...q, hz: hit.seg.hz, c: hit.seg.c, u: (hit.seg.a0 + hit.seg.a1) / 2, w: len } : q) }); return; }
+      const w = Math.min(o.w, len - 0.5); if (w < 0.5) return;
       const u = Math.min(Math.max(snapTo(hit.u), hit.seg.a0 + w / 2 + 0.2), hit.seg.a1 - w / 2 - 0.2);
       setDraft({ ...plan, openings: plan.openings.map(q => q.id === g.id ? { ...q, hz: hit.seg.hz, c: hit.seg.c, u, w } : q) }); return;
     }
@@ -237,7 +242,7 @@ export function PlanEditor() {
               const swing = o.kind === 'door' || o.kind === 'glassdoor' ? (w.hz ? `M${a1} ${b1} v${r} A${r} ${r} 0 0 0 ${a2} ${b2}` : `M${a1} ${b1} h${r} A${r} ${r} 0 0 1 ${a2} ${b2}`) : null;
               return <g key={o.id}>
                 {swing && <path d={swing} fill="none" stroke={OP_COLOR[o.kind]} strokeWidth="1" opacity=".55" pointerEvents="none" />}
-                <line data-op={o.id} x1={a1} y1={b1} x2={a2} y2={b2} stroke={OP_COLOR[o.kind]} strokeWidth={on ? 7 : 5} strokeLinecap="round" style={{ cursor: tool === 'select' ? 'grab' : undefined }} />
+                <line data-op={o.id} x1={a1} y1={b1} x2={a2} y2={b2} stroke={OP_COLOR[o.kind]} strokeWidth={o.kind === 'open' ? (on ? 4 : 2.5) : on ? 7 : 5} strokeDasharray={o.kind === 'open' ? '7 6' : undefined} strokeLinecap="round" style={{ cursor: tool === 'select' ? 'grab' : undefined }} />
                 <line data-op={o.id} x1={a1} y1={b1} x2={a2} y2={b2} stroke="transparent" strokeWidth="18" />
               </g>;
             }))}

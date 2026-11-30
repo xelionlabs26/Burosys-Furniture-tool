@@ -1,4 +1,5 @@
 import type { DetectedPlan } from '../model/planTools.ts';
+import { scaleFromLabels, snapToWalls, type Gray } from './refine.ts';
 import type { Background } from '../state/store.ts';
 
 export interface PlanImage { bg: Background; b64: string; mediaType: 'image/jpeg'; widthM?: number }
@@ -101,4 +102,26 @@ export async function detectPlan(img: PlanImage, signal?: AbortSignal): Promise<
   try { body = await res.json(); } catch { /* non-JSON error page */ }
   if (!res.ok || !body.plan) throw new DetectError(body.error || 'The plan could not be read automatically.', res.status === 422 ? 'not-a-plan' : 'failed');
   return body.plan;
+}
+
+async function grayOf(url: string): Promise<Gray> {
+  const bmp = await createImageBitmap(await (await fetch(url)).blob());
+  const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+  const g = c.getContext('2d', { willReadFrequently: true })!; g.drawImage(bmp, 0, 0); bmp.close();
+  const px = g.getImageData(0, 0, c.width, c.height).data, d = new Uint8Array(c.width * c.height);
+  for (let i = 0; i < d.length; i++) d[i] = (px[i * 4] * 299 + px[i * 4 + 1] * 587 + px[i * 4 + 2] * 114) / 1000;
+  return { w: c.width, h: c.height, d };
+}
+
+export interface Refined { det: DetectedPlan; widthM?: number; scaleFrom: 'cad' | 'labels' | 'reader'; snapped: number; edges: number }
+
+/** Line the reader's rooms up with the walls on the drawing and take the scale from printed room sizes. */
+export async function refineDetection(img: PlanImage, det: DetectedPlan): Promise<Refined> {
+  let out: Refined = { det, widthM: img.widthM, scaleFrom: img.widthM ? 'cad' : 'reader', snapped: 0, edges: 0 };
+  try {
+    // CAD exports are thin line work with no thick walls to snap to; their geometry is already exact
+    if (!img.bg.scaleKnown) { const s = snapToWalls(det, await grayOf(img.bg.url)); out = { ...out, det: s.det, snapped: s.snapped, edges: s.edges }; }
+  } catch (e) { console.warn('Wall snapping skipped:', e); }
+  if (!img.widthM) { const w = scaleFromLabels(out.det, img.bg.wPx, img.bg.hPx); if (w) out = { ...out, widthM: w, scaleFrom: 'labels' }; }
+  return out;
 }

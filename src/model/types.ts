@@ -13,7 +13,8 @@ export interface Room {
   rects: Rect[];
 }
 
-export type OpeningKind = 'door' | 'glassdoor' | 'window' | 'glazing';
+/** open: two spaces meet with no wall between them (open-plan); nothing is built there */
+export type OpeningKind = 'door' | 'glassdoor' | 'window' | 'glazing' | 'open';
 
 export interface Opening {
   id: string;
@@ -72,6 +73,7 @@ export const OPENING_KINDS: Record<OpeningKind, { label: string; width: number }
   glassdoor: { label: 'Glass door', width: 0.9 },
   window: { label: 'Window', width: 1.5 },
   glazing: { label: 'Glass partition', width: 2.4 },
+  open: { label: 'Open (no wall)', width: 99 },
 };
 
 let seq = 0;

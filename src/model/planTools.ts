@@ -31,6 +31,7 @@ export function regularize(plan: Plan, tol = 0.18, recentre = true): Plan {
       .map(q => [fx(Math.min(q[0], q[2])), fz(Math.min(q[1], q[3])), fx(Math.max(q[0], q[2])), fz(Math.max(q[1], q[3]))] as Rect)
       .filter(q => q[2] - q[0] >= 0.6 && q[3] - q[1] >= 0.6),
   })).filter(r => r.rects.length);
+  rooms = fillGaps(resolveOverlaps(rooms));
   let openings = plan.openings.map(o => ({ ...o }));
   if (recentre && rooms.length) {
     const mx = Math.min(...rooms.flatMap(r => r.rects.map(q => q[0]))), mz = Math.min(...rooms.flatMap(r => r.rects.map(q => q[1])));
@@ -51,6 +52,84 @@ export function regularize(plan: Plan, tol = 0.18, recentre = true): Plan {
   return out;
 }
 
+/** q minus h, as up to four rectangles */
+function rectMinus(q: Rect, h: Rect): Rect[] {
+  if (h[0] >= q[2] - 1e-6 || h[2] <= q[0] + 1e-6 || h[1] >= q[3] - 1e-6 || h[3] <= q[1] + 1e-6) return [q];
+  const o: Rect[] = [], z0 = Math.max(q[1], h[1]), z1 = Math.min(q[3], h[3]);
+  if (h[1] > q[1]) o.push([q[0], q[1], q[2], h[1]]);
+  if (h[3] < q[3]) o.push([q[0], h[3], q[2], q[3]]);
+  if (h[0] > q[0]) o.push([q[0], z0, h[0], z1]);
+  if (h[2] < q[2]) o.push([h[2], z0, q[2], z1]);
+  return o;
+}
+
+/**
+ * Rooms may not overlap. Where they do, corridors give way first, then larger rooms give way to
+ * smaller ones (a reading error usually lets a big space spill into a small one). Slivers are dropped.
+ */
+export function resolveOverlaps(rooms: Room[]): Room[] {
+  const area = (r: Room) => r.rects.reduce((s, q) => s + (q[2] - q[0]) * (q[3] - q[1]), 0);
+  const order = [...rooms].sort((p, q) => (p.type === 'corridor' ? 1 : 0) - (q.type === 'corridor' ? 1 : 0) || area(p) - area(q));
+  const kept: Room[] = [];
+  for (const r of order) {
+    let rects = r.rects;
+    for (const k of kept) for (const h of k.rects) rects = rects.flatMap(q => rectMinus(q, h));
+    rects = rects.filter(q => q[2] - q[0] >= 0.3 && q[3] - q[1] >= 0.3);
+    if (rects.length) kept.push({ ...r, rects });
+  }
+  return rooms.map(r => kept.find(k => k.id === r.id)).filter((r): r is Room => !!r);
+}
+
+/**
+ * Floor enclosed by rooms but not inside any of them (a missed corridor, or the sliver between two
+ * badly read rooms). Small pieces join the neighbour they share the longest edge with; larger ones
+ * become a corridor of their own. Space open to the outside (verandas, the notch of an L-shaped
+ * building) is not enclosed and is left alone.
+ */
+export function fillGaps(rooms: Room[], small = 1.5): Room[] {
+  if (rooms.length < 2) return rooms;
+  const xs = [...new Set(rooms.flatMap(r => r.rects.flatMap(q => [q[0], q[2]])))].sort((a, b) => a - b);
+  const zs = [...new Set(rooms.flatMap(r => r.rects.flatMap(q => [q[1], q[3]])))].sort((a, b) => a - b);
+  const nx = xs.length - 1, nz = zs.length - 1;
+  const owner = (i: number, j: number) => { const cx = (xs[i] + xs[i + 1]) / 2, cz = (zs[j] + zs[j + 1]) / 2; return rooms.findIndex(r => r.rects.some(q => cx > q[0] && cx < q[2] && cz > q[1] && cz < q[3])); };
+  const own: number[][] = Array.from({ length: nx }, (_, i) => Array.from({ length: nz }, (_, j) => owner(i, j)));
+  // empty cells reachable from the edge of the grid are outside
+  const outside = Array.from({ length: nx }, () => new Array<boolean>(nz).fill(false)), stack: [number, number][] = [];
+  for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) if ((i === 0 || j === 0 || i === nx - 1 || j === nz - 1) && own[i][j] < 0) { outside[i][j] = true; stack.push([i, j]); }
+  const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  while (stack.length) { const [i, j] = stack.pop()!; for (const [di, dj] of N4) { const a = i + di, b = j + dj; if (a >= 0 && b >= 0 && a < nx && b < nz && own[a][b] < 0 && !outside[a][b]) { outside[a][b] = true; stack.push([a, b]); } } }
+  const out = rooms.map(r => ({ ...r, rects: [...r.rects] })), seen = Array.from({ length: nx }, () => new Array<boolean>(nz).fill(false));
+  let corridors = rooms.filter(r => r.type === 'corridor').length;
+  for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
+    if (own[i][j] >= 0 || outside[i][j] || seen[i][j]) continue;
+    const cells: [number, number][] = [], q: [number, number][] = [[i, j]]; seen[i][j] = true;
+    while (q.length) { const c = q.pop()!; cells.push(c); for (const [di, dj] of N4) { const a = c[0] + di, b = c[1] + dj; if (a >= 0 && b >= 0 && a < nx && b < nz && own[a][b] < 0 && !outside[a][b] && !seen[a][b]) { seen[a][b] = true; q.push([a, b]); } } }
+    const rects = cells.map(([a, b]) => [xs[a], zs[b], xs[a + 1], zs[b + 1]] as Rect);
+    const area = rects.reduce((s, r) => s + rectArea(r), 0);
+    if (area < small) {
+      const shared = new Map<number, number>();
+      for (const [a, b] of cells) for (const [di, dj] of N4) { const u = a + di, v = b + dj; if (u < 0 || v < 0 || u >= nx || v >= nz) continue; const o = own[u][v]; if (o < 0) continue; shared.set(o, (shared.get(o) ?? 0) + (di ? zs[b + 1] - zs[b] : xs[a + 1] - xs[a])); }
+      const best = [...shared.entries()].sort((p, q2) => q2[1] - p[1])[0];
+      if (best) { out[best[0]].rects.push(...mergeCells(rects)); continue; }
+    }
+    if (area >= 0.6) out.push({ id: uid('r'), name: corridors++ ? `Corridor ${corridors}` : 'Corridor', type: 'corridor', rects: mergeCells(rects) });
+  }
+  return out;
+}
+
+const rectArea = (q: Rect) => (q[2] - q[0]) * (q[3] - q[1]);
+/** join grid cells into fewer rectangles: first along rows, then stack equal rows */
+function mergeCells(cells: Rect[]): Rect[] {
+  const rows = new Map<string, Rect[]>();
+  for (const c of cells) { const k = `${c[1]}:${c[3]}`; (rows.get(k) ?? rows.set(k, []).get(k)!).push(c); }
+  const runs: Rect[] = [];
+  for (const list of rows.values()) { list.sort((a, b) => a[0] - b[0]); let cur = [...list[0]] as Rect; for (const c of list.slice(1)) { if (Math.abs(c[0] - cur[2]) < 1e-9) cur[2] = c[2]; else { runs.push(cur); cur = [...c] as Rect; } } runs.push(cur); }
+  runs.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const out: Rect[] = [];
+  for (const r of runs) { const above = out.find(o => o[0] === r[0] && o[2] === r[2] && Math.abs(o[3] - r[1]) < 1e-9); if (above) above[3] = r[3]; else out.push([...r] as Rect); }
+  return out;
+}
+
 export function scalePlan(plan: Plan, f: number): Plan {
   return {
     height: plan.height,
@@ -64,7 +143,7 @@ export interface DetectedPlan {
   image_width_m: number;
   scale_basis: string;
   scale_confidence: 'high' | 'medium' | 'low';
-  rooms: { name: string; type: RoomType; rects: { x0: number; y0: number; x1: number; y1: number }[] }[];
+  rooms: { name: string; label_size_m?: { a: number; b: number } | null; type: RoomType; rects: { x0: number; y0: number; x1: number; y1: number }[] }[];
   openings: { kind: OpeningKind; x: number; y: number; width: number; orientation: 'horizontal' | 'vertical' }[];
   notes: string;
 }
@@ -84,7 +163,8 @@ export function detectedToPlan(d: DetectedPlan, imgW: number, imgH: number, widt
     const def = OPENING_KINDS[o.kind].width;
     return { id: uid('o'), kind: o.kind, hz, c: hz ? Z(o.y) : X(o.x), u: hz ? X(o.x) : Z(o.y), w: w > 0.5 && w < 12 ? w : def };
   });
-  return { plan: regularize({ height: 2.9, rooms, openings }), widthM: W };
+  // no recentring: the rooms must stay where they are on the uploaded drawing, which sits at (0, 0)
+  return { plan: regularize({ height: 2.9, rooms, openings }, 0.18, false), widthM: W };
 }
 
 /** A ready-made office used for the "try a sample" path and as a visual reference. */

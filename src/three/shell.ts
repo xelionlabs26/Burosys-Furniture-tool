@@ -60,6 +60,7 @@ export function buildShell(plan: Plan, walls: WallSeg[], floors: Record<string, 
       for (const o of seg.ops) {
         const s = Math.max(o.s, d0), e = Math.min(o.s + o.w, d1);
         solid(cur, s, 0, h);
+        if (o.kind === 'open') { cur = e; continue; }
         if (o.kind === 'door' || o.kind === 'glassdoor') {
           if (h > DOOR_H + 0.05) solid(s, e, DOOR_H, h);
           if (h >= DOOR_H) { box(s, s + 0.04, 0, DOOR_H, frameMat, seg.t + 0.03); box(e - 0.04, e, 0, DOOR_H, frameMat, seg.t + 0.03); box(s, e, DOOR_H - 0.04, DOOR_H, frameMat, seg.t + 0.03); if (o.kind === 'glassdoor') box(s + 0.04, e - 0.04, 0.02, DOOR_H - 0.04, glassMat, 0.012, false); }
