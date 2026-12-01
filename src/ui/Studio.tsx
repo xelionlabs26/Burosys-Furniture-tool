@@ -3,8 +3,8 @@ import { FABRICS, FINISHES, finishesOf, FRAMES, LEATHERS, MESHES, TOPS } from '.
 import { CATEGORIES, PRODUCT, PRODUCTS, SITE, type CategoryId, type Product } from '../catalog/products.ts';
 import { buildQuote, inr } from '../quote/quote.ts';
 import { useStore } from '../state/store.ts';
-import { Engine } from '../three/engine.ts';
-import { renderThumbs } from '../three/models.ts';
+import { Engine, type WalkState } from '../three/engine.ts';
+import { onModelLoaded, renderThumbs } from '../three/models.ts';
 import { swatchCss } from '../three/textures.ts';
 import { Icon } from './icons.tsx';
 import { QuoteDialog } from './QuoteDialog.tsx';
@@ -20,13 +20,21 @@ function useThumbs() {
   const [, bump] = useState(0);
   useEffect(() => {
     const on = () => bump(n => n + 1); thumbSubs.add(on);
-    if (!thumbsStarted) { thumbsStarted = true; setTimeout(() => void renderThumbs(PRODUCTS.map(p => ({ key: p.sku, product: p, fin: {} })), (sku, url) => { thumbs[sku] = url; thumbSubs.forEach(f => f()); }), 250); }
+    if (!thumbsStarted) {
+      thumbsStarted = true;
+      const put = (sku: string, url: string) => { thumbs[sku] = url; thumbSubs.forEach(f => f()); };
+      setTimeout(() => void renderThumbs(PRODUCTS.map(p => ({ key: p.sku, product: p, fin: {} })), put), 250);
+      // a real model, or a new product from the models folder: picture it again, a few at a time
+      let pending = new Set<string>(), t = 0;
+      onModelLoaded(sku => { pending.add(sku); clearTimeout(t); t = window.setTimeout(() => { const batch = [...pending].filter(k => PRODUCT[k]); pending = new Set(); void renderThumbs(batch.map(k => ({ key: k, product: PRODUCT[k], fin: {} })), put); }, 300); });
+    }
     return () => { thumbSubs.delete(on); };
   }, []);
   return thumbs;
 }
 const priceLabel = (p: Product) => p.price == null ? 'On request' : inr(p.price);
-const CHAIRS = PRODUCTS.filter(p => p.tuck);
+/** the catalogue grows when products arrive from the models folder: re-render then */
+function useCatalogue() { const [v, set] = useState(0); useEffect(() => onModelLoaded(() => set(n => n + 1)), []); return v; }
 
 const FINISH_DRAG = 'application/x-burosys-finish';
 /** Round finish buttons. With `drag`, each can also be dragged onto the 3D view. */
@@ -58,7 +66,8 @@ function Dock({ onQuote }: { onQuote: () => void }) {
   const lookAt = (id: string) => { setFocus(id); engine?.focusRoom(id || null); };
   const pics = useThumbs();
   const quote = useMemo(() => buildQuote(design), [design]);
-  const shown = useMemo(() => { const s = q.trim().toLowerCase(); return PRODUCTS.filter(p => s ? p.name.toLowerCase().includes(s) : p.cat === cat); }, [q, cat]);
+  const catalogue = useCatalogue();
+  const shown = useMemo(() => { const s = q.trim().toLowerCase(); return PRODUCTS.filter(p => s ? p.name.toLowerCase().includes(s) : p.cat === cat); }, [q, cat, catalogue]);
   const room = design.plan.rooms.find(r => r.id === selRoom);
   useEffect(() => { if (selRoom) setTab('finishes'); }, [selRoom]);
 
@@ -197,7 +206,7 @@ function ItemCard() {
       ))}
       {same > 1 && Object.keys(p.roles).length > 0 && <button className="link" onClick={() => { for (const k of Object.keys(p.roles)) a.setFinish(it.id, k, it.fin[k] ?? p.roles[k].def, true); a.say(`Finish applied to all ${same}`); }}>Use these finishes on all {same}</button>}
       {p.slots && <div className="chairs">
-        <label className="field">Chairs for this piece<select value={chair} onChange={e => { setChairPick(e.target.value); if (p.cat !== 'cafe') useStore.setState({ chairSku: e.target.value }); }}>{CHAIRS.map(c => <option key={c.sku} value={c.sku}>{c.name} · {priceLabel(c)}</option>)}</select></label>
+        <label className="field">Chairs for this piece<select value={chair} onChange={e => { setChairPick(e.target.value); if (p.cat !== 'cafe') useStore.setState({ chairSku: e.target.value }); }}>{PRODUCTS.filter(c => c.tuck).map(c => <option key={c.sku} value={c.sku}>{c.name} · {priceLabel(c)}</option>)}</select></label>
         <button className="btn wide" onClick={() => a.addChairs(it.id, chair)}><Icon name="chair" size={16} />Add {p.slots.length} chair{p.slots.length > 1 ? 's' : ''}</button>
       </div>}
       <div className="acts">
@@ -227,8 +236,38 @@ function Toolbar() {
       <B icon="magnet" label={snap ? 'Snap on' : 'Snap off'} tip={snap ? 'Snapping on' : 'Snapping off'} on={snap} onClick={a.toggleSnap} />
       <i />
       <B icon="edit" label="Edit plan" tip="Edit floor plan" onClick={() => a.setStage('plan')} />
+      <B icon="walk" label="Walkthrough" tip="Walk through the office at eye level" onClick={() => { if (!engine?.startWalk()) a.say('Add some rooms first'); }} />
       <B icon="camera" label="Picture" tip="Save a picture" onClick={() => { if (!engine) return; const l = document.createElement('a'); l.download = 'burosys-office-plan.png'; l.href = engine.snapshot('image/png'); l.click(); a.say('Picture saved to your downloads'); }} />
     </div>
+  );
+}
+
+const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+/** Controls while the walkthrough plays: where you are, how far along, pause, speed, leave. */
+function WalkBar({ walk }: { walk: WalkState }) {
+  const bar = useRef<HTMLDivElement>(null), fade = useRef<HTMLDivElement>(null), time = useRef<HTMLSpanElement>(null);
+  useEffect(() => engine?.onWalk(s => {
+    if (bar.current) bar.current.style.width = `${(s.time / Math.max(1, s.total)) * 100}%`;
+    if (fade.current) fade.current.style.opacity = String(s.fade);
+    if (time.current) time.current.textContent = `${clock(s.time)} / ${clock(s.total)}`;
+  }), []);
+  const ended = !walk.playing && walk.time >= walk.total - 0.01;
+  return (
+    <>
+      <div className="walk-fade" ref={fade} aria-hidden="true" />
+      <div className="walk-room" aria-live="polite">{walk.room}</div>
+      <div className="walk-bar card" role="group" aria-label="Walkthrough">
+        <button className="wb-main" onClick={() => engine?.playWalk()} aria-label={walk.playing ? 'Pause' : ended ? 'Play again' : 'Play'}><Icon name={walk.playing ? 'pause' : ended ? 'replay' : 'play'} size={20} /></button>
+        <div className="wb-track" onPointerDown={e => { const r = e.currentTarget.getBoundingClientRect(); engine?.seekWalk((e.clientX - r.left) / r.width); }}>
+          <div className="wb-fill" ref={bar} />
+        </div>
+        <span className="wb-time" ref={time}>0:00 / {clock(walk.total)}</span>
+        <button className={'wb-rate' + (walk.rate !== 1 ? ' on' : '')} onClick={() => engine?.setWalkRate(walk.rate === 1 ? 2 : 1)} aria-label="Speed">{walk.rate}×</button>
+        <button className="wb-exit" onClick={() => engine?.stopWalk()}><Icon name="close" size={16} />Exit</button>
+      </div>
+      <p className="walk-hint">Drag to look around · click to pause · Esc to leave</p>
+    </>
   );
 }
 
@@ -236,19 +275,25 @@ export function Studio() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [ready, setReady] = useState(false), [quoteOpen, setQuoteOpen] = useState(false);
   const empty = useStore(s => s.design.items.length === 0), placing = useStore(s => s.placing);
+  const [walk, setWalk] = useState<WalkState | null>(null), walking = !!walk?.active;
 
   useEffect(() => {
     const e = engine = new Engine(canvas.current!);
     if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__planner = { engine: e, store: useStore };
-    const inset = () => innerWidth >= 760 ? e.setInset(392, 0) : e.setInset(0, Math.round(innerHeight * 0.5)); inset(); addEventListener('resize', inset);
+    // the panels leave room for the model; during a walkthrough the view takes the whole screen
+    let full = false;
+    const inset = () => full ? e.setInset(0, 0) : innerWidth >= 760 ? e.setInset(392, 0) : e.setInset(0, Math.round(innerHeight * 0.5)); inset(); addEventListener('resize', inset);
+    let was = false;
+    const offWalk = e.onWalk(s => { if (s.active !== was) { was = s.active; full = s.active; inset(); } setWalk(prev => (prev && prev.active === s.active && prev.playing === s.playing && prev.room === s.room && prev.rate === s.rate && prev.total === s.total) ? prev : s); });
     setReady(true);
-    return () => { removeEventListener('resize', inset); e.dispose(); engine = null; };
+    return () => { offWalk(); removeEventListener('resize', inset); e.dispose(); engine = null; };
   }, []);
 
   useEffect(() => {
     const key = (ev: KeyboardEvent) => {
       if ((ev.target as HTMLElement).closest('input,select,textarea') || quoteOpen) return;
       const s = useStore.getState(), k = ev.key.toLowerCase(), mod = ev.ctrlKey || ev.metaKey;
+      if (walking) { if (k === 'escape') engine?.stopWalk(); else if (k === ' ') { ev.preventDefault(); engine?.playWalk(); } return; }
       if (k === 'escape') { if (s.placing) s.setPlacing(null); else { s.select(null); s.selectRoom(null); } }
       else if (k === 'r' && !mod) { const dr = ev.shiftKey ? Math.PI / 12 : Math.PI / 2; if (s.placing) engine?.rotateGhost(dr); else if (s.sel) s.rotateItem(s.sel, dr); }
       else if ((k === 'delete' || k === 'backspace') && s.sel) { ev.preventDefault(); s.removeItem(s.sel); }
@@ -257,10 +302,10 @@ export function Studio() {
       else if (mod && k === 'd' && s.sel) { ev.preventDefault(); s.duplicateItem(s.sel); }
     };
     addEventListener('keydown', key); return () => removeEventListener('keydown', key);
-  }, [quoteOpen]);
+  }, [quoteOpen, walking]);
 
   return (
-    <div className="studio">
+    <div className={'studio' + (walking ? ' walking' : '')}>
       <canvas ref={canvas} className="gl"
         onDragOver={e => { if (e.dataTransfer.types.includes(FINISH_DRAG)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } }}
         onDrop={e => { const id = e.dataTransfer.getData(FINISH_DRAG); if (!id) return; e.preventDefault(); const msg = engine?.dropFinish(id, e.clientX, e.clientY); if (msg) useStore.getState().say(msg); }} />
@@ -272,6 +317,7 @@ export function Studio() {
         <ItemCard />
         <Dock onQuote={() => setQuoteOpen(true)} />
         {quoteOpen && <QuoteDialog onClose={() => setQuoteOpen(false)} />}
+        {walking && walk && <WalkBar walk={walk} />}
       </>}
     </div>
   );

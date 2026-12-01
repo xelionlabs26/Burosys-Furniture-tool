@@ -14,6 +14,9 @@ import { useStore, wallsOf, worldOf } from '../state/store.ts';
 import { wipeMaterial } from './effects.ts';
 import { buildItem, disposeItem, loadModels, onModelLoaded } from './models.ts';
 import { buildShell, type Shell } from './shell.ts';
+import { planTour, poseAt, type Tour } from './walkthrough.ts';
+
+export interface WalkState { active: boolean; playing: boolean; time: number; total: number; room: string; rate: number; fade: number; rooms: number }
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 const ACCENT = '#ff5733';   // Burosys accent orange
@@ -36,7 +39,8 @@ const lightOf = (k: keyof typeof LIGHTS): Light => { const L = LIGHTS[k] ?? LIGH
 const copyLight = (l: Light): Light => ({ dir: l.dir.clone(), sun: l.sun.clone(), si: l.si, sky: l.sky.clone(), gnd: l.gnd.clone(), hi: l.hi, bg: l.bg.clone(), lamp: l.lamp, env: l.env });
 type Drag =
   | { kind: 'orbit' | 'pan'; sx: number; sy: number; lx: number; ly: number; moved: boolean }
-  | { kind: 'item'; id: string; sx: number; sy: number; ox: number; oz: number; moved: boolean };
+  | { kind: 'item'; id: string; sx: number; sy: number; ox: number; oz: number; moved: boolean }
+  | { kind: 'look'; sx: number; sy: number; lx: number; ly: number; moved: boolean };
 
 export class Engine {
   private renderer: THREE.WebGLRenderer;
@@ -67,6 +71,9 @@ export class Engine {
   /** where the pointer last touched the model, so a new finish can spread from there */
   private touched: { p: THREE.Vector3; at: number } | null = null;
   private camRate = 11;
+  /** the walkthrough being played, if any; `look` is the extra turn of the head while the visitor drags */
+  private walk: { tour: Tour; time: number; playing: boolean; rate: number; yaw: number; look: { yaw: number; pitch: number }; room: string; fade: number } | null = null;
+  private walkFns = new Set<(s: WalkState) => void>();
   private intro = true;
   private introPlaying = false;
   private still = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -136,6 +143,8 @@ export class Engine {
     this.renderer.setPixelRatio(dpr); this.renderer.setSize(w, h, false); this.composer.setPixelRatio(dpr); this.composer.setSize(w, h);
     this.camera.aspect = w / h; const base = (30 * Math.PI) / 180, a0 = 16 / 9;
     this.camera.fov = ((this.camera.aspect >= a0 ? base : 2 * Math.atan((Math.tan(base / 2) * a0) / this.camera.aspect)) * 180) / Math.PI;
+    // walking: a natural eye-level lens, wider on a tall phone screen so rooms still fit
+    if (this.walk) this.camera.fov = Math.min(100, this.camera.aspect >= 1 ? 62 : (2 * Math.atan(Math.tan((45 * Math.PI) / 180) / this.camera.aspect) * 180) / Math.PI);
     this.camera.setViewOffset(w, h, this.inset / 2, this.insetB / 2, w, h); this.camera.updateProjectionMatrix(); this.dirty = true;
   }
   /** the view that frames the whole plan in the part of the window the dock leaves free */
@@ -237,6 +246,56 @@ export class Engine {
       if (Math.abs(want - f.v) > 0.01) moving = true;
     }
     return moving;
+  }
+  /* ───────── walkthrough ───────── */
+  onWalk(fn: (s: WalkState) => void) { this.walkFns.add(fn); return () => { this.walkFns.delete(fn); }; }
+  private walkState(): WalkState {
+    const w = this.walk;
+    return w ? { active: true, playing: w.playing, time: w.time, total: w.tour.total, room: w.room, rate: w.rate, fade: w.fade, rooms: w.tour.rooms } : { active: false, playing: false, time: 0, total: 0, room: '', rate: 1, fade: 0, rooms: 0 };
+  }
+  private emitWalk() { const s = this.walkState(); this.walkFns.forEach(fn => fn(s)); }
+  /** Plan a walkthrough of the current design and start playing it. False when there is nothing to walk through. */
+  startWalk(): boolean {
+    const s = useStore.getState(), d = s.design;
+    const tour = planTour(d.plan, wallsOf(d.plan), d.items, sku => PRODUCT[sku]);
+    if (!tour) return false;
+    s.select(null); s.setPlacing(null); this.setHover(null); this.clearFades();
+    this.walk = { tour, time: 0, playing: true, rate: 1, yaw: tour.yaw, look: { yaw: 0, pitch: 0 }, room: '', fade: 0 };
+    this.camera.near = 0.05; this.resize(); this.canvas.style.cursor = 'grab'; this.emitWalk(); return true;
+  }
+  stopWalk() {
+    if (!this.walk) return;
+    this.walk = null; if (this.shell) this.shell.ceiling.visible = false; this.camera.near = 0.5; this.resize(); this.canvas.style.cursor = ''; this.dirty = true; this.emitWalk();
+  }
+  playWalk(on?: boolean) { const w = this.walk; if (!w) return; if (w.time >= w.tour.total && on !== false) w.time = 0; w.playing = on ?? !w.playing; this.emitWalk(); }
+  setWalkRate(r: number) { if (this.walk) { this.walk.rate = r; this.emitWalk(); } }
+  seekWalk(frac: number) { const w = this.walk; if (!w) return; w.time = clamp(frac, 0, 1) * w.tour.total; w.yaw = poseAt(w.tour, w.time).yaw; this.emitWalk(); }
+  private clearFades() {
+    for (const [id, f] of this.fades) {
+      this.objs.get(id)?.g.traverse(m => { const mesh = m as THREE.Mesh; if (mesh.isMesh && mesh.userData.solid) { mesh.material = mesh.userData.solid; delete mesh.userData.solid; } });
+      f.mats.forEach(m => m.dispose());
+    }
+    this.fades.clear();
+  }
+  private walkFrame(dt: number) {
+    const w = this.walk!; let ended = false;
+    if (w.playing) { w.time = Math.min(w.tour.total, w.time + dt * w.rate); if (w.time >= w.tour.total) { w.playing = false; ended = true; } }
+    const p = poseAt(w.tour, w.time);
+    w.yaw += Math.atan2(Math.sin(p.yaw - w.yaw), Math.cos(p.yaw - w.yaw)) * (1 - Math.exp(-dt * 4.5 * Math.max(1, w.rate)));
+    // the head turns back to the path once the visitor lets go
+    if (this.drag?.kind !== 'look') { const k = Math.exp(-dt * 1.6); w.look.yaw *= k; w.look.pitch *= k; }
+    const yaw = w.yaw + w.look.yaw, pitch = -0.08 + w.look.pitch;
+    this.camera.position.copy(p.pos);
+    this.camera.lookAt(p.pos.x + Math.sin(yaw) * Math.cos(pitch), p.pos.y + Math.sin(pitch), p.pos.z + Math.cos(yaw) * Math.cos(pitch));
+    this.camera.updateMatrixWorld();
+    for (const t of [...this.tweens]) if (!t(dt)) this.tweens.delete(t);
+    if (this.shell) this.shell.ceiling.visible = true;
+    this.shell?.update('up', Math.sin(yaw), Math.cos(yaw), false, this.still ? 1 : dt);
+    this.composer.render(); this.dirty = false;
+    const changed = p.room !== w.room || Math.abs(p.fade - w.fade) > 0.01 || ended || w.playing;
+    w.room = p.room; w.fade = p.fade;
+    this.frameFns.forEach(fn => fn());
+    if (changed) this.emitWalk();
   }
   /** where the rotate handle of a piece sits on screen: just in front of it */
   handlePos(id: string): { x: number; y: number } | null {
@@ -453,6 +512,7 @@ export class Engine {
   private down(e: PointerEvent) {
     this.intro = false; this.camRate = 11;
     this.canvas.setPointerCapture(e.pointerId); this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (this.walk) { this.drag = { kind: 'look', sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, moved: false }; this.canvas.style.cursor = 'grabbing'; return; }
     if (this.pointers.size === 2) { const [a, b] = [...this.pointers.values()]; this.pinch = Math.hypot(a.x - b.x, a.y - b.y); this.drag = { kind: 'pan', sx: (a.x + b.x) / 2, sy: (a.y + b.y) / 2, lx: (a.x + b.x) / 2, ly: (a.y + b.y) / 2, moved: true }; return; }
     const s = useStore.getState(), base = { sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, moved: false };
     if (e.button === 2 || e.button === 1 || e.shiftKey) { this.drag = { kind: 'pan', ...base }; return; }
@@ -465,6 +525,11 @@ export class Engine {
   private move(e: PointerEvent) {
     if (this.pointers.has(e.pointerId)) this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const dg = this.drag, s = useStore.getState();
+    if (this.walk) {
+      if (dg?.kind !== 'look') return;
+      if (Math.hypot(e.clientX - dg.sx, e.clientY - dg.sy) > 5) dg.moved = true;
+      const lk = this.walk.look; lk.yaw -= (e.clientX - dg.lx) * 0.005; lk.pitch = clamp(lk.pitch - (e.clientY - dg.ly) * 0.004, -0.7, 0.6); dg.lx = e.clientX; dg.ly = e.clientY; return;
+    }
     if (this.pointers.size === 2 && dg && dg.kind === 'pan') {
       const [a, b] = [...this.pointers.values()], dist = Math.hypot(a.x - b.x, a.y - b.y), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
       if (this.pinch > 0) this.goal.dist = clamp(this.goal.dist * (this.pinch / dist), 3, this.radius * 9); this.pinch = dist;
@@ -488,7 +553,9 @@ export class Engine {
   }
   private up(e: PointerEvent, cancelled = false) {
     this.pointers.delete(e.pointerId); const dg = this.drag; this.pinch = 0;
-    if (this.pointers.size) return; this.drag = null; this.lifted = null; this.canvas.style.cursor = useStore.getState().placing ? 'crosshair' : '';
+    if (this.pointers.size) return; this.drag = null; this.lifted = null;
+    if (this.walk) { this.canvas.style.cursor = 'grab'; if (dg && !dg.moved && !cancelled) this.playWalk(); return; }
+    this.canvas.style.cursor = useStore.getState().placing ? 'crosshair' : '';
     if (!dg || cancelled || dg.moved) return;
     const s = useStore.getState();
     if (dg.kind === 'item') return;
@@ -511,7 +578,7 @@ export class Engine {
     this.goal.tx = clamp(this.goal.tx, b.x0 - m, b.x1 + m); this.goal.tz = clamp(this.goal.tz, b.z0 - m, b.z1 + m); this.dirty = true;
   }
   private wheel(e: WheelEvent) {
-    e.preventDefault(); this.intro = false; this.camRate = 11; const before = this.floorPoint(e);
+    e.preventDefault(); if (this.walk) return; this.intro = false; this.camRate = 11; const before = this.floorPoint(e);
     const f = Math.exp(clamp(e.deltaY, -120, 120) * (e.ctrlKey ? 0.01 : 0.0016)), d1 = clamp(this.goal.dist * f, 3, this.radius * 9), k = 1 - d1 / this.goal.dist;
     // keep the spot under the pointer in place while zooming
     if (before && Math.abs(k) > 1e-5) { this.goal.tx += (before.x - this.goal.tx) * k; this.goal.tz += (before.z - this.goal.tz) * k; }
@@ -522,6 +589,7 @@ export class Engine {
   /* ───────── loop ───────── */
   private frame() {
     const now = performance.now(), dt = Math.min(0.05, (now - this.last) / 1000); this.last = now;
+    if (this.walk) { this.walkFrame(dt); return; }
     const k = 1 - Math.exp(-dt * this.camRate), c = this.cam, g = this.goal; let moving = false;
     for (const key of ['az', 'el', 'dist', 'tx', 'tz'] as const) { const d = g[key] - c[key]; if (Math.abs(d) > 1e-4) { c[key] += d * k; moving = true; } else c[key] = g[key]; }
     if (!moving && this.introPlaying) { this.intro = this.introPlaying = false; this.camRate = 11; }

@@ -170,3 +170,35 @@ test('a displaced reading is slid back onto its walls before snapping', () => {
   // a reading already in place is not moved
   assert.deepEqual(snapToWalls({ ...det, rooms: [{ name: 'A', type: 'open', rects: [n(42, 41, 198, 258)] }, { name: 'B', type: 'cabin', rects: [n(202, 43, 357, 262)] }] }, g).shift, [0, 0]);
 });
+
+/* ───────── walkthrough ───────── */
+import { planTour, poseAt, EYE } from '../src/three/walkthrough.ts';
+
+test('walkthrough: enters by the outside door, goes through the inner door, looks round both rooms', () => {
+  const p: Plan = { ...two, openings: [...two.openings, { id: 'in', kind: 'door', hz: true, c: 4, u: 2, w: 0.9 }] };
+  const tour = planTour(p, deriveWalls(p), [], () => undefined)!;
+  assert.equal(tour.rooms, 2);
+  assert.deepEqual(tour.legs.map(l => l.kind), ['move', 'look', 'move', 'look']);
+  assert.ok(Math.abs(tour.start.x - 2) < 1e-6 && tour.start.z < 4 && tour.start.z > 2.5, 'starts just inside the front door');
+  assert.equal(tour.start.y, EYE);
+  const mid = poseAt(tour, tour.legs[0].dur + tour.legs[1].dur + tour.legs[2].dur * 0.5);
+  assert.ok(mid.pos.x > 3 && mid.pos.x < 9, 'walks across towards the cabin');
+  const end = poseAt(tour, tour.total);
+  assert.ok(end.pos.x > 6 && end.pos.x < 10, 'ends in the cabin');
+});
+
+test('walkthrough: a room no door reaches is visited after a fade', () => {
+  const p: Plan = { ...two, openings: [] };
+  const tour = planTour(p, deriveWalls(p), [], () => undefined)!;
+  assert.equal(tour.rooms, 2);
+  assert.ok(tour.legs.some(l => l.kind === 'cut'));
+  assert.equal(planTour({ height: 2.9, rooms: [], openings: [] }, [], [], () => undefined), null);
+});
+
+test('auto chair places round a table', async () => {
+  const { autoSlots } = await import('../src/catalog/products.ts');
+  assert.equal(autoSlots(1.8, 0.9, 6).length, 6);
+  assert.equal(autoSlots(1.2, 0.8, 4).length, 4);
+  // a table drawn the long way along its depth puts its chairs along the long sides too
+  const deep = autoSlots(0.9, 1.8, 4); assert.ok(deep.every(([x, z]) => Math.abs(x) > 0.4 || Math.abs(z) > 0.85));
+});

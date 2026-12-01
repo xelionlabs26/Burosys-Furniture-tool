@@ -19,6 +19,8 @@ export interface Shell {
   floors: THREE.Mesh[];
   /** every painted wall mesh, including corner posts */
   walls: THREE.Mesh[];
+  /** a ceiling over every room; hidden except at eye level, where its absence would show */
+  ceiling: THREE.Group;
   /**
    * Set wall heights for a camera direction (unit vector in xz from the target towards the camera) and
    * move them a step towards it. `dt` is seconds since the last call; 1 or more jumps straight there.
@@ -96,13 +98,21 @@ export function buildShell(plan: Plan, walls: WallSeg[], floors: Record<string, 
     return { mesh, segs: v.segs };
   });
 
+  const ceiling = new THREE.Group(); ceiling.visible = false;
+  const ceilMat = new THREE.MeshStandardMaterial({ color: '#f4f4f2', emissive: '#fbfaf6', emissiveIntensity: 0.32, roughness: 0.95, side: THREE.DoubleSide });
+  for (const room of plan.rooms) for (const q of room.rects) {
+    const w = q[2] - q[0], d = q[3] - q[1], m = new THREE.Mesh(new THREE.PlaneGeometry(w + 0.2, d + 0.2), ceilMat);
+    m.rotation.x = Math.PI / 2; m.position.set(q[0] + w / 2, H - 0.002, q[1] + d / 2); m.castShadow = false; m.receiveShadow = false; ceiling.add(m);
+  }
+  group.add(ceiling);
+
   const b = planBounds(plan);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), new THREE.ShadowMaterial({ color: '#3a2c1e', opacity: 0.22 }));
   ground.rotation.x = -Math.PI / 2; ground.position.set((b.x0 + b.x1) / 2, -0.25, (b.z0 + b.z1) / 2); ground.receiveShadow = true; group.add(ground);
 
   const heights = [H, Math.min(LOW, H), STUB];
   return {
-    group, floors: floorMeshes, walls: wallMeshes,
+    group, floors: floorMeshes, walls: wallMeshes, ceiling,
     update(mode, cx, cz, topDown, dt) {
       const ease = dt >= 1 ? 1 : 1 - Math.exp(-dt * 9); let moving = false;
       // while a wall changes height it is drawn with the taller of the two variants, scaled down
@@ -125,6 +135,6 @@ export function buildShell(plan: Plan, walls: WallSeg[], floors: Record<string, 
       for (const p of posts) { let h = 0.001; for (const i of p.segs) h = Math.max(h, views[i].h); p.mesh.scale.y = h; }
       return moving;
     },
-    dispose() { group.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) m.geometry.dispose(); }); (ground.material as THREE.Material).dispose(); },
+    dispose() { group.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) m.geometry.dispose(); }); (ground.material as THREE.Material).dispose(); ceilMat.dispose(); },
   };
 }

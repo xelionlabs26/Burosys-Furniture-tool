@@ -188,5 +188,15 @@ add({ sku: 'floor-lamp', name: 'Floor lamp', cat: 'extras', price: null, generic
 
 export const PRODUCTS: Product[] = list;
 export const PRODUCT: Record<string, Product> = Object.fromEntries(list.map(p => [p.sku, p]));
+/** Add a product found in the models folder (see docs/ADDING-PRODUCTS.md). */
+export function registerProduct(p: Product) { if (PRODUCT[p.sku]) return; list.push(p); PRODUCT[p.sku] = p; }
+/** chair places round a rectangular table: along both long sides, then the ends */
+export function autoSlots(w: number, d: number, seats: number): Slot[] {
+  const long = w >= d, L = long ? w : d, S = long ? d : w, ends = seats >= 6 && L > 1.6 ? 2 : 0, perSide = Math.ceil((seats - ends) / 2);
+  let out = sideSlots(L - (ends ? 0.3 : 0), S, perSide, true, 0.22).slice(0, seats - ends);
+  if (ends) out.push([L / 2 + 0.22, 0, -Math.PI / 2], [-L / 2 - 0.22, 0, Math.PI / 2]);
+  if (!long) out = out.map(([x, z, r]) => [z, -x, r + Math.PI / 2] as Slot);
+  return out;
+}
 export const defaultFinish = (p: Product): Record<string, string> => Object.fromEntries(Object.entries(p.roles).map(([k, r]) => [k, r.def]));
 export const SITE = 'https://www.burosys.com';

@@ -66,7 +66,7 @@ function load(): { design: Design; stage: Stage } | null {
   try {
     const s = JSON.parse(localStorage.getItem(KEY) || 'null');
     if (s && s.design && Array.isArray(s.design.plan?.rooms) && s.design.plan.rooms.length) {
-      s.design.items = (s.design.items as Item[]).filter(i => PRODUCT[i.sku]);
+      // pieces whose product is not (yet) known stay: products from the models folder register a moment after start-up
       return { design: s.design, stage: 'studio' };
     }
   } catch { /* unreadable autosave: start fresh */ }
