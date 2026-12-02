@@ -4,6 +4,7 @@ import { OPENING_KINDS, ROOM_TYPES, uid, type OpeningKind, type Plan, type Rect,
 import { deriveWalls, nearestWall, planArea, planBounds, rectArea } from '../model/walls.ts';
 import { useStore } from '../state/store.ts';
 import { Icon } from './icons.tsx';
+import { Wordmark } from './Wordmark.tsx';
 
 type Tool = 'select' | 'room' | OpeningKind | 'scale';
 type Sel = { k: 'room'; id: string; ri: number } | { k: 'op'; id: string } | null;
@@ -169,7 +170,7 @@ export function PlanEditor() {
     <div className="editor">
       <header className="ed-top">
         <button className="btn ghost" onClick={() => { if (!plan.rooms.length || confirm('Leave this plan and start again?')) reset(); }}><Icon name="back" size={16} />Start over</button>
-        <div className="ed-title"><span className="wordmark sm">Burosys</span><b>Check your floor plan</b><span className="muted">Step 1 of 3</span></div>
+        <div className="ed-title"><Wordmark small /><b>Check your floor plan</b><span className="muted">Step 1 of 3</span></div>
         <button className="btn primary" disabled={!plan.rooms.length} onClick={build}>Build 3D view<Icon name="arrow" size={16} /></button>
       </header>
       <div className="ed-body">
@@ -219,7 +220,7 @@ export function PlanEditor() {
         </aside>
         <div className={'ed-canvas tool-' + tool} ref={wrap} onWheel={wheel}>
           <svg width={size.w} height={size.h} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={() => setHover(null)}>
-            <rect width={size.w} height={size.h} fill="#f6f4f0" />
+            <rect width={size.w} height={size.h} fill="#f5f5f5" />
             {bg && <image href={bg.url} x={X(0)} y={Z(0)} width={bg.wPx * bg.mPerPx * view.k} height={bg.hPx * bg.mPerPx * view.k} opacity={bgOpacity} preserveAspectRatio="none" />}
             <g stroke="rgba(28,27,25,.07)" strokeWidth="1">
               {Array.from({ length: Math.ceil(size.w / view.k / step) + 2 }, (_, i) => <line key={'x' + i} x1={X(gx0 + i * step)} x2={X(gx0 + i * step)} y1={0} y2={size.h} />)}
@@ -233,8 +234,8 @@ export function PlanEditor() {
               const t = Math.max(3, w.t * view.k), p = (a: number) => w.hz ? [X(a), Z(w.c)] : [X(w.c), Z(a)];
               const [x1, y1] = p(w.a0), [x2, y2] = p(w.a1);
               return <g key={w.id} pointerEvents="none">
-                <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={wallHover?.seg === w ? '#d2622a' : '#2a2927'} strokeWidth={t} strokeLinecap="square" />
-                {w.ops.map(o => { const [a1, b1] = p(o.s), [a2, b2] = p(o.s + o.w); return <line key={o.id} x1={a1} y1={b1} x2={a2} y2={b2} stroke="#f6f4f0" strokeWidth={t + 2} />; })}
+                <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={wallHover?.seg === w ? '#ff5733' : '#1a1a1a'} strokeWidth={t} strokeLinecap="square" />
+                {w.ops.map(o => { const [a1, b1] = p(o.s), [a2, b2] = p(o.s + o.w); return <line key={o.id} x1={a1} y1={b1} x2={a2} y2={b2} stroke="#f5f5f5" strokeWidth={t + 2} />; })}
               </g>;
             })}
             {walls.flatMap(w => w.ops.map(o => {
@@ -250,7 +251,7 @@ export function PlanEditor() {
               return <text key={'t' + r.id} x={X((q[0] + q[2]) / 2)} y={Z((q[1] + q[3]) / 2)} textAnchor="middle" pointerEvents="none" className="rlabel"><tspan x={X((q[0] + q[2]) / 2)} dy="-0.2em" className="rname">{w < r.name.length * 6.6 ? r.name.slice(0, Math.max(3, Math.floor(w / 7))) + '…' : r.name}</tspan>{h > 46 && <tspan x={X((q[0] + q[2]) / 2)} dy="1.35em">{(q[2] - q[0]).toFixed(2)} × {(q[3] - q[1]).toFixed(2)} m</tspan>}</text>; })}
             {tool === 'select' && selRect && HANDLES.map(([hx, hz]) => <rect key={hx + ',' + hz} data-handle={hx + ',' + hz} x={X(hx < 0 ? selRect[0] : hx > 0 ? selRect[2] : (selRect[0] + selRect[2]) / 2) - 6} y={Z(hz < 0 ? selRect[1] : hz > 0 ? selRect[3] : (selRect[1] + selRect[3]) / 2) - 6} width="12" height="12" rx="3" fill="#fff" stroke="#1c1b19" strokeWidth="1.5" style={{ cursor: hx && hz ? (hx * hz > 0 ? 'nwse-resize' : 'nesw-resize') : hx ? 'ew-resize' : 'ns-resize' }} />)}
             {box && <><rect x={X(box[0])} y={Z(box[1])} width={(box[2] - box[0]) * view.k} height={(box[3] - box[1]) * view.k} fill={ROOM_TYPES[newType].hue} fillOpacity=".3" stroke="#1c1b19" strokeDasharray="5 4" pointerEvents="none" /><text x={X(box[2]) + 8} y={Z(box[3]) + 16} className="rlabel">{(box[2] - box[0]).toFixed(2)} × {(box[3] - box[1]).toFixed(2)} m</text></>}
-            {meas && <g pointerEvents="none" stroke="#d2622a" fill="#d2622a"><circle cx={X(meas.a[0])} cy={Z(meas.a[1])} r="5" />{(meas.b ?? (hover ? [hover.x, hover.z] as [number, number] : null)) && (() => { const e = meas.b ?? [hover!.x, hover!.z]; return <><line x1={X(meas.a[0])} y1={Z(meas.a[1])} x2={X(e[0])} y2={Z(e[1])} strokeWidth="2" strokeDasharray={meas.b ? undefined : '5 4'} /><circle cx={X(e[0])} cy={Z(e[1])} r="5" /><text x={(X(meas.a[0]) + X(e[0])) / 2 + 8} y={(Z(meas.a[1]) + Z(e[1])) / 2 - 8} stroke="none" className="rlabel">{Math.hypot(e[0] - meas.a[0], e[1] - meas.a[1]).toFixed(2)} m now</text></>; })()}</g>}
+            {meas && <g pointerEvents="none" stroke="#ff5733" fill="#ff5733"><circle cx={X(meas.a[0])} cy={Z(meas.a[1])} r="5" />{(meas.b ?? (hover ? [hover.x, hover.z] as [number, number] : null)) && (() => { const e = meas.b ?? [hover!.x, hover!.z]; return <><line x1={X(meas.a[0])} y1={Z(meas.a[1])} x2={X(e[0])} y2={Z(e[1])} strokeWidth="2" strokeDasharray={meas.b ? undefined : '5 4'} /><circle cx={X(e[0])} cy={Z(e[1])} r="5" /><text x={(X(meas.a[0]) + X(e[0])) / 2 + 8} y={(Z(meas.a[1]) + Z(e[1])) / 2 - 8} stroke="none" className="rlabel">{Math.hypot(e[0] - meas.a[0], e[1] - meas.a[1]).toFixed(2)} m now</text></>; })()}</g>}
           </svg>
           {!cur.rooms.length && tool !== 'scale' && <div className="ed-empty"><b>{bg ? 'Trace your rooms over the drawing' : 'Draw your first room'}</b><span>Pick “Room”, then drag from one corner to the opposite corner. Rooms snap to each other, and shared edges become walls.</span></div>}
           <div className="zoomer"><button onClick={() => setView(v => ({ ...v, k: Math.min(400, v.k * 1.25) }))} aria-label="Zoom in"><Icon name="plus" size={16} /></button><button onClick={() => setView(v => ({ ...v, k: Math.max(4, v.k / 1.25) }))} aria-label="Zoom out"><Icon name="minus" size={16} /></button></div>

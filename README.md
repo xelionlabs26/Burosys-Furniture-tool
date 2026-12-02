@@ -44,11 +44,12 @@ Both endpoints have a small per-instance rate limit. Before pointing real traffi
 | `src/catalog/builders.ts` | Code-built stand-in 3D models |
 | `src/catalog/finishes.ts` | Laminates, fabrics, floors, paints |
 | `src/model/` | Plan data, wall derivation, clean-up of detected plans, placement and collision rules |
-| `src/three/` | 3D engine: floors and walls, lighting, camera, picking, thumbnails |
+| `src/three/` | 3D engine: floors and walls, lighting, camera, picking, thumbnails, walkthrough (`walkthrough.ts`), product models (`models.ts`), the soft-focus and colour-grade pass (`post.ts`) |
 | `src/ingest/files.ts` | Image, PDF and DXF readers |
 | `src/ui/` | Start screen, 2D plan editor, 3D studio, quotation dialog |
 | `src/quote/` | Quotation maths and PDF |
 | `api/` | Plan reader (Claude) |
+| `public/brand/` | The Burosys wordmark, taken from burosys.com. Colours are the site's office palette, set at the top of `src/ui/styles.css`. |
 
 ## Catalogue: what is real and what is a placeholder
 
@@ -56,13 +57,14 @@ Both endpoints have a small per-instance rate limit. Before pointing real traffi
 - **Sizes** are typical values. The site publishes no dimensions. Replace `w`, `d`, `h` in `products.ts` with the real ones; footprints, collisions and seat positions follow.
 - **3D models** are representative stand-ins built from boxes and cylinders, not the actual product shapes.
 
-### Swapping in real models
+### Real product models
 
-1. Export the product as `.glb`, in metres, standing on the floor, front facing +Z.
-2. Save it as `public/models/<sku>.glb` (the `sku` from `products.ts`).
-3. Add the sku to `public/models/manifest.json`: `{ "models": ["austin-hb"] }`.
+Drop `.glb` files into `public/models/`. Each is picked up automatically when the site is built (the build lists the folder into `models/manifest.json`):
 
-The model replaces the stand-in automatically and is scaled to the catalogue footprint. To let the finish picker recolour a part, name that part's material after the finish role (`top`, `seat`, `back`, `frame`, …).
+- named after a catalogue sku (`austin-hb.glb`), a model replaces that product's stand-in;
+- under any other name, it adds a new product, described by an optional `.json` of the same name (name, category, price, size, finish options).
+
+Models are turned, stood on the floor, centred and scaled to the product's footprint; units are detected. The step-by-step guide for the Burosys team, with every product code and finish code, is [`docs/ADDING-PRODUCTS.md`](docs/ADDING-PRODUCTS.md).
 
 ## How an uploaded plan is read
 

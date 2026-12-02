@@ -5,6 +5,16 @@ import { useStore } from '../state/store.ts';
 import { renderThumbs } from '../three/models.ts';
 import { Icon } from './icons.tsx';
 import { getEngine } from './Studio.tsx';
+import { WORDMARK_BLACK } from './Wordmark.tsx';
+
+/** the wordmark as a data URL for the PDF; null if it cannot be loaded, and the PDF then prints the name as text */
+async function logoImage(): Promise<{ url: string; w: number; h: number } | null> {
+  try {
+    const bmp = await createImageBitmap(await (await fetch(WORDMARK_BLACK)).blob()), c = document.createElement('canvas');
+    c.width = bmp.width; c.height = bmp.height; c.getContext('2d')!.drawImage(bmp, 0, 0); bmp.close();
+    return { url: c.toDataURL('image/png'), w: c.width, h: c.height };
+  } catch { return null; }
+}
 
 type Sent = { state: 'idle' } | { state: 'working' } | { state: 'done'; number: string; url: string; filename: string };
 const EMPTY: Customer = { name: '', company: '', email: '', phone: '', city: '', notes: '' };
@@ -32,7 +42,7 @@ export function QuoteDialog({ onClose }: { onClose: () => void }) {
     try {
       const number = quoteNumber();
       const { makeQuotePdf } = await import('../quote/pdf.ts');
-      const pdf = makeQuotePdf(quote, c, number, shot, pics), url = URL.createObjectURL(pdf.blob);
+      const pdf = makeQuotePdf(quote, c, number, shot, pics, await logoImage()), url = URL.createObjectURL(pdf.blob);
       const a = document.createElement('a'); a.href = url; a.download = pdf.filename; a.click();
       try { localStorage.setItem(REMEMBER, JSON.stringify({ name: c.name, company: c.company, city: c.city })); } catch { /* ignore */ }
       setSent({ state: 'done', number, url, filename: pdf.filename });

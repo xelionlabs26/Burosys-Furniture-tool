@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { N8AOPass } from 'n8ao';
 import { X } from '../catalog/builders.ts';
 import { FINISHES } from '../catalog/finishes.ts';
@@ -13,30 +13,36 @@ import { planBounds } from '../model/walls.ts';
 import { useStore, wallsOf, worldOf } from '../state/store.ts';
 import { wipeMaterial } from './effects.ts';
 import { buildItem, disposeItem, loadModels, onModelLoaded } from './models.ts';
-import { buildShell, type Shell } from './shell.ts';
+import { LensPass, warmEnvironment } from './post.ts';
+import { buildShell, PLINTH, type Shell } from './shell.ts';
+import { planTour, poseAt, type Tour } from './walkthrough.ts';
+
+export interface WalkState { active: boolean; playing: boolean; time: number; total: number; room: string; rate: number; fade: number; rooms: number }
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
-const ACCENT = '#d2622a';
+const ACCENT = '#ff5733';   // Burosys accent orange
 const GHOST_OK = new THREE.MeshStandardMaterial({ color: '#f4efe6', transparent: true, opacity: 0.72, roughness: 0.9, depthWrite: false });
 const GHOST_BAD = new THREE.MeshStandardMaterial({ color: '#d64a35', transparent: true, opacity: 0.55, roughness: 0.9, depthWrite: false });
 
 // The sun sits behind the model as seen from the default camera, so the walls that stay up
 // throw their shadows across the floors towards the viewer.
 // `lamp` is how far the electric light is turned up (ceiling lights in each room, and lamps), `env` the soft fill.
+// `bg` is the sky behind the model and the haze it fades into, `base` the ground it stands on, `night` 0–1 cools the grade.
 const LIGHTS = {
-  morning: { dir: [0.62, 0.66, -0.36], sun: '#fff0db', si: 4.2, sky: '#e9eeff', gnd: '#a89c8c', hi: 0.55, bg: '#ebe6dd', lamp: 0, env: 0.2 },
-  noon: { dir: [0.22, 1, -0.3], sun: '#ffffff', si: 4.2, sky: '#eef3ff', gnd: '#b3ab9f', hi: 0.66, bg: '#edeae4', lamp: 0, env: 0.2 },
-  evening: { dir: [-0.66, 0.42, -0.6], sun: '#ffb877', si: 4.0, sky: '#c6caea', gnd: '#85715f', hi: 0.46, bg: '#e6d6c6', lamp: 0.3, env: 0.18 },
-  night: { dir: [-0.45, 0.8, 0.4], sun: '#8ea3e6', si: 0.45, sky: '#44538a', gnd: '#12151f', hi: 0.2, bg: '#131a2a', lamp: 1, env: 0.04 },
+  morning: { dir: [0.62, 0.66, -0.36], sun: '#ffeed6', si: 4.0, sky: '#eef0fb', gnd: '#8f8272', hi: 0.5, bg: '#e9e4db', base: '#d8d2c7', lamp: 0, env: 0.38, night: 0 },
+  noon: { dir: [0.22, 1, -0.3], sun: '#fffaf2', si: 4.0, sky: '#f1f4fb', gnd: '#9a9184', hi: 0.6, bg: '#ece8e1', base: '#dbd6cc', lamp: 0, env: 0.4, night: 0 },
+  evening: { dir: [-0.66, 0.42, -0.6], sun: '#ffb06a', si: 3.8, sky: '#c9c6e2', gnd: '#7a6452', hi: 0.42, bg: '#e4d2c0', base: '#cdbba8', lamp: 0.3, env: 0.32, night: 0.12 },
+  night: { dir: [-0.45, 0.8, 0.4], sun: '#8ea3e6', si: 0.45, sky: '#44538a', gnd: '#12151f', hi: 0.2, bg: '#121a2b', base: '#232c44', lamp: 1, env: 0.08, night: 1 },
 } as const;
 
 interface Cam { az: number; el: number; dist: number; tx: number; tz: number }
-interface Light { dir: THREE.Vector3; sun: THREE.Color; si: number; sky: THREE.Color; gnd: THREE.Color; hi: number; bg: THREE.Color; lamp: number; env: number }
-const lightOf = (k: keyof typeof LIGHTS): Light => { const L = LIGHTS[k] ?? LIGHTS.morning; return { dir: new THREE.Vector3(...L.dir), sun: new THREE.Color(L.sun), si: L.si, sky: new THREE.Color(L.sky), gnd: new THREE.Color(L.gnd), hi: L.hi, bg: new THREE.Color(L.bg), lamp: L.lamp, env: L.env }; };
-const copyLight = (l: Light): Light => ({ dir: l.dir.clone(), sun: l.sun.clone(), si: l.si, sky: l.sky.clone(), gnd: l.gnd.clone(), hi: l.hi, bg: l.bg.clone(), lamp: l.lamp, env: l.env });
+interface Light { dir: THREE.Vector3; sun: THREE.Color; si: number; sky: THREE.Color; gnd: THREE.Color; hi: number; bg: THREE.Color; base: THREE.Color; lamp: number; env: number; night: number }
+const lightOf = (k: keyof typeof LIGHTS): Light => { const L = LIGHTS[k] ?? LIGHTS.morning; return { dir: new THREE.Vector3(...L.dir), sun: new THREE.Color(L.sun), si: L.si, sky: new THREE.Color(L.sky), gnd: new THREE.Color(L.gnd), hi: L.hi, bg: new THREE.Color(L.bg), base: new THREE.Color(L.base), lamp: L.lamp, env: L.env, night: L.night }; };
+const copyLight = (l: Light): Light => ({ dir: l.dir.clone(), sun: l.sun.clone(), si: l.si, sky: l.sky.clone(), gnd: l.gnd.clone(), hi: l.hi, bg: l.bg.clone(), base: l.base.clone(), lamp: l.lamp, env: l.env, night: l.night });
 type Drag =
   | { kind: 'orbit' | 'pan'; sx: number; sy: number; lx: number; ly: number; moved: boolean }
-  | { kind: 'item'; id: string; sx: number; sy: number; ox: number; oz: number; moved: boolean };
+  | { kind: 'item'; id: string; sx: number; sy: number; ox: number; oz: number; moved: boolean }
+  | { kind: 'look'; sx: number; sy: number; lx: number; ly: number; moved: boolean };
 
 export class Engine {
   private renderer: THREE.WebGLRenderer;
@@ -45,7 +51,10 @@ export class Engine {
   private composer: EffectComposer;
   private sun = new THREE.DirectionalLight('#fff', 3);
   private hemi = new THREE.HemisphereLight('#fff', '#999', 1);
-  private fill = new THREE.DirectionalLight('#fff', 0.22);
+  private fill = new THREE.DirectionalLight('#fff', 0.45);
+  /** the ground the model stands on; it fades into the haze towards the horizon */
+  private ground = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), new THREE.MeshStandardMaterial({ color: LIGHTS.morning.base, roughness: 0.96 }));
+  private lens: LensPass;
   private itemsG = new THREE.Group();
   private shell: Shell | null = null;
   private shellOf: { plan?: Plan; floors?: Design['floors']; wall?: string } = {};
@@ -67,6 +76,9 @@ export class Engine {
   /** where the pointer last touched the model, so a new finish can spread from there */
   private touched: { p: THREE.Vector3; at: number } | null = null;
   private camRate = 11;
+  /** the walkthrough being played, if any; `look` is the extra turn of the head while the visitor drags */
+  private walk: { tour: Tour; time: number; playing: boolean; rate: number; yaw: number; look: { yaw: number; pitch: number }; room: string; fade: number } | null = null;
+  private walkFns = new Set<(s: WalkState) => void>();
   private intro = true;
   private introPlaying = false;
   private still = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -90,18 +102,23 @@ export class Engine {
 
   constructor(private canvas: HTMLCanvasElement) {
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: true });
-    r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.12;
+    r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.04;
     this.scene.background = new THREE.Color(LIGHTS.morning.bg);
-    const pm = new THREE.PMREMGenerator(r); this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; this.scene.environmentIntensity = 0.2; pm.dispose();
-    this.sun.castShadow = true; this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.03; this.sun.shadow.radius = 3;
-    this.fill.position.set(14, 16, 18);
-    this.scene.add(this.sun, this.sun.target, this.hemi, this.fill, this.itemsG, this.roomLights);
+    this.scene.fog = new THREE.Fog(LIGHTS.morning.bg, 80, 220);
+    this.scene.environment = warmEnvironment(r); this.scene.environmentIntensity = LIGHTS.morning.env;
+    this.sun.castShadow = true; this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.035; this.sun.shadow.radius = 5;
+    this.fill.position.set(-14, 16, 18);
+    this.ground.rotation.x = -Math.PI / 2; this.ground.position.y = -PLINTH; this.ground.receiveShadow = true;
+    this.scene.add(this.sun, this.sun.target, this.hemi, this.fill, this.ground, this.itemsG, this.roomLights);
 
+    // scene with soft contact shadows → soft focus and grade → glow round bright lights → anti-aliasing → screen
     this.composer = new EffectComposer(r, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }));
     const ao = new N8AOPass(this.scene, this.camera, 4, 4);
-    Object.assign(ao.configuration, { aoRadius: 1.3, distanceFalloff: 1.1, intensity: 3.2, color: new THREE.Color('#2a2018'), halfRes: true, depthAwareUpsampling: true, gammaCorrection: false });
+    Object.assign(ao.configuration, { aoRadius: 1.8, distanceFalloff: 1.2, intensity: 4.2, color: new THREE.Color('#2b2016'), halfRes: true, depthAwareUpsampling: true, gammaCorrection: false });
     ao.setQualityMode('Medium');
-    this.composer.addPass(ao); this.composer.addPass(new SMAAPass()); this.composer.addPass(new OutputPass());
+    this.lens = new LensPass(() => (ao as unknown as { beautyRenderTarget?: THREE.WebGLRenderTarget }).beautyRenderTarget?.depthTexture ?? null);
+    this.composer.addPass(ao); this.composer.addPass(this.lens); this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(4, 4), 0.22, 0.55, 1.1));
+    this.composer.addPass(new SMAAPass()); this.composer.addPass(new OutputPass());
 
     const ro = new ResizeObserver(() => this.resize()); ro.observe(canvas); this.off.push(() => ro.disconnect());
     this.resize();
@@ -136,6 +153,8 @@ export class Engine {
     this.renderer.setPixelRatio(dpr); this.renderer.setSize(w, h, false); this.composer.setPixelRatio(dpr); this.composer.setSize(w, h);
     this.camera.aspect = w / h; const base = (30 * Math.PI) / 180, a0 = 16 / 9;
     this.camera.fov = ((this.camera.aspect >= a0 ? base : 2 * Math.atan((Math.tan(base / 2) * a0) / this.camera.aspect)) * 180) / Math.PI;
+    // walking: a natural eye-level lens, wider on a tall phone screen so rooms still fit
+    if (this.walk) this.camera.fov = Math.min(100, this.camera.aspect >= 1 ? 62 : (2 * Math.atan(Math.tan((45 * Math.PI) / 180) / this.camera.aspect) * 180) / Math.PI);
     this.camera.setViewOffset(w, h, this.inset / 2, this.insetB / 2, w, h); this.camera.updateProjectionMatrix(); this.dirty = true;
   }
   /** the view that frames the whole plan in the part of the window the dock leaves free */
@@ -160,6 +179,11 @@ export class Engine {
     this.camera.position.set(c.tx + c.dist * ce * Math.sin(c.az), c.dist * Math.sin(c.el), c.tz + c.dist * ce * Math.cos(c.az));
     this.camera.lookAt(c.tx, 0.4, c.tz); this.camera.updateMatrixWorld();
   }
+  /** focus the soft-focus pass on what the camera looks at; none at eye level, where everything near should be sharp */
+  private setLens() {
+    const u = this.lens.uniforms; u.uNear.value = this.camera.near; u.uFar.value = this.camera.far;
+    u.uFocus.value = this.camera.position.distanceTo(new THREE.Vector3(this.cam.tx, 0.4, this.cam.tz)); u.uBlur.value = this.walk || this.still ? 0 : 1;
+  }
   /** screen position of a point in the plan */
   project(x: number, y: number, z: number): { x: number; y: number } { const v = new THREE.Vector3(x, y, z).project(this.camera); return { x: (v.x * 0.5 + 0.5) * this.W, y: (-v.y * 0.5 + 0.5) * this.H }; }
   /** a picture without selection marks. `overview` frames the whole plan from the standard angle, whatever the current view. */
@@ -174,7 +198,7 @@ export class Engine {
       for (const o of this.objs.values()) { o.g.position.y = 0; o.g.scale.setScalar(1); }
       for (const f of this.fades.values()) f.mats.forEach(m => { m.opacity = m.userData.full as number; });
     }
-    this.composer.render(); const url = this.canvas.toDataURL(type, q);
+    this.setLens(); this.composer.render(); const url = this.canvas.toDataURL(type, q);
     if (overview) {
       this.inset = keep.inset; this.insetB = keep.insetB; this.cam = keep.cam;
       this.camera.setViewOffset(this.W, this.H, this.inset / 2, this.insetB / 2, this.W, this.H); this.camera.updateProjectionMatrix();
@@ -238,6 +262,56 @@ export class Engine {
     }
     return moving;
   }
+  /* ───────── walkthrough ───────── */
+  onWalk(fn: (s: WalkState) => void) { this.walkFns.add(fn); return () => { this.walkFns.delete(fn); }; }
+  private walkState(): WalkState {
+    const w = this.walk;
+    return w ? { active: true, playing: w.playing, time: w.time, total: w.tour.total, room: w.room, rate: w.rate, fade: w.fade, rooms: w.tour.rooms } : { active: false, playing: false, time: 0, total: 0, room: '', rate: 1, fade: 0, rooms: 0 };
+  }
+  private emitWalk() { const s = this.walkState(); this.walkFns.forEach(fn => fn(s)); }
+  /** Plan a walkthrough of the current design and start playing it. False when there is nothing to walk through. */
+  startWalk(): boolean {
+    const s = useStore.getState(), d = s.design;
+    const tour = planTour(d.plan, wallsOf(d.plan), d.items, sku => PRODUCT[sku]);
+    if (!tour) return false;
+    s.select(null); s.setPlacing(null); this.setHover(null); this.clearFades();
+    this.walk = { tour, time: 0, playing: true, rate: 1, yaw: tour.yaw, look: { yaw: 0, pitch: 0 }, room: '', fade: 0 };
+    this.camera.near = 0.05; this.resize(); this.canvas.style.cursor = 'grab'; this.emitWalk(); return true;
+  }
+  stopWalk() {
+    if (!this.walk) return;
+    this.walk = null; if (this.shell) this.shell.ceiling.visible = false; this.camera.near = 0.5; this.resize(); this.canvas.style.cursor = ''; this.dirty = true; this.emitWalk();
+  }
+  playWalk(on?: boolean) { const w = this.walk; if (!w) return; if (w.time >= w.tour.total && on !== false) w.time = 0; w.playing = on ?? !w.playing; this.emitWalk(); }
+  setWalkRate(r: number) { if (this.walk) { this.walk.rate = r; this.emitWalk(); } }
+  seekWalk(frac: number) { const w = this.walk; if (!w) return; w.time = clamp(frac, 0, 1) * w.tour.total; w.yaw = poseAt(w.tour, w.time).yaw; this.emitWalk(); }
+  private clearFades() {
+    for (const [id, f] of this.fades) {
+      this.objs.get(id)?.g.traverse(m => { const mesh = m as THREE.Mesh; if (mesh.isMesh && mesh.userData.solid) { mesh.material = mesh.userData.solid; delete mesh.userData.solid; } });
+      f.mats.forEach(m => m.dispose());
+    }
+    this.fades.clear();
+  }
+  private walkFrame(dt: number) {
+    const w = this.walk!; let ended = false;
+    if (w.playing) { w.time = Math.min(w.tour.total, w.time + dt * w.rate); if (w.time >= w.tour.total) { w.playing = false; ended = true; } }
+    const p = poseAt(w.tour, w.time);
+    w.yaw += Math.atan2(Math.sin(p.yaw - w.yaw), Math.cos(p.yaw - w.yaw)) * (1 - Math.exp(-dt * 4.5 * Math.max(1, w.rate)));
+    // the head turns back to the path once the visitor lets go
+    if (this.drag?.kind !== 'look') { const k = Math.exp(-dt * 1.6); w.look.yaw *= k; w.look.pitch *= k; }
+    const yaw = w.yaw + w.look.yaw, pitch = -0.08 + w.look.pitch;
+    this.camera.position.copy(p.pos);
+    this.camera.lookAt(p.pos.x + Math.sin(yaw) * Math.cos(pitch), p.pos.y + Math.sin(pitch), p.pos.z + Math.cos(yaw) * Math.cos(pitch));
+    this.camera.updateMatrixWorld();
+    for (const t of [...this.tweens]) if (!t(dt)) this.tweens.delete(t);
+    if (this.shell) this.shell.ceiling.visible = true;
+    this.shell?.update('up', Math.sin(yaw), Math.cos(yaw), false, this.still ? 1 : dt);
+    this.setLens(); this.composer.render(); this.dirty = false;
+    const changed = p.room !== w.room || Math.abs(p.fade - w.fade) > 0.01 || ended || w.playing;
+    w.room = p.room; w.fade = p.fade;
+    this.frameFns.forEach(fn => fn());
+    if (changed) this.emitWalk();
+  }
   /** where the rotate handle of a piece sits on screen: just in front of it */
   handlePos(id: string): { x: number; y: number } | null {
     const it = useStore.getState().design.items.find(i => i.id === id), p = it && PRODUCT[it.sku]; if (!it || !p) return null;
@@ -276,7 +350,8 @@ export class Engine {
       if (planChanged) {
         const b = planBounds(d.plan), rad = Math.max(4, Math.hypot(b.x1 - b.x0, b.z1 - b.z0) / 2);
         if (first || Math.abs(rad - this.radius) > 0.01) { this.radius = rad; this.goal = this.home(); if (first) this.cam = { ...this.goal }; }
-        const sc = this.sun.shadow.camera; sc.left = sc.bottom = -rad - 3; sc.right = sc.top = rad + 3; sc.near = 1; sc.far = rad * 6 + 60; sc.updateProjectionMatrix();
+        const sc = this.sun.shadow.camera; sc.left = sc.bottom = -rad - 5; sc.right = sc.top = rad + 5; sc.near = 1; sc.far = rad * 6 + 60; sc.updateProjectionMatrix();
+        const fog = this.scene.fog as THREE.Fog; fog.near = rad * 3 + 40; fog.far = rad * 8 + 120;
       }
     }
     if (d.light !== this.lightKey) {
@@ -287,7 +362,7 @@ export class Engine {
         const cur = this.light, from = copyLight(cur); let t = 0;
         this.lightTween = dt => {
           t = Math.min(1, t + dt / 1.1); const e = t * t * (3 - 2 * t);
-          cur.dir.lerpVectors(from.dir, to.dir, e); cur.sun.lerpColors(from.sun, to.sun, e); cur.sky.lerpColors(from.sky, to.sky, e); cur.gnd.lerpColors(from.gnd, to.gnd, e); cur.bg.lerpColors(from.bg, to.bg, e);
+          cur.dir.lerpVectors(from.dir, to.dir, e); cur.sun.lerpColors(from.sun, to.sun, e); cur.sky.lerpColors(from.sky, to.sky, e); cur.gnd.lerpColors(from.gnd, to.gnd, e); cur.bg.lerpColors(from.bg, to.bg, e); cur.base.lerpColors(from.base, to.base, e); cur.night = from.night + (to.night - from.night) * e;
           cur.si = from.si + (to.si - from.si) * e; cur.hi = from.hi + (to.hi - from.hi) * e; cur.lamp = from.lamp + (to.lamp - from.lamp) * e; cur.env = from.env + (to.env - from.env) * e; this.applyLight(); return t < 1;
         };
         this.tweens.add(this.lightTween);
@@ -369,6 +444,8 @@ export class Engine {
     this.sun.color.copy(L.sun); this.sun.intensity = L.si; this.sun.target.position.set(cx, 0, cz);
     this.sun.position.set(cx + L.dir.x * far, L.dir.y * far, cz + L.dir.z * far);
     this.hemi.color.copy(L.sky); this.hemi.groundColor.copy(L.gnd); this.hemi.intensity = L.hi; (this.scene.background as THREE.Color).copy(L.bg);
+    (this.scene.fog as THREE.Fog).color.copy(L.bg); (this.ground.material as THREE.MeshStandardMaterial).color.copy(L.base); this.ground.position.x = cx; this.ground.position.z = cz;
+    this.lens.uniforms.uNight.value = L.night; this.renderer.toneMappingExposure = 1.04 * (1 + 0.16 * L.night);
   }
   private pop(g: THREE.Group, isNew: boolean) {
     const from = isNew ? 0.55 : 0.94, dur = isNew ? 0.32 : 0.2; let t = 0; g.scale.setScalar(from);
@@ -453,6 +530,7 @@ export class Engine {
   private down(e: PointerEvent) {
     this.intro = false; this.camRate = 11;
     this.canvas.setPointerCapture(e.pointerId); this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (this.walk) { this.drag = { kind: 'look', sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, moved: false }; this.canvas.style.cursor = 'grabbing'; return; }
     if (this.pointers.size === 2) { const [a, b] = [...this.pointers.values()]; this.pinch = Math.hypot(a.x - b.x, a.y - b.y); this.drag = { kind: 'pan', sx: (a.x + b.x) / 2, sy: (a.y + b.y) / 2, lx: (a.x + b.x) / 2, ly: (a.y + b.y) / 2, moved: true }; return; }
     const s = useStore.getState(), base = { sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, moved: false };
     if (e.button === 2 || e.button === 1 || e.shiftKey) { this.drag = { kind: 'pan', ...base }; return; }
@@ -465,6 +543,11 @@ export class Engine {
   private move(e: PointerEvent) {
     if (this.pointers.has(e.pointerId)) this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const dg = this.drag, s = useStore.getState();
+    if (this.walk) {
+      if (dg?.kind !== 'look') return;
+      if (Math.hypot(e.clientX - dg.sx, e.clientY - dg.sy) > 5) dg.moved = true;
+      const lk = this.walk.look; lk.yaw -= (e.clientX - dg.lx) * 0.005; lk.pitch = clamp(lk.pitch - (e.clientY - dg.ly) * 0.004, -0.7, 0.6); dg.lx = e.clientX; dg.ly = e.clientY; return;
+    }
     if (this.pointers.size === 2 && dg && dg.kind === 'pan') {
       const [a, b] = [...this.pointers.values()], dist = Math.hypot(a.x - b.x, a.y - b.y), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
       if (this.pinch > 0) this.goal.dist = clamp(this.goal.dist * (this.pinch / dist), 3, this.radius * 9); this.pinch = dist;
@@ -488,7 +571,9 @@ export class Engine {
   }
   private up(e: PointerEvent, cancelled = false) {
     this.pointers.delete(e.pointerId); const dg = this.drag; this.pinch = 0;
-    if (this.pointers.size) return; this.drag = null; this.lifted = null; this.canvas.style.cursor = useStore.getState().placing ? 'crosshair' : '';
+    if (this.pointers.size) return; this.drag = null; this.lifted = null;
+    if (this.walk) { this.canvas.style.cursor = 'grab'; if (dg && !dg.moved && !cancelled) this.playWalk(); return; }
+    this.canvas.style.cursor = useStore.getState().placing ? 'crosshair' : '';
     if (!dg || cancelled || dg.moved) return;
     const s = useStore.getState();
     if (dg.kind === 'item') return;
@@ -511,7 +596,7 @@ export class Engine {
     this.goal.tx = clamp(this.goal.tx, b.x0 - m, b.x1 + m); this.goal.tz = clamp(this.goal.tz, b.z0 - m, b.z1 + m); this.dirty = true;
   }
   private wheel(e: WheelEvent) {
-    e.preventDefault(); this.intro = false; this.camRate = 11; const before = this.floorPoint(e);
+    e.preventDefault(); if (this.walk) return; this.intro = false; this.camRate = 11; const before = this.floorPoint(e);
     const f = Math.exp(clamp(e.deltaY, -120, 120) * (e.ctrlKey ? 0.01 : 0.0016)), d1 = clamp(this.goal.dist * f, 3, this.radius * 9), k = 1 - d1 / this.goal.dist;
     // keep the spot under the pointer in place while zooming
     if (before && Math.abs(k) > 1e-5) { this.goal.tx += (before.x - this.goal.tx) * k; this.goal.tz += (before.z - this.goal.tz) * k; }
@@ -522,6 +607,7 @@ export class Engine {
   /* ───────── loop ───────── */
   private frame() {
     const now = performance.now(), dt = Math.min(0.05, (now - this.last) / 1000); this.last = now;
+    if (this.walk) { this.walkFrame(dt); return; }
     const k = 1 - Math.exp(-dt * this.camRate), c = this.cam, g = this.goal; let moving = false;
     for (const key of ['az', 'el', 'dist', 'tx', 'tz'] as const) { const d = g[key] - c[key]; if (Math.abs(d) > 1e-4) { c[key] += d * k; moving = true; } else c[key] = g[key]; }
     if (!moving && this.introPlaying) { this.intro = this.introPlaying = false; this.camRate = 11; }
@@ -531,7 +617,7 @@ export class Engine {
     if (!moving && !this.dirty && !animating && !this.wallsMoving) return;
     this.placeCamera();
     this.wallsMoving = this.shell?.update(useStore.getState().wallMode, Math.sin(c.az), Math.cos(c.az), c.el > 1.25, this.still ? 1 : dt) ?? false;
-    this.composer.render(); this.dirty = false;
+    this.setLens(); this.composer.render(); this.dirty = false;
     this.frameFns.forEach(fn => fn());
   }
 }
