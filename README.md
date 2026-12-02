@@ -44,7 +44,7 @@ Both endpoints have a small per-instance rate limit. Before pointing real traffi
 | `src/catalog/builders.ts` | Code-built stand-in 3D models |
 | `src/catalog/finishes.ts` | Laminates, fabrics, floors, paints |
 | `src/model/` | Plan data, wall derivation, clean-up of detected plans, placement and collision rules |
-| `src/three/` | 3D engine: floors and walls, lighting, camera, picking, thumbnails, walkthrough (`walkthrough.ts`), product models (`models.ts`) |
+| `src/three/` | 3D engine: floors and walls, lighting, camera, picking, thumbnails, walkthrough (`walkthrough.ts`), product models (`models.ts`), the soft-focus and colour-grade pass (`post.ts`) |
 | `src/ingest/files.ts` | Image, PDF and DXF readers |
 | `src/ui/` | Start screen, 2D plan editor, 3D studio, quotation dialog |
 | `src/quote/` | Quotation maths and PDF |

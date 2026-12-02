@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { N8AOPass } from 'n8ao';
 import { X } from '../catalog/builders.ts';
 import { FINISHES } from '../catalog/finishes.ts';
@@ -13,7 +13,8 @@ import { planBounds } from '../model/walls.ts';
 import { useStore, wallsOf, worldOf } from '../state/store.ts';
 import { wipeMaterial } from './effects.ts';
 import { buildItem, disposeItem, loadModels, onModelLoaded } from './models.ts';
-import { buildShell, type Shell } from './shell.ts';
+import { LensPass, warmEnvironment } from './post.ts';
+import { buildShell, PLINTH, type Shell } from './shell.ts';
 import { planTour, poseAt, type Tour } from './walkthrough.ts';
 
 export interface WalkState { active: boolean; playing: boolean; time: number; total: number; room: string; rate: number; fade: number; rooms: number }
@@ -26,17 +27,18 @@ const GHOST_BAD = new THREE.MeshStandardMaterial({ color: '#d64a35', transparent
 // The sun sits behind the model as seen from the default camera, so the walls that stay up
 // throw their shadows across the floors towards the viewer.
 // `lamp` is how far the electric light is turned up (ceiling lights in each room, and lamps), `env` the soft fill.
+// `bg` is the sky behind the model and the haze it fades into, `base` the ground it stands on, `night` 0–1 cools the grade.
 const LIGHTS = {
-  morning: { dir: [0.62, 0.66, -0.36], sun: '#fff0db', si: 4.2, sky: '#e9eeff', gnd: '#a89c8c', hi: 0.55, bg: '#ecebe9', lamp: 0, env: 0.2 },
-  noon: { dir: [0.22, 1, -0.3], sun: '#ffffff', si: 4.2, sky: '#eef3ff', gnd: '#b3ab9f', hi: 0.66, bg: '#efefef', lamp: 0, env: 0.2 },
-  evening: { dir: [-0.66, 0.42, -0.6], sun: '#ffb877', si: 4.0, sky: '#c6caea', gnd: '#85715f', hi: 0.46, bg: '#e6d6c6', lamp: 0.3, env: 0.18 },
-  night: { dir: [-0.45, 0.8, 0.4], sun: '#8ea3e6', si: 0.45, sky: '#44538a', gnd: '#12151f', hi: 0.2, bg: '#131a2a', lamp: 1, env: 0.04 },
+  morning: { dir: [0.62, 0.66, -0.36], sun: '#ffeed6', si: 4.0, sky: '#eef0fb', gnd: '#8f8272', hi: 0.5, bg: '#e9e4db', base: '#d8d2c7', lamp: 0, env: 0.38, night: 0 },
+  noon: { dir: [0.22, 1, -0.3], sun: '#fffaf2', si: 4.0, sky: '#f1f4fb', gnd: '#9a9184', hi: 0.6, bg: '#ece8e1', base: '#dbd6cc', lamp: 0, env: 0.4, night: 0 },
+  evening: { dir: [-0.66, 0.42, -0.6], sun: '#ffb06a', si: 3.8, sky: '#c9c6e2', gnd: '#7a6452', hi: 0.42, bg: '#e4d2c0', base: '#cdbba8', lamp: 0.3, env: 0.32, night: 0.12 },
+  night: { dir: [-0.45, 0.8, 0.4], sun: '#8ea3e6', si: 0.45, sky: '#44538a', gnd: '#12151f', hi: 0.2, bg: '#121a2b', base: '#232c44', lamp: 1, env: 0.08, night: 1 },
 } as const;
 
 interface Cam { az: number; el: number; dist: number; tx: number; tz: number }
-interface Light { dir: THREE.Vector3; sun: THREE.Color; si: number; sky: THREE.Color; gnd: THREE.Color; hi: number; bg: THREE.Color; lamp: number; env: number }
-const lightOf = (k: keyof typeof LIGHTS): Light => { const L = LIGHTS[k] ?? LIGHTS.morning; return { dir: new THREE.Vector3(...L.dir), sun: new THREE.Color(L.sun), si: L.si, sky: new THREE.Color(L.sky), gnd: new THREE.Color(L.gnd), hi: L.hi, bg: new THREE.Color(L.bg), lamp: L.lamp, env: L.env }; };
-const copyLight = (l: Light): Light => ({ dir: l.dir.clone(), sun: l.sun.clone(), si: l.si, sky: l.sky.clone(), gnd: l.gnd.clone(), hi: l.hi, bg: l.bg.clone(), lamp: l.lamp, env: l.env });
+interface Light { dir: THREE.Vector3; sun: THREE.Color; si: number; sky: THREE.Color; gnd: THREE.Color; hi: number; bg: THREE.Color; base: THREE.Color; lamp: number; env: number; night: number }
+const lightOf = (k: keyof typeof LIGHTS): Light => { const L = LIGHTS[k] ?? LIGHTS.morning; return { dir: new THREE.Vector3(...L.dir), sun: new THREE.Color(L.sun), si: L.si, sky: new THREE.Color(L.sky), gnd: new THREE.Color(L.gnd), hi: L.hi, bg: new THREE.Color(L.bg), base: new THREE.Color(L.base), lamp: L.lamp, env: L.env, night: L.night }; };
+const copyLight = (l: Light): Light => ({ dir: l.dir.clone(), sun: l.sun.clone(), si: l.si, sky: l.sky.clone(), gnd: l.gnd.clone(), hi: l.hi, bg: l.bg.clone(), base: l.base.clone(), lamp: l.lamp, env: l.env, night: l.night });
 type Drag =
   | { kind: 'orbit' | 'pan'; sx: number; sy: number; lx: number; ly: number; moved: boolean }
   | { kind: 'item'; id: string; sx: number; sy: number; ox: number; oz: number; moved: boolean }
@@ -49,7 +51,10 @@ export class Engine {
   private composer: EffectComposer;
   private sun = new THREE.DirectionalLight('#fff', 3);
   private hemi = new THREE.HemisphereLight('#fff', '#999', 1);
-  private fill = new THREE.DirectionalLight('#fff', 0.22);
+  private fill = new THREE.DirectionalLight('#fff', 0.45);
+  /** the ground the model stands on; it fades into the haze towards the horizon */
+  private ground = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), new THREE.MeshStandardMaterial({ color: LIGHTS.morning.base, roughness: 0.96 }));
+  private lens: LensPass;
   private itemsG = new THREE.Group();
   private shell: Shell | null = null;
   private shellOf: { plan?: Plan; floors?: Design['floors']; wall?: string } = {};
@@ -97,18 +102,23 @@ export class Engine {
 
   constructor(private canvas: HTMLCanvasElement) {
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: true });
-    r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.12;
+    r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.04;
     this.scene.background = new THREE.Color(LIGHTS.morning.bg);
-    const pm = new THREE.PMREMGenerator(r); this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; this.scene.environmentIntensity = 0.2; pm.dispose();
-    this.sun.castShadow = true; this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.03; this.sun.shadow.radius = 3;
-    this.fill.position.set(14, 16, 18);
-    this.scene.add(this.sun, this.sun.target, this.hemi, this.fill, this.itemsG, this.roomLights);
+    this.scene.fog = new THREE.Fog(LIGHTS.morning.bg, 80, 220);
+    this.scene.environment = warmEnvironment(r); this.scene.environmentIntensity = LIGHTS.morning.env;
+    this.sun.castShadow = true; this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.035; this.sun.shadow.radius = 5;
+    this.fill.position.set(-14, 16, 18);
+    this.ground.rotation.x = -Math.PI / 2; this.ground.position.y = -PLINTH; this.ground.receiveShadow = true;
+    this.scene.add(this.sun, this.sun.target, this.hemi, this.fill, this.ground, this.itemsG, this.roomLights);
 
+    // scene with soft contact shadows → soft focus and grade → glow round bright lights → anti-aliasing → screen
     this.composer = new EffectComposer(r, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }));
     const ao = new N8AOPass(this.scene, this.camera, 4, 4);
-    Object.assign(ao.configuration, { aoRadius: 1.3, distanceFalloff: 1.1, intensity: 3.2, color: new THREE.Color('#2a2018'), halfRes: true, depthAwareUpsampling: true, gammaCorrection: false });
+    Object.assign(ao.configuration, { aoRadius: 1.8, distanceFalloff: 1.2, intensity: 4.2, color: new THREE.Color('#2b2016'), halfRes: true, depthAwareUpsampling: true, gammaCorrection: false });
     ao.setQualityMode('Medium');
-    this.composer.addPass(ao); this.composer.addPass(new SMAAPass()); this.composer.addPass(new OutputPass());
+    this.lens = new LensPass(() => (ao as unknown as { beautyRenderTarget?: THREE.WebGLRenderTarget }).beautyRenderTarget?.depthTexture ?? null);
+    this.composer.addPass(ao); this.composer.addPass(this.lens); this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(4, 4), 0.22, 0.55, 1.1));
+    this.composer.addPass(new SMAAPass()); this.composer.addPass(new OutputPass());
 
     const ro = new ResizeObserver(() => this.resize()); ro.observe(canvas); this.off.push(() => ro.disconnect());
     this.resize();
@@ -169,6 +179,11 @@ export class Engine {
     this.camera.position.set(c.tx + c.dist * ce * Math.sin(c.az), c.dist * Math.sin(c.el), c.tz + c.dist * ce * Math.cos(c.az));
     this.camera.lookAt(c.tx, 0.4, c.tz); this.camera.updateMatrixWorld();
   }
+  /** focus the soft-focus pass on what the camera looks at; none at eye level, where everything near should be sharp */
+  private setLens() {
+    const u = this.lens.uniforms; u.uNear.value = this.camera.near; u.uFar.value = this.camera.far;
+    u.uFocus.value = this.camera.position.distanceTo(new THREE.Vector3(this.cam.tx, 0.4, this.cam.tz)); u.uBlur.value = this.walk || this.still ? 0 : 1;
+  }
   /** screen position of a point in the plan */
   project(x: number, y: number, z: number): { x: number; y: number } { const v = new THREE.Vector3(x, y, z).project(this.camera); return { x: (v.x * 0.5 + 0.5) * this.W, y: (-v.y * 0.5 + 0.5) * this.H }; }
   /** a picture without selection marks. `overview` frames the whole plan from the standard angle, whatever the current view. */
@@ -183,7 +198,7 @@ export class Engine {
       for (const o of this.objs.values()) { o.g.position.y = 0; o.g.scale.setScalar(1); }
       for (const f of this.fades.values()) f.mats.forEach(m => { m.opacity = m.userData.full as number; });
     }
-    this.composer.render(); const url = this.canvas.toDataURL(type, q);
+    this.setLens(); this.composer.render(); const url = this.canvas.toDataURL(type, q);
     if (overview) {
       this.inset = keep.inset; this.insetB = keep.insetB; this.cam = keep.cam;
       this.camera.setViewOffset(this.W, this.H, this.inset / 2, this.insetB / 2, this.W, this.H); this.camera.updateProjectionMatrix();
@@ -291,7 +306,7 @@ export class Engine {
     for (const t of [...this.tweens]) if (!t(dt)) this.tweens.delete(t);
     if (this.shell) this.shell.ceiling.visible = true;
     this.shell?.update('up', Math.sin(yaw), Math.cos(yaw), false, this.still ? 1 : dt);
-    this.composer.render(); this.dirty = false;
+    this.setLens(); this.composer.render(); this.dirty = false;
     const changed = p.room !== w.room || Math.abs(p.fade - w.fade) > 0.01 || ended || w.playing;
     w.room = p.room; w.fade = p.fade;
     this.frameFns.forEach(fn => fn());
@@ -335,7 +350,8 @@ export class Engine {
       if (planChanged) {
         const b = planBounds(d.plan), rad = Math.max(4, Math.hypot(b.x1 - b.x0, b.z1 - b.z0) / 2);
         if (first || Math.abs(rad - this.radius) > 0.01) { this.radius = rad; this.goal = this.home(); if (first) this.cam = { ...this.goal }; }
-        const sc = this.sun.shadow.camera; sc.left = sc.bottom = -rad - 3; sc.right = sc.top = rad + 3; sc.near = 1; sc.far = rad * 6 + 60; sc.updateProjectionMatrix();
+        const sc = this.sun.shadow.camera; sc.left = sc.bottom = -rad - 5; sc.right = sc.top = rad + 5; sc.near = 1; sc.far = rad * 6 + 60; sc.updateProjectionMatrix();
+        const fog = this.scene.fog as THREE.Fog; fog.near = rad * 3 + 40; fog.far = rad * 8 + 120;
       }
     }
     if (d.light !== this.lightKey) {
@@ -346,7 +362,7 @@ export class Engine {
         const cur = this.light, from = copyLight(cur); let t = 0;
         this.lightTween = dt => {
           t = Math.min(1, t + dt / 1.1); const e = t * t * (3 - 2 * t);
-          cur.dir.lerpVectors(from.dir, to.dir, e); cur.sun.lerpColors(from.sun, to.sun, e); cur.sky.lerpColors(from.sky, to.sky, e); cur.gnd.lerpColors(from.gnd, to.gnd, e); cur.bg.lerpColors(from.bg, to.bg, e);
+          cur.dir.lerpVectors(from.dir, to.dir, e); cur.sun.lerpColors(from.sun, to.sun, e); cur.sky.lerpColors(from.sky, to.sky, e); cur.gnd.lerpColors(from.gnd, to.gnd, e); cur.bg.lerpColors(from.bg, to.bg, e); cur.base.lerpColors(from.base, to.base, e); cur.night = from.night + (to.night - from.night) * e;
           cur.si = from.si + (to.si - from.si) * e; cur.hi = from.hi + (to.hi - from.hi) * e; cur.lamp = from.lamp + (to.lamp - from.lamp) * e; cur.env = from.env + (to.env - from.env) * e; this.applyLight(); return t < 1;
         };
         this.tweens.add(this.lightTween);
@@ -428,6 +444,8 @@ export class Engine {
     this.sun.color.copy(L.sun); this.sun.intensity = L.si; this.sun.target.position.set(cx, 0, cz);
     this.sun.position.set(cx + L.dir.x * far, L.dir.y * far, cz + L.dir.z * far);
     this.hemi.color.copy(L.sky); this.hemi.groundColor.copy(L.gnd); this.hemi.intensity = L.hi; (this.scene.background as THREE.Color).copy(L.bg);
+    (this.scene.fog as THREE.Fog).color.copy(L.bg); (this.ground.material as THREE.MeshStandardMaterial).color.copy(L.base); this.ground.position.x = cx; this.ground.position.z = cz;
+    this.lens.uniforms.uNight.value = L.night; this.renderer.toneMappingExposure = 1.04 * (1 + 0.16 * L.night);
   }
   private pop(g: THREE.Group, isNew: boolean) {
     const from = isNew ? 0.55 : 0.94, dur = isNew ? 0.32 : 0.2; let t = 0; g.scale.setScalar(from);
@@ -599,7 +617,7 @@ export class Engine {
     if (!moving && !this.dirty && !animating && !this.wallsMoving) return;
     this.placeCamera();
     this.wallsMoving = this.shell?.update(useStore.getState().wallMode, Math.sin(c.az), Math.cos(c.az), c.el > 1.25, this.still ? 1 : dt) ?? false;
-    this.composer.render(); this.dirty = false;
+    this.setLens(); this.composer.render(); this.dirty = false;
     this.frameFns.forEach(fn => fn());
   }
 }

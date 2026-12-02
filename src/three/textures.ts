@@ -28,8 +28,8 @@ function paint(f: Finish): HTMLCanvasElement {
       break;
     }
     case 'carpet': {
+      // the tile joints are drawn by the floor shader, in step with the room
       g.globalAlpha = 0.16; for (let i = 0; i < 5200; i++) { g.fillStyle = r() > 0.5 ? f.b : '#ffffff'; g.fillRect(r() * 256, r() * 256, 1.6, 1.6); }
-      g.globalAlpha = 0.5; g.strokeStyle = f.b; g.lineWidth = 2; g.strokeRect(1, 1, 126, 126); g.strokeRect(129, 1, 126, 126); g.strokeRect(1, 129, 126, 126); g.strokeRect(129, 129, 126, 126);
       break;
     }
     case 'terrazzo': {
@@ -46,6 +46,8 @@ function paint(f: Finish): HTMLCanvasElement {
       break;
     }
     default: {
+      // paint stays flat: a wall's texture is stretched over the whole wall, so speckle would show as streaks
+      if (f.group === 'paint') break;
       g.globalAlpha = 0.035; for (let i = 0; i < 700; i++) { g.fillStyle = r() > 0.5 ? '#fff' : '#000'; g.fillRect(r() * 256, r() * 256, 2, 2); }
     }
   }
@@ -63,6 +65,56 @@ export function textureFor(id: string): THREE.Texture {
   return t;
 }
 
+/**
+ * How a floor finish is laid, drawn in the shader from the world position so the joints line up
+ * across rooms and never stretch: 1 oak or walnut planks, 2 vinyl planks, 3 terrazzo tiles,
+ * 4 saw-cut concrete bays, 5 carpet tiles. 0 for everything that is not a floor.
+ */
+export function seamMode(id: string): number {
+  const f = FINISHES[id]; if (!f || f.group !== 'floor') return 0;
+  return f.tex === 'wood' ? 1 : f.tex === 'plain' ? 2 : f.tex === 'terrazzo' ? 3 : f.tex === 'concrete' ? 4 : f.tex === 'carpet' ? 5 : 0;
+}
+
+/** GLSL: `floorSeam(mode, worldPos)` → a factor for the colour. Needs `vSeamPos`, the world position. */
+export const SEAM_GLSL = /* glsl */`
+varying vec3 vSeamPos;
+float seamHash(float n) { return fract(sin(n * 91.7) * 43758.5453); }
+// how much of a joint of half-width w sits on this pixel, faded out where it is thinner than a pixel
+float seamLine(float f, float w) {
+  float d = min(f, 1.0 - f), aa = max(fwidth(f), 1e-5);
+  return (1.0 - smoothstep(w - aa, w + aa, d)) * clamp(w * 2.5 / aa, 0.0, 1.0);
+}
+float floorSeam(float mode, vec3 p) {
+  if (mode < 0.5) return 1.0;
+  if (mode < 2.5) {
+    bool oak = mode < 1.5;
+    float pw = oak ? 0.19 : 0.18, pl = oak ? 1.8 : 1.22;
+    float across = p.z / pw, row = floor(across);
+    float along = p.x / pl + seamHash(row) * 7.0, id = row * 17.3 + floor(along);
+    float joint = max(seamLine(fract(across), 0.022), seamLine(fract(along), 0.003));
+    float v = oak ? 0.12 : 0.05;
+    return (1.0 - joint * (oak ? 0.22 : 0.14)) * (1.0 - v + 2.0 * v * seamHash(id * 12.9898));
+  }
+  if (mode < 3.5) {
+    vec2 q = p.xz / 0.6, c = floor(q);
+    float joint = max(seamLine(fract(q.x), 0.01), seamLine(fract(q.y), 0.01));
+    return (1.0 - joint * 0.22) * (0.97 + 0.06 * seamHash(c.x * 7.1 + c.y * 131.7));
+  }
+  if (mode < 4.5) {
+    vec2 q = p.xz / 3.0, c = floor(q);
+    float joint = max(seamLine(fract(q.x), 0.0012), seamLine(fract(q.y), 0.0012));
+    return (1.0 - joint * 0.3) * (0.96 + 0.08 * seamHash(c.x * 7.1 + c.y * 131.7));
+  }
+  vec2 q = p.xz / 0.5, c = floor(q);
+  float joint = max(seamLine(fract(q.x), 0.012), seamLine(fract(q.y), 0.012));
+  return (1.0 - joint * 0.12) * (0.95 + 0.1 * seamHash(c.x * 7.1 + c.y * 131.7));
+}`;
+
+/** Adds the world position the seams need to a vertex shader. */
+export const seamVertex = (vs: string) => vs
+  .replace('#include <common>', '#include <common>\nvarying vec3 vSeamPos;')
+  .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSeamPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+
 /** One shared material per finish. Never disposed: there are only a few dozen. */
 export function materialFor(id: string): THREE.MeshStandardMaterial {
   let m = matCache.get(id);
@@ -70,6 +122,18 @@ export function materialFor(id: string): THREE.MeshStandardMaterial {
     const f = FINISHES[id] ?? FINISHES['lam-white'];
     m = new THREE.MeshStandardMaterial({ map: textureFor(f.id), roughness: f.rough, metalness: f.metal ?? 0 });
     m.userData.finish = f.id;
+    const mode = seamMode(f.id);
+    if (mode) {
+      const uSeam = { value: mode };
+      m.onBeforeCompile = sh => {
+        sh.uniforms.uSeam = uSeam;
+        sh.vertexShader = seamVertex(sh.vertexShader);
+        sh.fragmentShader = sh.fragmentShader
+          .replace('#include <common>', `#include <common>\nuniform float uSeam;\n${SEAM_GLSL}`)
+          .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= floorSeam(uSeam, vSeamPos);');
+      };
+      m.customProgramCacheKey = () => 'floor-seams';
+    }
     matCache.set(id, m);
   }
   return m;
