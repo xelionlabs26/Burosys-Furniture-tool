@@ -62,12 +62,18 @@ interface State {
   redo(): void;
 }
 
+const RETIRED = new Set(('cubicle-2 cubicle-3 cubicle-4 bench-2 bench-4 bench-6 bench-8 desk-staff desk-manager desk-exec hat-frame compact-meeting boardroom-walnut ' +
+  'boardroom-marble stand-kx36 stand-kt22 stand-ur30 fit-all-hb bravo winner-mb optima-hb q88-hb posh-hb bond-hb austin-hb winster-hb freedom-fg cane ' +
+  'bistro-arms wishbone woody-barstool stand-ur22 stand-gs22 alto-z218 futon tokyo aero liberty flow alex-fixed louis albert kenzi stilt-322 piper-299s ' +
+  'halo-009 pedestal cab-low cab-tall shelf-open lockers reception-desk phone-booth whiteboard planter floor-lamp').split(' '));
 function load(): { design: Design; stage: Stage } | null {
   try {
     const s = JSON.parse(localStorage.getItem(KEY) || 'null');
     if (s && s.design && Array.isArray(s.design.plan?.rooms) && s.design.plan.rooms.length) {
-      // pieces whose product is not (yet) known stay: products from the models folder register a moment after start-up
-      return { design: s.design, stage: 'studio' };
+      // pieces whose product is not (yet) known stay: products from the models folder register a moment after start-up.
+      // Pieces from the catalogue before the Burosys test package (December 2026) are dropped.
+      const items = Array.isArray(s.design.items) ? s.design.items.filter((i: { sku?: string }) => i && typeof i.sku === 'string' && !RETIRED.has(i.sku)) : [];
+      return { design: { ...s.design, items }, stage: 'studio' };
     }
   } catch { /* unreadable autosave: start fresh */ }
   return null;
