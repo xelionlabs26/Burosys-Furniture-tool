@@ -128,7 +128,12 @@ export class Engine {
     on('wheel', e => this.wheel(e), { passive: false }); on('contextmenu', e => e.preventDefault());
 
     this.off.push(useStore.subscribe(() => this.sync()));
-    this.off.push(onModelLoaded(sku => { for (const [id, o] of this.objs) if (o.sku === sku) { this.dropObj(id); } this.sync(); }));
+    this.off.push(onModelLoaded(sku => {
+      for (const [id, o] of this.objs) if (o.sku === sku) { this.dropObj(id); }
+      // the piece being placed swaps its stand-in for the real model where it stands
+      if (this.ghost?.sku === sku) { const { x, z, r, manual, shown } = this.ghost; this.setGhost(sku); Object.assign(this.ghost!, { r, manual }); if (shown) this.updateGhost(x, z); }
+      this.sync();
+    }));
     void loadModels();
     this.sync(true);
     const loop = () => { this.raf = requestAnimationFrame(loop); this.frame(); }; loop();

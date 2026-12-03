@@ -4,7 +4,7 @@ import { CATEGORIES, PRODUCT, PRODUCTS, SITE, type CategoryId, type Product } fr
 import { buildQuote, inr } from '../quote/quote.ts';
 import { useStore } from '../state/store.ts';
 import { Engine, type WalkState } from '../three/engine.ts';
-import { onModelLoaded, renderThumbs } from '../three/models.ts';
+import { loadModels, onModelLoaded, pictureOf, prefetchModel, renderThumbs } from '../three/models.ts';
 import { swatchCss } from '../three/textures.ts';
 import { Icon } from './icons.tsx';
 import { QuoteDialog } from './QuoteDialog.tsx';
@@ -23,10 +23,14 @@ function useThumbs() {
     if (!thumbsStarted) {
       thumbsStarted = true;
       const put = (sku: string, url: string) => { thumbs[sku] = url; thumbSubs.forEach(f => f()); };
-      setTimeout(() => void renderThumbs(PRODUCTS.map(p => ({ key: p.sku, product: p, fin: {} })), put), 250);
-      // a real model, or a new product from the models folder: picture it again, a few at a time
+      // products with a model come with a ready-made picture; the rest are pictured here, from their stand-ins
+      setTimeout(() => void loadModels().then(() => {
+        for (const p of PRODUCTS) { const u = pictureOf(p.sku); if (u) put(p.sku, u); }
+        void renderThumbs(PRODUCTS.filter(p => !pictureOf(p.sku)).map(p => ({ key: p.sku, product: p, fin: {} })), put);
+      }), 250);
+      // a model without a ready-made picture, or a new product from the models folder: picture it again, a few at a time
       let pending = new Set<string>(), t = 0;
-      onModelLoaded(sku => { pending.add(sku); clearTimeout(t); t = window.setTimeout(() => { const batch = [...pending].filter(k => PRODUCT[k]); pending = new Set(); void renderThumbs(batch.map(k => ({ key: k, product: PRODUCT[k], fin: {} })), put); }, 300); });
+      onModelLoaded(sku => { if (pictureOf(sku)) return; pending.add(sku); clearTimeout(t); t = window.setTimeout(() => { const batch = [...pending].filter(k => PRODUCT[k]); pending = new Set(); void renderThumbs(batch.map(k => ({ key: k, product: PRODUCT[k], fin: {} })), put); }, 300); });
     }
     return () => { thumbSubs.delete(on); };
   }, []);
@@ -104,7 +108,7 @@ function Dock({ onQuote }: { onQuote: () => void }) {
           <p className="hint">{placing ? `Click in a room to place ${PRODUCT[placing].name}. R turns it, Esc finishes.` : 'Pick a piece, then click in a room to place it.'}</p>
           <div className="grid">
             {shown.map(p => (
-              <button key={p.sku} className={'tile' + (placing === p.sku ? ' on' : '')} onClick={() => a.setPlacing(placing === p.sku ? null : p.sku)} title={p.name}>
+              <button key={p.sku} className={'tile' + (placing === p.sku ? ' on' : '')} onClick={() => a.setPlacing(placing === p.sku ? null : p.sku)} onPointerEnter={() => prefetchModel(p.sku)} onPointerLeave={() => prefetchModel(null)} onFocus={() => prefetchModel(p.sku)} title={p.name}>
                 <span className="pic">{pics[p.sku] ? <img src={pics[p.sku]} alt="" /> : <span className="ph" />}</span>
                 <span className="nm">{p.name}</span>
                 <span className={'pr' + (p.price == null ? ' req' : '')}>{priceLabel(p)}</span>

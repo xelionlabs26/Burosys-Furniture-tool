@@ -17,6 +17,8 @@ There are two cases, and both use the same folder:
 
 Nothing else needs editing: the planner finds every `.glb` in the folder by itself each time the site is built.
 
+6. Afterwards, someone with the code on their computer makes the new model quick to load (see [Making models quick to load](#6-making-models-quick-to-load)). Until then it works, but every visitor downloads it at start-up.
+
 ## 1. Getting a GLB file
 
 The planner reads **GLB** (binary glTF), the standard 3D format for the web. It cannot read SketchUp (`.skp`), 3ds Max (`.max`) or FBX files directly, so convert them first. If you already exported GLBs for your internal tool, use those.
@@ -33,8 +35,8 @@ The planner reads **GLB** (binary glTF), the standard 3D format for the web. It 
 - **One product per file**, with nothing else in the scene: no floor, people, lights or cameras.
 - **Front facing front.** In SketchUp, the side you see in Camera → Standard Views → **Front** must be the product's front: the side a person sits at, or the side that faces the room. If it comes out facing the wrong way, fix it with `rotate_deg` in its product file instead of re-exporting.
 - **Real size, any unit.** Millimetres, centimetres, inches or metres all work; the planner detects which.
-- **Keep it light**: ideally under 5 MB per file. Reduce very detailed parts such as castors, stitching and screws, and keep textures at 2048 px or less.
-- **Compression**: if your exporter offers Draco compression, you can use it. If a compressed model does not appear, export it again without compression.
+- **Keep it light**: aim for under 150,000 triangles and textures of 1024 px or less. Reduce very detailed parts such as castors, stitching, screws and lettering. After compression (step 6) a model should be under **1.5 MB**; most of ours are 0.3 to 1.4 MB.
+- **Compression**: leave it off when exporting. Step 6 compresses every model the same way.
 
 ## 2. Naming the file
 
@@ -156,6 +158,20 @@ You need a GitHub account with access to the repository.
 | Colours do not change | The material names in the model must match the part names: the [code list](#product-codes) for existing products, `finishes` for new ones |
 | A new product is under Extras with "On request" | Its product file is missing, misnamed, or has a typing mistake; check the Vercel build log |
 | It sits slightly off the floor | Something else is in the file (a floor, a shadow plane). Export the product on its own |
+
+## 6. Making models quick to load
+
+The planner downloads a product's model only when someone picks or places that product. The catalogue shows a small ready-made picture instead, so opening the planner costs almost nothing. Each new or changed model needs two commands, run in the project folder on a computer with the code:
+
+```
+npm run compress-models
+npm run thumbs
+```
+
+- `compress-models` packs each model's shapes to about a quarter of their size without a visible change (to a tenth of a millimetre). It checks every file after packing, and skips files that are already packed.
+- `thumbs` makes the catalogue pictures in `public/models/thumbs`. Each picture is tied to the exact model and product file: after changing either, run it again.
+
+Then commit the changed models and the `thumbs` folder. The Vercel build log says which models still need either step, and which are over 1.5 MB.
 
 ## Product codes
 

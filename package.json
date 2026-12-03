@@ -8,7 +8,9 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
-    "test": "node --experimental-strip-types --test tests/*.test.ts"
+    "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "compress-models": "node tools/compress-models.mjs",
+    "thumbs": "node tools/make-thumbs.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
