@@ -82,11 +82,11 @@ add({ sku: 'flexi-linear-2', name: 'FLEXI non-sharing workstation, 2 users', cat
 /* ───────── cabin and meeting tables ───────── */
 add({ sku: 'loop-cabin', name: 'LOOP cabin table with side unit', cat: 'desks', price: 81100,
   note: code('CBLP-RST-PB-1800x750+1800', '1800 × 750 table with an 1800 side unit'),
-  w: 2.25, d: 1.8, h: 0.75, seats: 1, surface: true, slots: [[0.225, 0.9 + 0.22, Math.PI]],
+  w: 1.8, d: 1.82, h: 0.776, seats: 1, surface: true, slots: [[0.2, 0.42, Math.PI]],
   roles: { top: TOP('lam-grey'), frame: FRAME('met-black') }, build: b => {
-    // the table at the front, the side unit along its left end
-    B.desk(new B.Builder(b.group(0.225, 0, 0.525), b.m), { w: 1.8, d: 0.75 });
-    b.box(0.45, 0.72, 1.8, b.m.top, -0.9, 0, 0);
+    // the table at the back, the user's side at the front, the side unit along its left end
+    B.desk(new B.Builder(b.group(0, 0, -0.48), b.m), { w: 1.8, d: 0.82 });
+    b.box(0.43, 0.72, 1.8, b.m.top, -0.685, 0, 0);
   } });
 add({ sku: 'loop-meeting', name: 'LOOP meeting table, medium', cat: 'tables', price: 14300,
   note: code('MTLP-MD-PB-2400-1200', '2400 × 1200, two access flaps'),
