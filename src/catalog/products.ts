@@ -95,7 +95,7 @@ add({ sku: 'loop-meeting', name: 'LOOP meeting table, medium', cat: 'tables', pr
 
 /* ───────── seating ───────── */
 add({ sku: 'echo', name: 'ECHO task chair', cat: 'task', price: 12500, note: code('BS-ECHO', 'grey frame, 585 × 480 × 920–1000'),
-  w: 0.585, d: 0.585, h: 0.96, seats: 1, tuck: true,
+  w: 0.646, d: 0.619, h: 0.981, seats: 1, tuck: true,
   roles: { seat: role('Seat', FABRICS, 'fab-graphite'), back: role('Back', MESHES), frame: FRAME('met-silver') }, build: b => B.taskChair(b, { back: 'mid' }) });
 add({ sku: 'zara-3', name: 'ZARA sofa, 3 seater', cat: 'lounge', price: 92500, note: code('BS-ZARA', '6.5 ft, fabric up to ₹300/m'),
   w: 1.98, d: 0.9, h: 0.82, seats: 3, wall: true,
@@ -111,8 +111,8 @@ add({ sku: 'pebble-922b', name: 'Pebble (922B) side table', cat: 'lounge', price
 /* ───────── storage ───────── */
 const store = (sku: string, name: string, price: number, note: string, w: number, d: number, h: number, doors: number, kind: 'cabinet' | 'pedestal', wall = true) =>
   add({ sku, name, cat: 'storage', price, note, w, d, h, wall, roles: { body: role('Body', TOPS, 'lam-white') }, build: b => B.storage(b, { w, d, h, doors, kind }) });
-store('dp-3', 'DP drawer pedestal, 3 drawer', 7000, code('STR-DP-PB-685 x 450 x 450-STD', 'H685 × D450 × W450, central locking'), 0.45, 0.45, 0.685, 1, 'pedestal', false);
-store('lhs-1200', 'LHS low-height storage, 1200', 19200, code('STR-LHS-PB-1200 x 400 x 1200-STD', '1200 × 400 × 1200, 3 shutters, 2 shelves'), 1.2, 0.4, 1.2, 3, 'cabinet');
+store('dp-3', 'DP drawer pedestal, 3 drawer', 7000, code('STR-DP-PB-685 x 450 x 450-STD', 'H685 × D450 × W450, central locking'), 0.45, 0.492, 0.685, 1, 'pedestal', false);
+store('lhs-1200', 'LHS low-height storage, 1200', 19200, code('STR-LHS-PB-1200 x 400 x 1200-STD', '1200 × 400 × 1200, 3 shutters, 2 shelves'), 1.2, 0.444, 1.2, 3, 'cabinet');
 store('fhs-800', 'FHS full-height storage, 800', 28800, code('STR-FHS-PB-800 x 400 x 2400-STD', '800 × 400 × 2400, 2+2 shutters, 2+2 shelves'), 0.8, 0.444, 2.4, 2, 'cabinet');
 
 export const PRODUCTS: Product[] = list;
