@@ -22,8 +22,9 @@ Nothing else needs editing: the planner finds every `.glb` in the folder by itse
 The planner reads **GLB** (binary glTF), the standard 3D format for the web. It cannot read SketchUp (`.skp`), 3ds Max (`.max`) or FBX files directly, so convert them first. If you already exported GLBs for your internal tool, use those.
 
 **From SketchUp**
-- Install a glTF/GLB exporter from the Extension Warehouse (Window → Extension Warehouse, search "glTF"), then export the model as `.glb`.
-- Or, with SketchUp Pro, export as **FBX** or **OBJ** (File → Export → 3D Model), open that in Blender (free), and use File → Export → glTF 2.0, choosing **glTF Binary (.glb)**.
+- SketchUp 2025 and newer export GLB directly: File → Export → 3D Model, then choose **GLTF Binary File (*.glb)**.
+- **Many files at once:** put the `.skp` files in one folder, open Extensions → Developer → Ruby Console, paste in the script [`tools/sketchup/export-glb.rb`](../tools/sketchup/export-glb.rb) and press Enter, then pick the folder. It writes a `glb` folder with each model already named with its product code.
+- Older SketchUp: install a glTF exporter from the Extension Warehouse (Window → Extension Warehouse, search "glTF"), or export **FBX** or **OBJ**, open it in Blender (free), and use File → Export → glTF 2.0, choosing **glTF Binary (.glb)**.
 
 **From 3ds Max**
 - Recent versions can export glTF/GLB directly (File → Export). Otherwise export FBX and convert it in Blender as above.
