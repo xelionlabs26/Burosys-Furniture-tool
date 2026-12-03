@@ -93,6 +93,9 @@ export async function loadModels(base = import.meta.env.BASE_URL) {
         if (info.name) known.name = info.name; if (typeof info.price === 'number') known.price = info.price > 0 ? info.price : null;
         if (info.lead_time) known.lead = info.lead_time; if (info.note) known.note = info.note;
         const { g, h } = prepare(gltf.scene, info.rotate_deg ?? 0, { w: known.w, d: known.d }); if (!mm?.[2]) known.h = h;
+        // finish options only for the parts the model names: a model with its own colours offers none
+        const names = new Set<string>(); g.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && !Array.isArray(m.material)) names.add(m.material.name); });
+        for (const k of Object.keys(known.roles)) if (!names.has(k)) delete known.roles[k];
         loaded.set(e.sku, g);
       } else {
         const { g, w, d, h } = prepare(gltf.scene, info.rotate_deg ?? 0, mm ? { w: mm[0] / 1000, d: mm[1] / 1000 } : undefined);

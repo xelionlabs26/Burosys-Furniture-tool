@@ -51,17 +51,17 @@ Both endpoints have a small per-instance rate limit. Before pointing real traffi
 | `api/` | Plan reader (Claude) |
 | `public/brand/` | The Burosys wordmark, taken from burosys.com. Colours are the site's office palette, set at the top of `src/ui/styles.css`. |
 
-## Catalogue: what is real and what is a placeholder
+## Catalogue
 
-- **Names and prices** of the 35 priced pieces were read from burosys.com/quick-office on 30 Nov 2026 ("indicative, before taxes and delivery"). Pieces the site lists as "On request", and generic planning pieces that are not on the site (bench workstations, desks, storage, reception counter, phone booth), show **On request** and are left out of the totals.
-- **Sizes** are typical values. The site publishes no dimensions. Replace `w`, `d`, `h` in `products.ts` with the real ones; footprints, collisions and seat positions follow.
-- **3D models** are representative stand-ins built from boxes and cylinders, not the actual product shapes.
+The catalogue is the Burosys test package (sheet "Test Package for Nitish", December 2026): 12 products with their Burosys SKU, size and price, in `src/catalog/products.ts`. Workstation prices in the sheet are per user; the planner sells the whole cluster, so its price is users × the per-user price.
+
+Each product shows its real model from `public/models/<code>.glb` when there is one, and otherwise a code-built stand-in of the right size.
 
 ### Real product models
 
 Drop `.glb` files into `public/models/`. Each is picked up automatically when the site is built (the build lists the folder into `models/manifest.json`):
 
-- named after a catalogue sku (`austin-hb.glb`), a model replaces that product's stand-in;
+- named after a catalogue sku (`echo.glb`), a model replaces that product's stand-in;
 - under any other name, it adds a new product, described by an optional `.json` of the same name (name, category, price, size, finish options).
 
 Models are turned, stood on the floor, centred and scaled to the product's footprint; units are detected. The step-by-step guide for the Burosys team, with every product code and finish code, is [`docs/ADDING-PRODUCTS.md`](docs/ADDING-PRODUCTS.md).

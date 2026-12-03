@@ -37,7 +37,7 @@ The planner reads **GLB** (binary glTF), the standard 3D format for the web. It 
 
 ## 2. Naming the file
 
-**A product already in the planner**: use its code exactly, for example `austin-hb.glb`. The full list of codes is at the [end of this guide](#product-codes).
+**A product already in the planner**: use its code exactly, for example `echo.glb`. The full list of codes is at the [end of this guide](#product-codes).
 
 **A new product**: choose a short code of lower-case letters, numbers and hyphens, for example `nova-desk-1600.glb`. Spaces and capitals are turned into hyphens and lower case, so `Nova Desk 1600.glb` also works and becomes `nova-desk-1600`.
 
@@ -93,9 +93,9 @@ If a product file has a typing mistake (for example a missing comma or quote mar
 | `category` | Tab in the app |
 |---|---|
 | `workstations` | Workstations |
-| `desks` | Desks |
-| `tables` | Tables |
-| `task` | Task chairs |
+| `desks` | Cabin tables |
+| `tables` | Meeting tables |
+| `task` | Chairs |
 | `exec` | Executive |
 | `cafe` | Café |
 | `lounge` | Lounge |
@@ -158,65 +158,19 @@ You need a GitHub account with access to the repository.
 
 ## Product codes
 
-Codes of the products already in the planner, and the material names that take finishes.
+Codes of the products in the planner (the Burosys test package, December 2026), and the material names that take finishes.
 
-| Code (file name) | Product | Tab | Material names that take finishes |
-|---|---|---|---|
-| `cubicle-2` | Fabric Partition Cubicle — 2 Seat | Workstations | `top`, `screen`, `frame` |
-| `cubicle-3` | Fabric Partition Cubicle — 3 Seat Run | Workstations | `top`, `screen`, `frame` |
-| `cubicle-4` | Fabric Partition Cubicle — 4 Seat Cluster | Workstations | `top`, `screen`, `frame` |
-| `bench-2` | Linear workstation, 2 seat | Workstations | `top`, `screen`, `frame` |
-| `bench-4` | Bench workstation, 4 seat | Workstations | `top`, `screen`, `frame` |
-| `bench-6` | Bench workstation, 6 seat | Workstations | `top`, `screen`, `frame` |
-| `bench-8` | Bench workstation, 8 seat | Workstations | `top`, `screen`, `frame` |
-| `desk-staff` | Staff desk, 1200 | Desks | `top`, `frame` |
-| `desk-manager` | Manager desk, 1500 | Desks | `top`, `frame` |
-| `desk-exec` | Executive desk, 1800 | Desks | `top` |
-| `hat-frame` | Height Adjustable Frame only | Desks | `top`, `frame` |
-| `compact-meeting` | Compact Meeting Table | Tables | `top`, `frame` |
-| `boardroom-walnut` | Custom Boardroom Table — Walnut | Tables | `top`, `base` |
-| `boardroom-marble` | Custom Boardroom Table — Marble | Tables | `top`, `base` |
-| `stand-kx36` | Titan (KX36) table stand, top up to Ø1500 | Tables | `top`, `frame` |
-| `stand-kt22` | Tandem (KT22) table stand, top up to 900 × 2100 | Tables | `top`, `frame` |
-| `stand-ur30` | Atlas (UR30) table stand, top up to 900 × 900 | Tables | `top`, `frame` |
-| `fit-all-hb` | FIT ALL HB | Task chairs | `seat`, `back`, `frame` |
-| `bravo` | BRAVO | Task chairs | `seat`, `back`, `frame` |
-| `echo` | ECHO | Task chairs | `seat`, `back`, `frame` |
-| `winner-mb` | WINNER MB | Task chairs | `seat`, `back`, `frame` |
-| `optima-hb` | OPTIMA HB | Task chairs | `seat`, `back`, `frame` |
-| `q88-hb` | Apex HB (Q88) | Task chairs | `seat`, `back`, `frame` |
-| `posh-hb` | POSH HB | Executive | `seat`, `frame` |
-| `bond-hb` | BOND HB | Executive | `seat`, `frame` |
-| `austin-hb` | AUSTIN HB | Executive | `seat`, `frame` |
-| `winster-hb` | WINSTER HB | Executive | `seat`, `frame` |
-| `freedom-fg` | FREEDOM HEADREST (F/G) | Executive | `seat`, `frame` |
-| `cane` | CANE W/O ARMS | Café | `seat`, `frame` |
-| `bistro-arms` | BISTRO WITH ARMS | Café | `seat`, `frame` |
-| `wishbone` | WISHBONE | Café | `seat`, `frame` |
-| `woody-barstool` | WOODY BARSTOOL | Café | `seat`, `frame` |
-| `stand-ur22` | Circlet (UR22) table stand, top up to Ø800 | Café | `top`, `frame` |
-| `stand-gs22` | Squire (GS22) table stand, top up to 750 × 750 | Café | `top`, `frame` |
-| `alto-z218` | Alto (Z-218) bar-height table | Café | `top`, `frame` |
-| `futon` | FUTON | Lounge | `seat`, `frame` |
-| `tokyo` | TOKYO | Lounge | `seat`, `frame` |
-| `aero` | AERO | Lounge | `seat`, `frame` |
-| `liberty` | LIBERTY | Lounge | `seat`, `frame` |
-| `flow` | FLOW | Lounge | `seat`, `frame` |
-| `alex-fixed` | ALEX FIXED | Lounge | `seat`, `frame` |
-| `louis` | LOUIS | Lounge | `seat`, `frame` |
-| `albert` | ALBERT pouf | Lounge | `seat` |
-| `kenzi` | KENZI pouf | Lounge | `seat` |
-| `stilt-322` | Stilt (322) coffee table | Lounge | `top`, `frame` |
-| `piper-299s` | Piper (299S-1) coffee table | Lounge | `top`, `frame` |
-| `pebble-922b` | Pebble (922B) coffee table | Lounge | `top`, `frame` |
-| `halo-009` | Halo (009) coffee table | Lounge | `top`, `frame` |
-| `pedestal` | Mobile pedestal, 3 drawer | Storage | `body` |
-| `cab-low` | Low storage cabinet, 900 | Storage | `body` |
-| `cab-tall` | Tall storage cabinet, 900 | Storage | `body` |
-| `shelf-open` | Open shelving, 900 | Storage | `body` |
-| `lockers` | Locker bank, 9 door | Storage | `body` |
-| `reception-desk` | Reception counter, 2400 | Extras | `front`, `top` |
-| `phone-booth` | Phone booth, single | Extras | `shell`, `seat` |
-| `whiteboard` | Mobile whiteboard, 1500 | Extras | `frame` |
-| `planter` | Floor planter | Extras | `pot` |
-| `floor-lamp` | Floor lamp | Extras | `frame` |
+| Code (file name) | Product | Burosys SKU | Tab | Material names that take finishes |
+|---|---|---|---|---|
+| `flexi-sharing-4` | FLEXI sharing workstation, 4 users | WFLX-LNR-SH-PB-1200-F | Workstations | `top`, `screen`, `frame` |
+| `flexi-linear-2` | FLEXI non-sharing workstation, 2 users | WFLX-LNR-NSH-PB-1200-F | Workstations | `top`, `screen`, `frame` |
+| `loop-cabin` | LOOP cabin table with side unit | CBLP-RST-PB-1800x750+1800 | Cabin tables | `top`, `frame` |
+| `loop-meeting` | LOOP meeting table, medium | MTLP-MD-PB-2400-1200 | Meeting tables | `top`, `frame` |
+| `echo` | ECHO task chair | BS-ECHO | Chairs | `seat`, `back`, `frame` |
+| `zara-3` | ZARA sofa, 3 seater | BS-ZARA | Lounge | none (keeps its own colours) |
+| `zara-1` | ZARA armchair, 1 seater | BS-ZARA | Lounge | `seat` |
+| `corse-016` | Corse (016) centre table set | BS-016 | Lounge | `top`, `frame` |
+| `pebble-922b` | Pebble (922B) side table | BS-922B-TABLE | Lounge | `top`, `frame` |
+| `dp-3` | DP drawer pedestal, 3 drawer | STR-DP-PB-685 x 450 x 450-STD | Storage | `body` |
+| `lhs-1200` | LHS low-height storage, 1200 | STR-LHS-PB-1200 x 400 x 1200-STD | Storage | `body` |
+| `fhs-800` | FHS full-height storage, 800 | STR-FHS-PB-800 x 400 x 2400-STD | Storage | `body` |

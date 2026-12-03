@@ -15,6 +15,7 @@ export const X = {
   dark: std('#3a3b3e', { roughness: 0.6 }),
   chrome: std('#c7cacf', { roughness: 0.25, metalness: 0.85 }),
   white: std('#efede8', { roughness: 0.6 }),
+  fabric: std('#a9a8a5', { roughness: 0.95 }),
   glass: new THREE.MeshStandardMaterial({ color: '#bcd3da', roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.3, side: THREE.DoubleSide }),
   leaf: std('#2f6b3c', { roughness: 0.75 }),
   leaf2: std('#3f8049', { roughness: 0.75 }),
