@@ -72,11 +72,11 @@ const PER_USER = (users: number, each: number) => `${users} users × ₹${each.t
 /* ───────── workstations ───────── */
 add({ sku: 'flexi-sharing-4', name: 'FLEXI sharing workstation, 4 users', cat: 'workstations', price: 4 * 13000,
   note: code('WFLX-LNR-SH-PB-1200-F', `1200 × 600 per user, linear sharing · ${PER_USER(4, 13000)}`),
-  w: 2.4, d: 1.2, h: 1.14, seats: 4, surface: true, slots: sideSlots(2.4, 1.2, 2, true),
+  w: 2.406, d: 1.2, h: 1.171, seats: 4, surface: true, slots: sideSlots(2.406, 1.2, 2, true),
   roles: { top: TOP('lam-oak'), screen: SCREEN('fab-graphite'), frame: FRAME('met-white') }, build: b => B.bench(b, { n: 2, rows: 2 }) });
 add({ sku: 'flexi-linear-2', name: 'FLEXI non-sharing workstation, 2 users', cat: 'workstations', price: 2 * 21200,
   note: code('WFLX-LNR-NSH-PB-1200-F', `1200 × 600 per user, linear · ${PER_USER(2, 21200)}`),
-  w: 2.4, d: 0.6, h: 1.14, seats: 2, wall: true, surface: true, slots: sideSlots(2.4, 0.6, 2, false),
+  w: 3.0, d: 0.64, h: 1.17, seats: 2, wall: true, surface: true, slots: sideSlots(3.0, 0.64, 2, false),
   roles: { top: TOP('lam-oak'), screen: SCREEN('fab-graphite'), frame: FRAME('met-white') }, build: b => B.bench(b, { n: 2, rows: 1 }) });
 
 /* ───────── cabin and meeting tables ───────── */
@@ -113,7 +113,7 @@ const store = (sku: string, name: string, price: number, note: string, w: number
   add({ sku, name, cat: 'storage', price, note, w, d, h, wall, roles: { body: role('Body', TOPS, 'lam-white') }, build: b => B.storage(b, { w, d, h, doors, kind }) });
 store('dp-3', 'DP drawer pedestal, 3 drawer', 7000, code('STR-DP-PB-685 x 450 x 450-STD', 'H685 × D450 × W450, central locking'), 0.45, 0.45, 0.685, 1, 'pedestal', false);
 store('lhs-1200', 'LHS low-height storage, 1200', 19200, code('STR-LHS-PB-1200 x 400 x 1200-STD', '1200 × 400 × 1200, 3 shutters, 2 shelves'), 1.2, 0.4, 1.2, 3, 'cabinet');
-store('fhs-800', 'FHS full-height storage, 800', 28800, code('STR-FHS-PB-800 x 400 x 2400-STD', '800 × 400 × 2400, 2+2 shutters, 2+2 shelves'), 0.8, 0.4, 2.4, 2, 'cabinet');
+store('fhs-800', 'FHS full-height storage, 800', 28800, code('STR-FHS-PB-800 x 400 x 2400-STD', '800 × 400 × 2400, 2+2 shutters, 2+2 shelves'), 0.8, 0.444, 2.4, 2, 'cabinet');
 
 export const PRODUCTS: Product[] = list;
 export const PRODUCT: Record<string, Product> = Object.fromEntries(list.map(p => [p.sku, p]));

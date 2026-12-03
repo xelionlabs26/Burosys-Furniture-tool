@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Builder } from '../catalog/builders.ts';
 import { FINISHES } from '../catalog/finishes.ts';
 import { autoSlots, CATEGORIES, PRODUCT, registerProduct, type CategoryId, type Product, type Role } from '../catalog/products.ts';
@@ -37,6 +38,52 @@ function toMetres(maxDim: number): number {
   return 1;
 }
 const pretty = (s: string) => s.replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^./, c => c.toUpperCase());
+
+const METAL = /metal|alumin|silver|chrome|steel|rvs|corrog/i, GLASS = /glass|translucent/i;
+
+/**
+ * Exporters such as SimLab's (used from SketchUp) give every material a metalness of 0.5, which makes
+ * laminate and fabric look like dull metal, and cut glass out instead of showing it see-through.
+ * Such materials are reset by name: metals stay metallic, glass turns see-through, the rest go matt.
+ */
+function fixMaterial(m: THREE.Material) {
+  const s = m as THREE.MeshStandardMaterial; if (!s.isMeshStandardMaterial) return;
+  const glass = GLASS.test(s.name) || s.opacity < 0.99;
+  if (glass) { s.transparent = true; s.opacity = Math.min(s.opacity, 0.35); s.alphaTest = 0; s.depthWrite = false; s.metalness = 0; s.roughness = 0.1; return; }
+  if (Math.abs(s.metalness - 0.5) < 0.001) {
+    const metal = METAL.test(s.name); s.metalness = metal ? 0.7 : 0; s.roughness = metal ? 0.35 : 0.62;
+  }
+  // a cut-out mask on an image without transparency only costs time
+  if (s.alphaTest > 0 && !(s.map && (s.map.format === THREE.RGBAFormat) && /png/i.test((s.map.userData as { mimeType?: string }).mimeType ?? ''))) s.alphaTest = 0;
+}
+
+/**
+ * One mesh per material, with every part's placement baked in. SketchUp models arrive as hundreds of
+ * small parts; drawn one by one they would slow the planner down as soon as a few pieces are placed.
+ */
+function mergeParts(scene: THREE.Object3D): THREE.Group {
+  scene.updateMatrixWorld(true);
+  const groups = new Map<THREE.Material, THREE.BufferGeometry[]>(), out = new THREE.Group(), keep: THREE.Mesh[] = [];
+  scene.traverse(o => {
+    const m = o as THREE.Mesh; if (!m.isMesh) return;
+    if (Array.isArray(m.material) || (m as THREE.SkinnedMesh).isSkinnedMesh) { keep.push(m); return; }
+    fixMaterial(m.material);
+    let g = m.geometry.clone(); g.applyMatrix4(m.matrixWorld);
+    for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
+    if (!g.index) g.setIndex([...Array(g.attributes.position.count).keys()]);
+    if (m.matrixWorld.determinant() < 0) { const ix = g.index!.array; for (let i = 0; i < ix.length; i += 3) { const t = ix[i + 1]; ix[i + 1] = ix[i + 2]; ix[i + 2] = t; } }
+    if (!g.attributes.normal) g.computeVertexNormals();
+    const list = groups.get(m.material) ?? []; list.push(g); groups.set(m.material, list);
+  });
+  for (const [mat, list] of groups) {
+    // parts without texture coordinates get empty ones, so they merge with parts that have them
+    if (list.some(g => g.attributes.uv)) for (const g of list) if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+    const merged = mergeGeometries(list, false); list.forEach(g => g.dispose());
+    if (merged) { const mesh = new THREE.Mesh(merged, mat); mesh.name = mat.name; out.add(mesh); }
+  }
+  for (const m of keep) { const c = m.clone(); m.matrixWorld.decompose(c.position, c.quaternion, c.scale); out.add(c); }
+  return out;
+}
 
 /** a model, turned and stood at the origin, scaled so its footprint is w × d (or to metres when no size is known) */
 function prepare(scene: THREE.Object3D, rotateDeg: number, size?: { w: number; d: number }): { g: THREE.Group; w: number; d: number; h: number } {
@@ -85,6 +132,7 @@ export async function loadModels(base = import.meta.env.BASE_URL) {
   await Promise.all(entries.map(async e => {
     try {
       const gltf = await loader.loadAsync(`${base}models/${encodeURIComponent(e.file)}`);
+      const scene = mergeParts(gltf.scene);
       const info = e.product ?? {}, known = PRODUCT[e.sku];
       const mm = Array.isArray(info.size_mm) && info.size_mm.length >= 2 && info.size_mm.every(v => typeof v === 'number' && v > 0) ? info.size_mm : null;
       if (known) {
@@ -92,13 +140,13 @@ export async function loadModels(base = import.meta.env.BASE_URL) {
         if (mm) { known.w = mm[0] / 1000; known.d = mm[1] / 1000; if (mm[2]) known.h = mm[2] / 1000; }
         if (info.name) known.name = info.name; if (typeof info.price === 'number') known.price = info.price > 0 ? info.price : null;
         if (info.lead_time) known.lead = info.lead_time; if (info.note) known.note = info.note;
-        const { g, h } = prepare(gltf.scene, info.rotate_deg ?? 0, { w: known.w, d: known.d }); if (!mm?.[2]) known.h = h;
+        const { g, h } = prepare(scene, info.rotate_deg ?? 0, { w: known.w, d: known.d }); if (!mm?.[2]) known.h = h;
         // finish options only for the parts the model names: a model with its own colours offers none
         const names = new Set<string>(); g.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && !Array.isArray(m.material)) names.add(m.material.name); });
         for (const k of Object.keys(known.roles)) if (!names.has(k)) delete known.roles[k];
         loaded.set(e.sku, g);
       } else {
-        const { g, w, d, h } = prepare(gltf.scene, info.rotate_deg ?? 0, mm ? { w: mm[0] / 1000, d: mm[1] / 1000 } : undefined);
+        const { g, w, d, h } = prepare(scene, info.rotate_deg ?? 0, mm ? { w: mm[0] / 1000, d: mm[1] / 1000 } : undefined);
         loaded.set(e.sku, g); registerProduct(newProduct(e.sku, info, { w, d, h }));
       }
       emit(e.sku);
