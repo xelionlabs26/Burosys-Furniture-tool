@@ -4,7 +4,7 @@ This guide is for the Burosys team. It explains how to put your own 3D models in
 
 There are two cases, and both use the same folder:
 
-- **A product already in the planner** (for example AUSTIN HB): your model replaces its stand-in shape. Name and price stay as they are.
+- **A product already in the planner** (for example the ECHO chair): your model replaces its stand-in shape. Name and price stay as they are.
 - **A new product**: your model adds it to the catalogue. A small text file next to the model gives its name, tab, price and size.
 
 ## In short
@@ -161,17 +161,17 @@ You need a GitHub account with access to the repository.
 
 Codes of the products in the planner (the Burosys test package, December 2026), and the material names that take finishes.
 
-| Code (file name) | Product | Burosys SKU | Tab | Material names that take finishes |
-|---|---|---|---|---|
-| `flexi-sharing-4` | FLEXI sharing workstation, 4 users | WFLX-LNR-SH-PB-1200-F | Workstations | `top`, `screen`, `frame` |
-| `flexi-linear-2` | FLEXI non-sharing workstation, 2 users | WFLX-LNR-NSH-PB-1200-F | Workstations | `top`, `screen`, `frame` |
-| `loop-cabin` | LOOP cabin table with side unit | CBLP-RST-PB-1800x750+1800 | Cabin tables | `top`, `frame` |
-| `loop-meeting` | LOOP meeting table, medium | MTLP-MD-PB-2400-1200 | Meeting tables | `top`, `frame` |
-| `echo` | ECHO task chair | BS-ECHO | Chairs | `seat`, `back`, `frame` |
-| `zara-3` | ZARA sofa, 3 seater | BS-ZARA | Lounge | none (keeps its own colours) |
-| `zara-1` | ZARA armchair, 1 seater | BS-ZARA | Lounge | `seat` |
-| `corse-016` | Corse (016) centre table set | BS-016 | Lounge | `top`, `frame` |
-| `pebble-922b` | Pebble (922B) side table | BS-922B-TABLE | Lounge | `top`, `frame` |
-| `dp-3` | DP drawer pedestal, 3 drawer | STR-DP-PB-685 x 450 x 450-STD | Storage | `body` |
-| `lhs-1200` | LHS low-height storage, 1200 | STR-LHS-PB-1200 x 400 x 1200-STD | Storage | `body` |
-| `fhs-800` | FHS full-height storage, 800 | STR-FHS-PB-800 x 400 x 2400-STD | Storage | `body` |
+| Code (file name) | Product | Burosys SKU | Tab | 3D model | Material names that take finishes |
+|---|---|---|---|---|---|
+| `flexi-sharing-4` | FLEXI sharing workstation, 4 users | WFLX-LNR-SH-PB-1200-F | Workstations | Yours | `top`, `screen`, `frame` |
+| `flexi-linear-2` | FLEXI non-sharing workstation, 2 users | WFLX-LNR-NSH-PB-1200-F | Workstations | Yours | `top`, `screen`, `frame` |
+| `loop-cabin` | LOOP cabin table with side unit | CBLP-RST-PB-1800x750+1800 | Cabin tables | Yours | `top`, `frame` |
+| `loop-meeting` | LOOP meeting table, medium | MTLP-MD-PB-2400-1200 | Meeting tables | Yours | `top`, `frame` |
+| `echo` | ECHO task chair | BS-ECHO | Chairs | Yours | `seat`, `back`, `frame` |
+| `zara-3` | ZARA sofa, 3 seater | BS-ZARA | Lounge | Yours | none (keeps its own colours) |
+| `zara-1` | ZARA armchair, 1 seater | BS-ZARA | Lounge | Stand-in, model to come | `seat` |
+| `corse-016` | Corse (016) centre table set | BS-016 | Lounge | Stand-in, model to come | `top`, `frame` |
+| `pebble-922b` | Pebble (922B) side table | BS-922B-TABLE | Lounge | Stand-in, model to come | `top`, `frame` |
+| `dp-3` | DP drawer pedestal, 3 drawer | STR-DP-PB-685 x 450 x 450-STD | Storage | Yours | `body` |
+| `lhs-1200` | LHS low-height storage, 1200 | STR-LHS-PB-1200 x 400 x 1200-STD | Storage | Yours | `body` |
+| `fhs-800` | FHS full-height storage, 800 | STR-FHS-PB-800 x 400 x 2400-STD | Storage | Yours | `body` |

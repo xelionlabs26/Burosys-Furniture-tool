@@ -76,16 +76,16 @@ add({ sku: 'flexi-sharing-4', name: 'FLEXI sharing workstation, 4 users', cat: '
   roles: { top: TOP('lam-oak'), screen: SCREEN('fab-graphite'), frame: FRAME('met-white') }, build: b => B.bench(b, { n: 2, rows: 2 }) });
 add({ sku: 'flexi-linear-2', name: 'FLEXI non-sharing workstation, 2 users', cat: 'workstations', price: 2 * 21200,
   note: code('WFLX-LNR-NSH-PB-1200-F', `1200 × 600 per user, linear · ${PER_USER(2, 21200)}`),
-  w: 3.0, d: 0.64, h: 1.17, seats: 2, wall: true, surface: true, slots: sideSlots(3.0, 0.64, 2, false),
+  w: 2.4, d: 0.64, h: 1.17, seats: 2, wall: true, surface: true, slots: sideSlots(2.4, 0.64, 2, false),
   roles: { top: TOP('lam-oak'), screen: SCREEN('fab-graphite'), frame: FRAME('met-white') }, build: b => B.bench(b, { n: 2, rows: 1 }) });
 
 /* ───────── cabin and meeting tables ───────── */
 add({ sku: 'loop-cabin', name: 'LOOP cabin table with side unit', cat: 'desks', price: 81100,
   note: code('CBLP-RST-PB-1800x750+1800', '1800 × 750 table with an 1800 side unit'),
-  w: 1.8, d: 1.82, h: 0.776, seats: 1, surface: true, slots: [[0.2, 0.42, Math.PI]],
+  w: 1.8, d: 1.82, h: 0.776, seats: 1, surface: true, slots: [[0.2, 0.36, Math.PI]],
   roles: { top: TOP('lam-grey'), frame: FRAME('met-black') }, build: b => {
     // the table at the back, the user's side at the front, the side unit along its left end
-    B.desk(new B.Builder(b.group(0, 0, -0.48), b.m), { w: 1.8, d: 0.82 });
+    B.desk(new B.Builder(b.group(0, 0, -0.515), b.m), { w: 1.8, d: 0.75 });
     b.box(0.43, 0.72, 1.8, b.m.top, -0.685, 0, 0);
   } });
 add({ sku: 'loop-meeting', name: 'LOOP meeting table, medium', cat: 'tables', price: 14300,
