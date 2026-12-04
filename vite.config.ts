@@ -1,5 +1,6 @@
 import react from '@vitejs/plugin-react';
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
@@ -35,6 +36,19 @@ function devApi(): Plugin {
   };
 }
 
+/** a product model, once compressed (npm run compress-models), should stay under this */
+const MODEL_BUDGET = 1.5 * 1048576;
+
+/** the material names in a .glb, and whether its shapes are compressed, read from its JSON part */
+function glbInfo(glb: Buffer): { materials?: string[]; compressed: boolean } {
+  try {
+    if (glb.readUInt32LE(0) !== 0x46546c67) return { compressed: false };
+    const json = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString('utf8'));
+    const used: string[] = json.extensionsUsed ?? [];
+    return { materials: (json.materials ?? []).map((m: { name?: string }) => m.name ?? ''), compressed: used.some(e => /meshopt_compression|draco_mesh_compression/i.test(e)) };
+  } catch { return { compressed: false }; }
+}
+
 /**
  * The models folder (public/models) lists itself: every .glb in it, with the .json of the same name
  * if there is one, goes into models/manifest.json, which the app reads at start-up. Nobody has to
@@ -42,15 +56,26 @@ function devApi(): Plugin {
  */
 function productModels(): Plugin {
   const dir = path.resolve('public/models'), dracoDir = path.resolve('node_modules/three/examples/jsm/libs/draco/gltf');
-  const manifest = () => {
+  const manifest = (warn = false) => {
     if (!fs.existsSync(dir)) return { models: [] };
-    const files = fs.readdirSync(dir), models: { sku: string; file: string; product?: unknown }[] = [];
+    const files = fs.readdirSync(dir), thumbs = fs.existsSync(path.join(dir, 'thumbs')) ? fs.readdirSync(path.join(dir, 'thumbs')) : [];
+    const models: { sku: string; file: string; product?: unknown; materials?: string[]; hash: string; bytes: number; thumb?: string }[] = [];
     for (const file of files.filter(f => /\.glb$/i.test(f)).sort()) {
       const base = file.replace(/\.glb$/i, ''), sku = base.trim().toLowerCase().replace(/[\s_]+/g, '-');
       const side = files.find(f => f.toLowerCase() === `${base.toLowerCase()}.json`);
       let product: unknown;
       if (side) { try { product = JSON.parse(fs.readFileSync(path.join(dir, side), 'utf8')); } catch (e) { console.warn(`[models] ${side} is not valid JSON and was ignored: ${(e as Error).message}`); } }
-      models.push({ sku, file, ...(product ? { product } : {}) });
+      const glb = fs.readFileSync(path.join(dir, file)), info = glbInfo(glb);
+      // the catalogue picture belongs to this exact model and .json: a changed model needs a new picture
+      const hash = createHash('sha1').update(glb).update(side ? fs.readFileSync(path.join(dir, side)) : '').digest('hex').slice(0, 10);
+      const thumb = thumbs.find(t => t === `${sku}.${hash}.webp`);
+      models.push({ sku, file, ...(product ? { product } : {}), ...(info.materials ? { materials: info.materials } : {}), hash, bytes: glb.length, ...(thumb ? { thumb: `thumbs/${thumb}` } : {}) });
+      if (warn) {
+        const mb = (glb.length / 1048576).toFixed(1);
+        if (!info.compressed) console.warn(`[models] ${file} is not compressed (${mb} MB): run  npm run compress-models`);
+        else if (glb.length > MODEL_BUDGET) console.warn(`[models] ${file} is ${mb} MB, over the ${MODEL_BUDGET / 1048576} MB a model should stay under: simplify it (see docs/ADDING-PRODUCTS.md)`);
+        if (!thumb) console.warn(`[models] ${file} has no catalogue picture, so every visitor downloads it at start-up: run  npm run thumbs`);
+      }
     }
     return { models };
   };
@@ -67,7 +92,7 @@ function productModels(): Plugin {
       });
     },
     generateBundle() {
-      const m = manifest();
+      const m = manifest(true);
       this.emitFile({ type: 'asset', fileName: 'models/manifest.json', source: JSON.stringify(m) });
       for (const f of draco()) this.emitFile({ type: 'asset', fileName: `draco/${f}`, source: fs.readFileSync(path.join(dracoDir, f)) });
       console.log(`[models] ${m.models.length} model${m.models.length === 1 ? '' : 's'} in public/models`);

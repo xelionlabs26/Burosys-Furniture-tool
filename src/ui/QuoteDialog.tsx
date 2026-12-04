@@ -32,7 +32,7 @@ export function QuoteDialog({ onClose }: { onClose: () => void }) {
   const [pics, setPics] = useState<Record<string, string>>({});
   useEffect(() => {
     let live = true;
-    void renderThumbs(quote.lines.map(l => ({ key: l.key, product: PRODUCT[l.sku], fin: l.fin })), (key, url) => { if (live) setPics(p => ({ ...p, [key]: url })); });
+    void renderThumbs(quote.lines.map(l => ({ key: l.key, product: PRODUCT[l.sku], fin: l.fin })), (key, url) => { if (live) setPics(p => ({ ...p, [key]: url })); }, { waitForModels: true });
     return () => { live = false; };
   }, [quote]);
   const set = (k: keyof Customer) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setC(v => ({ ...v, [k]: e.target.value }));

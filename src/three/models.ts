@@ -24,9 +24,16 @@ export interface ProductInfo {
   seats?: number; against_wall?: boolean; chair?: boolean; table?: boolean;
   lead_time?: string; note?: string; rotate_deg?: number; finishes?: Record<string, string[]>;
 }
-interface Entry { sku: string; file: string; product?: ProductInfo }
+/** one model in models/manifest.json; the build adds its material names, picture and size */
+interface Entry { sku: string; file: string; product?: ProductInfo; materials?: string[]; thumb?: string; bytes?: number }
 
 const loaded = new Map<string, THREE.Group>();
+/** models in the folder that have not been fetched yet, and those on their way */
+const waiting = new Map<string, Entry>(), fetching = new Map<string, Promise<void>>();
+/** the finish roles a stand-in is drawn with, kept when a real model narrows the product's own list */
+const standinRoles = new Map<string, Product['roles']>();
+/** ready-made catalogue pictures (models/thumbs), so the catalogue needs no model downloads */
+const pictures = new Map<string, string>();
 const listeners = new Set<(sku: string) => void>();
 /** called when a model has loaded, and when a new product from the models folder has been added */
 export const onModelLoaded = (fn: (sku: string) => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
@@ -57,6 +64,13 @@ function fixMaterial(m: THREE.Material) {
   if (s.alphaTest > 0 && !(s.map && (s.map.format === THREE.RGBAFormat) && /png/i.test((s.map.userData as { mimeType?: string }).mimeType ?? ''))) s.alphaTest = 0;
 }
 
+function toFloat(a: THREE.BufferAttribute | THREE.InterleavedBufferAttribute): THREE.BufferAttribute {
+  if (!(a as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute && a.array instanceof Float32Array && !a.normalized) return a as THREE.BufferAttribute;
+  const n = a.itemSize, out = new Float32Array(a.count * n);
+  for (let i = 0; i < a.count; i++) for (let c = 0; c < n; c++) out[i * n + c] = a.getComponent(i, c);
+  return new THREE.BufferAttribute(out, n);
+}
+
 /**
  * One mesh per material, with every part's placement baked in. SketchUp models arrive as hundreds of
  * small parts; drawn one by one they would slow the planner down as soon as a few pieces are placed.
@@ -68,8 +82,11 @@ function mergeParts(scene: THREE.Object3D): THREE.Group {
     const m = o as THREE.Mesh; if (!m.isMesh) return;
     if (Array.isArray(m.material) || (m as THREE.SkinnedMesh).isSkinnedMesh) { keep.push(m); return; }
     fixMaterial(m.material);
-    let g = m.geometry.clone(); g.applyMatrix4(m.matrixWorld);
+    let g = m.geometry.clone();
     for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
+    // compressed models keep normals as small integers: make every part plain floats, so parts merge
+    for (const k of Object.keys(g.attributes)) g.setAttribute(k, toFloat(g.attributes[k]));
+    g.applyMatrix4(m.matrixWorld);
     if (!g.index) g.setIndex([...Array(g.attributes.position.count).keys()]);
     if (m.matrixWorld.determinant() < 0) { const ix = g.index!.array; for (let i = 0; i < ix.length; i += 3) { const t = ix[i + 1]; ix[i + 1] = ix[i + 2]; ix[i + 2] = t; } }
     if (!g.attributes.normal) g.computeVertexNormals();
@@ -116,9 +133,12 @@ function newProduct(sku: string, info: ProductInfo, dims: { w: number; d: number
   };
 }
 
-let started = false;
-export async function loadModels(base = import.meta.env.BASE_URL) {
-  if (started) return; started = true;
+let loader: GLTFLoader | null = null, base = '/';
+let manifestDone: Promise<void> | null = null;
+/** the list of models, read once at start-up. Models themselves are fetched when first needed. */
+export function loadModels(b = import.meta.env.BASE_URL) { base = b; return (manifestDone ??= readManifest()); }
+
+async function readManifest() {
   let entries: Entry[] = [];
   try {
     const r = await fetch(`${base}models/manifest.json`, { cache: 'no-cache' }); if (!r.ok) return;
@@ -126,24 +146,50 @@ export async function loadModels(base = import.meta.env.BASE_URL) {
     // older manifests listed skus only
     entries = raw.map((e: string | Entry) => (typeof e === 'string' ? { sku: e, file: `${e}.glb` } : e)).filter((e: Entry) => e && e.sku && e.file);
   } catch { return; }
-  if (!entries.length) return;
-  const draco = new DRACOLoader().setDecoderPath(`${base}draco/`);
-  const loader = new GLTFLoader().setDRACOLoader(draco).setMeshoptDecoder(MeshoptDecoder);
-  await Promise.all(entries.map(async e => {
+  for (const e of entries) {
+    const known = PRODUCT[e.sku], info = e.product ?? {};
+    if (e.thumb) pictures.set(e.sku, `${base}models/${e.thumb}`);
+    if (!known) { void fetchModel(e); continue; } // a new product: its size and picture come from the model itself
+    applyInfo(known, info);
+    // finish options only for the parts the model names; the stand-in keeps the full list until then
+    if (e.materials) { standinRoles.set(e.sku, { ...known.roles }); pruneRoles(known, new Set(e.materials)); }
+    waiting.set(e.sku, e);
+    // without a ready-made picture, the catalogue needs the model itself to picture it
+    if (!e.thumb) void ensureModel(e.sku);
+  }
+}
+
+function sizeOf(info: ProductInfo) { return Array.isArray(info.size_mm) && info.size_mm.length >= 2 && info.size_mm.every(v => typeof v === 'number' && v > 0) ? info.size_mm : null; }
+/** a catalogue product's .json may correct its details */
+function applyInfo(known: Product, info: ProductInfo) {
+  const mm = sizeOf(info);
+  if (mm) { known.w = mm[0] / 1000; known.d = mm[1] / 1000; if (mm[2]) known.h = mm[2] / 1000; }
+  if (info.name) known.name = info.name; if (typeof info.price === 'number') known.price = info.price > 0 ? info.price : null;
+  if (info.lead_time) known.lead = info.lead_time; if (info.note) known.note = info.note;
+}
+function pruneRoles(p: Product, names: Set<string>) { for (const k of Object.keys(p.roles)) if (!names.has(k)) delete p.roles[k]; }
+
+/** start fetching a product's model if it has one and it is not here yet; resolves when it is in */
+export function ensureModel(sku: string): Promise<void> {
+  if (loaded.has(sku)) return Promise.resolve();
+  const e = waiting.get(sku); if (!e) return fetching.get(sku) ?? Promise.resolve();
+  waiting.delete(sku); return fetchModel(e);
+}
+/** a hint that a product may be placed soon (the pointer is on its card) */
+let hint = 0;
+export const prefetchModel = (sku: string | null) => { clearTimeout(hint); if (sku) hint = window.setTimeout(() => void ensureModel(sku), 150); };
+
+function fetchModel(e: Entry): Promise<void> {
+  const job = (async () => {
+    loader ??= new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath(`${base}draco/`)).setMeshoptDecoder(MeshoptDecoder);
     try {
       const gltf = await loader.loadAsync(`${base}models/${encodeURIComponent(e.file)}`);
       const scene = mergeParts(gltf.scene);
-      const info = e.product ?? {}, known = PRODUCT[e.sku];
-      const mm = Array.isArray(info.size_mm) && info.size_mm.length >= 2 && info.size_mm.every(v => typeof v === 'number' && v > 0) ? info.size_mm : null;
+      const info = e.product ?? {}, known = PRODUCT[e.sku], mm = sizeOf(info);
       if (known) {
-        // a real model for a catalogue product; its .json may correct the details
-        if (mm) { known.w = mm[0] / 1000; known.d = mm[1] / 1000; if (mm[2]) known.h = mm[2] / 1000; }
-        if (info.name) known.name = info.name; if (typeof info.price === 'number') known.price = info.price > 0 ? info.price : null;
-        if (info.lead_time) known.lead = info.lead_time; if (info.note) known.note = info.note;
         const { g, h } = prepare(scene, info.rotate_deg ?? 0, { w: known.w, d: known.d }); if (!mm?.[2]) known.h = h;
-        // finish options only for the parts the model names: a model with its own colours offers none
         const names = new Set<string>(); g.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && !Array.isArray(m.material)) names.add(m.material.name); });
-        for (const k of Object.keys(known.roles)) if (!names.has(k)) delete known.roles[k];
+        pruneRoles(known, names);
         loaded.set(e.sku, g);
       } else {
         const { g, w, d, h } = prepare(scene, info.rotate_deg ?? 0, mm ? { w: mm[0] / 1000, d: mm[1] / 1000 } : undefined);
@@ -151,15 +197,30 @@ export async function loadModels(base = import.meta.env.BASE_URL) {
       }
       emit(e.sku);
     } catch (err) { console.warn(`models/${e.file} could not be loaded:`, err); }
-  }));
-  draco.dispose();
+    finally { fetching.delete(e.sku); }
+  })();
+  fetching.set(e.sku, job); return job;
 }
 
-export function buildItem(p: Product, fin: Record<string, string>): THREE.Group {
+/** the ready-made catalogue picture of a product, if the build has one */
+export const pictureOf = (sku: string) => pictures.get(sku);
+
+/** every product with a model, fetched and pictured as the catalogue shows it (used by tools/make-thumbs.mjs) */
+export async function modelPictures(): Promise<Record<string, string>> {
+  await loadModels(); await Promise.all([...waiting.keys()].map(ensureModel)); await Promise.all([...fetching.values()]);
+  const out: Record<string, string> = {};
+  await renderThumbs([...loaded.keys()].filter(k => PRODUCT[k]).map(k => ({ key: k, product: PRODUCT[k], fin: {} })), (k, url) => { out[k] = url; }, { type: 'image/webp' });
+  return out;
+}
+
+/** a piece as it is shown: its real model, or the stand-in while that is on its way (fetching it, unless told not to) */
+export function buildItem(p: Product, fin: Record<string, string>, fetchMissing = true): THREE.Group {
   const g = new THREE.Group();
   const mats: Record<string, THREE.Material> = {};
-  for (const k in p.roles) mats[k] = materialFor(fin[k] ?? p.roles[k].def);
+  const roles = loaded.has(p.sku) ? p.roles : standinRoles.get(p.sku) ?? p.roles;
+  for (const k in roles) mats[k] = materialFor(fin[k] ?? roles[k].def);
   const real = loaded.get(p.sku);
+  if (!real && fetchMissing) void ensureModel(p.sku);
   if (real) {
     const copy = real.clone(true);
     copy.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && !Array.isArray(m.material) && mats[m.material.name]) m.material = mats[m.material.name]; });
@@ -174,7 +235,9 @@ export function disposeItem(g: THREE.Group) { g.traverse(o => { const m = o as T
 
 export interface ThumbJob { key: string; product: Product; fin: Record<string, string> }
 /** Pictures of pieces, rendered from the same models that go into the scene, in the finishes given. */
-export async function renderThumbs(jobs: ThumbJob[], onEach: (key: string, url: string) => void) {
+export async function renderThumbs(jobs: ThumbJob[], onEach: (key: string, url: string) => void, opts: { waitForModels?: boolean; type?: string } = {}) {
+  // the quotation shows the real pieces; the catalogue makes do with stand-ins rather than fetch every model
+  if (opts.waitForModels) await Promise.all(jobs.map(j => ensureModel(j.product.sku)));
   const W = 240, H = 180, canvas = document.createElement('canvas');
   const r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
   r.setSize(W, H, false); r.setPixelRatio(1.5); r.toneMapping = THREE.ACESFilmicToneMapping; r.setClearAlpha(0);
@@ -183,10 +246,10 @@ export async function renderThumbs(jobs: ThumbJob[], onEach: (key: string, url: 
   const key = new THREE.DirectionalLight('#fff', 2.6); key.position.set(-3, 6, 5); scene.add(key);
   const box = new THREE.Box3(), c = new THREE.Vector3(), sz = new THREE.Vector3(), dir = new THREE.Vector3(0.62, 0.5, 0.85).normalize();
   for (let i = 0; i < jobs.length; i++) {
-    const p = jobs[i].product, g = buildItem(p, jobs[i].fin); scene.add(g);
+    const p = jobs[i].product, g = buildItem(p, jobs[i].fin, false); scene.add(g);
     box.setFromObject(g); box.getCenter(c); box.getSize(sz);
     cam.position.copy(c).addScaledVector(dir, (sz.length() / 2) / Math.sin((11 * Math.PI) / 180) * 1.02); cam.lookAt(c);
-    r.render(scene, cam); onEach(jobs[i].key, canvas.toDataURL('image/png'));
+    r.render(scene, cam); onEach(jobs[i].key, canvas.toDataURL(opts.type ?? 'image/png', 0.9));
     scene.remove(g); g.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) m.geometry.dispose(); });
     if (i % 6 === 5) await new Promise(res => setTimeout(res, 0));
   }
