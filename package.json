@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "test": "node --experimental-strip-types --test tests/*.test.ts",
     "compress-models": "node tools/compress-models.mjs",
-    "thumbs": "node tools/make-thumbs.mjs"
+    "thumbs": "node tools/make-thumbs.mjs",
+    "style-pics": "node tools/make-style-pics.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",

@@ -59,6 +59,8 @@ const Design = z.object({
   light: z.enum(['morning', 'noon', 'evening', 'night']),
   ignoredChecks: z.array(S(200)).max(4000).optional(),
   points: z.array(z.object({ id: Id, x: N, z: N, wall: z.boolean().optional(), r: N.optional() })).max(1000).optional(),
+  // the look and the answers that chose it; the website is not kept here (the link to a design is not secret)
+  profile: z.object({ industry: S(40).optional(), motive: S(40).optional(), style: S(40).optional() }).optional(),
 });
 /** an Indian mobile number, or any number written with its country code */
 const PHONE = /^(\+91[6-9]\d{9}|\+(?!91)\d{8,15})$/;
@@ -71,7 +73,9 @@ const Summary = z.object({
   total: z.number().min(0).max(1e12), seats: z.number().int().min(0).max(1e5), pieces: z.number().int().min(0).max(1e5), area: z.number().min(0).max(1e6), onRequest: z.number().int().min(0).max(1e5),
   lines: z.array(z.object({ name: S(120), qty: z.number().int().min(1).max(1e5) })).max(300),
 });
-const Body = z.object({ number: z.string().regex(/^BQ-\d{6}-[A-Z0-9]{4}$/), design: Design, lead: Lead, summary: Summary });
+/** what the customer said about their team, in words: industry, what is behind the move, website, the look chosen */
+const About = z.object({ industry: S(60).optional(), motive: S(60).optional(), website: S(120).optional(), look: S(60).optional() });
+const Body = z.object({ number: z.string().regex(/^BQ-\d{6}-[A-Z0-9]{4}$/), design: Design, lead: Lead, summary: Summary, about: About.optional() });
 
 // one browser saves a handful of quotations in an hour, not hundreds (per server instance: a first line of defence only)
 const hits = new Map<string, number[]>();
@@ -100,9 +104,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (JSON.stringify(req.body ?? {}).length > 600_000) return res.status(413).json({ error: 'This design is too large to save.' });
       const body = Body.safeParse(req.body);
       if (!body.success) return res.status(400).json({ error: 'The quotation could not be saved: some details are missing or not valid.' });
-      const { number, design, lead, summary } = body.data, id = randomBytes(16).toString('base64url'), created = new Date().toISOString();
+      const { number, design, lead, summary, about } = body.data, id = randomBytes(16).toString('base64url'), created = new Date().toISOString();
       await putJson(`designs/${id}.json`, { v: 1, id, number, created, design });
-      await putJson(`leads/${created.slice(0, 10)}-${number}-${randomBytes(3).toString('hex')}.json`, { v: 1, created, number, id, ...lead, ...summary });
+      await putJson(`leads/${created.slice(0, 10)}-${number}-${randomBytes(3).toString('hex')}.json`, { v: 1, created, number, id, ...lead, ...summary, about: about ?? {} });
       return res.status(200).json({ id });
     }
     if (req.method !== 'GET') return res.status(405).json({ error: 'Use GET or POST.' });
@@ -114,9 +118,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const names = (await listNames('leads/')).filter(n => n.endsWith('.json')).sort().reverse().slice(0, 5000), leads: Record<string, unknown>[] = [];
       for (let i = 0; i < names.length; i += 25) leads.push(...(await Promise.all(names.slice(i, i + 25).map(n => getJson(n).catch(() => null)))).filter((l): l is Record<string, unknown> => !!l && typeof l === 'object'));
       const site = `https://${req.headers['x-forwarded-host'] ?? req.headers.host ?? 'burosys-furniture-tool.vercel.app'}`;
-      const rows = [['Date (India time)', 'Quotation', 'Name', 'Company', 'City', 'Phone', 'Email', 'May send offers', 'Total incl. GST (INR)', 'Seats', 'Pieces', 'Floor area (sq m)', 'Pieces on request', 'Items', 'Note', 'Open the design'],
+      const rows = [['Date (India time)', 'Quotation', 'Name', 'Company', 'City', 'Phone', 'Email', 'May send offers', 'Total incl. GST (INR)', 'Seats', 'Pieces', 'Floor area (sq m)', 'Pieces on request', 'Items', 'Note', 'Industry', 'Behind the move', 'Website', 'Look', 'Open the design'],
         ...leads.map(l => [istTime(l.created), l.number, l.name, l.company, l.city, phoneOut(l.phone), l.email, l.offers ? 'Yes' : 'No', l.total, l.seats, l.pieces, typeof l.area === 'number' ? Math.round(l.area) : '', l.onRequest,
-          Array.isArray(l.lines) ? (l.lines as { name: string; qty: number }[]).map(x => `${x.qty} × ${x.name}`).join('; ') : '', l.notes, l.id ? `${site}/?d=${l.id}` : ''])];
+          Array.isArray(l.lines) ? (l.lines as { name: string; qty: number }[]).map(x => `${x.qty} × ${x.name}`).join('; ') : '', l.notes,
+          ...(a => [a.industry, a.motive, a.website, a.look])((l.about ?? {}) as Record<string, unknown>), l.id ? `${site}/?d=${l.id}` : ''])];
       res.setHeader('content-type', 'text/csv; charset=utf-8'); res.setHeader('content-disposition', `attachment; filename="burosys-leads-${new Date().toISOString().slice(0, 10)}.csv"`);
       res.statusCode = 200; res.end('﻿' + rows.map(r => r.map(cell).join(',')).join('\r\n') + '\r\n'); return;
     }
