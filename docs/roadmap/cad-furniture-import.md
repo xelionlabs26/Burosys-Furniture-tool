@@ -12,7 +12,7 @@ Status: **phase 1 built and merged on 5 Dec 2026**. The client's layout arrived 
 
 **Added 5 Dec 2026 (items 8 and 9).** The bill of quantities (§6 step 12, §7): `report.boq` and `report.blocks` from `findFurniture`, shown by `BoqDialog` with a CSV download. On the reference layout: main floor 27 lines (84 chairs of one block, 71 placed) and 16 shapes nothing was placed for; 134 top-level block references of 16 blocks. The chair count (84) is higher than the top-level count of that block (76) because some chairs sit inside group blocks; BCOUNT reports the 76. Binary DXF is read by `pairsOfBinary` in `dxf.ts` (tested against our own writer, not yet against a file saved by a CAD program).
 
-**Still to do.** The review panel with "use instead" swaps (§7); furniture in the 2D editor (shared with items 4 and 14); zigzag-hatched storage with no note; a void or double-height area on a mezzanine reads as a room (delete it in the 2D editor); a bill of quantities per room; DWG (phase 2, needs the `acad-ts` dependency approved). The `dxf-parser` package is no longer used and was removed.
+**Still to do.** The review panel with "use instead" swaps (§7); furniture in the 2D editor (shared with items 4 and 14); zigzag-hatched storage with no note; a void or double-height area on a mezzanine reads as a room (delete it in the 2D editor); a bill of quantities per room; door blocks read with their swing side. The `dxf-parser` package is no longer used and was removed.
 
 Burosys's own CAD blocks are **not needed**. Architects draw with their own block libraries, so a layout rarely contains a Burosys block. Matching works on the size and shape of whatever block the architect used, against the sizes already in `products.ts`.
 
@@ -294,3 +294,29 @@ Work on a feature branch. After each step: `npm test`, `npx tsc --noEmit`, commi
 - Does Burosys's own team draw layouts with Burosys CAD blocks? Only then are their block names worth adding to `cad-blocks.ts` for an exact match. It is optional.
 - Does the client want CAD chairs kept as drawn, or replaced by Burosys chairs at every desk? Plan: keep as drawn, mapped to Burosys chairs.
 - Phase 2 costs: `acad-ts` is free; APS Automation costs cents per file plus an Autodesk account; ODA membership ($3,000+/yr) only if both fail.
+
+## 12. DWG (phase 2): what was built and the trial
+
+Built 5 Dec 2026, after Nitish approved the dependency (`@node-projects/acad-ts`, pinned to 3.10.0).
+
+**How it works.** `src/ingest/cad/dwg.ts` (`dwgToDxf`): `DwgReader` reads the file, `DxfWriter` writes it out as DXF text in memory, and our own `parseDxf` takes it from there. There is no second mapping of entities to maintain: block base points, mirrored blocks, MINSERT grids, layer states, units and text all arrive through the reader we already test. `files.ts` (`fromCad`) decides by the file's first bytes (`dwgVersion`), so a DWG named `.dxf` opens and a non-DWG named `.dwg` is refused. The library is its own chunk (about 1 MB, 208 KB gzipped), fetched only when a DWG is opened.
+
+**Trial.**
+
+| Files | Result |
+|---|---|
+| **The client's own DWG** of the reference layout (2018 format, as their CAD program saved it) | Reads as exactly the same drawing as their DXF: 12,172 objects of the same types, 51 blocks, the same rooms, doors, 111 and 82 pieces, bill of quantities and labels on both plans. Opens in the app in under 2 s. This is a test when the file is in `samples/` |
+| 11 real AutoCAD files from Autodesk's public samples (2007 and 2010 formats; plans, blocks and tables, civil, mechanical, 3D scenes) | All read. Counts match the library's own count for every object type we read. Two 3D-only scenes have no 2D line work and get the "no line work" message. The sample house plan opens to scale with 8 rooms and 10 doors |
+| Three of those, rewritten by the library in R14, 2000, 2004, 2007, 2010, 2013 and 2018 formats | All 21 read back with the same object and block counts |
+| The client's layout, rewritten by the library in the same seven formats | Six read back as the same drawing (2004 and 2018 are a test). The 2000 format failed to read back ("Item already has an owner") |
+
+**Two faults found in the library, and what we do about them.**
+- **A slow object type.** The client's DWG took 13 s to read. Almost all of it went on two DIMASSOC objects (the link between a dimension and the lines it measures), which version 3.10 misreads and then loops over. `skipDimensionLinks` in `dwg.ts` makes the reader treat them as objects of unknown type; the file then reads in 1 s with the same result. It reaches into two internal methods of the library, so the version is pinned, and the real-DWG test fails if a file takes more than 6 s.
+- **"Layer off" lost by its DXF reader.** We do not use that reader. Its DWG reader keeps layer states correctly.
+
+**What this does not prove.**
+- Real DWGs written by a CAD program in the trial: the client's one (2018 format) and Autodesk's (2007, 2010). The 2000, 2004 and 2013 formats were only tried on files the library wrote itself. **Ask the client for a few more real DWG files**, saved from different programs and versions, and put them in `samples/`: the test "real DWG files" runs on every DWG there.
+- The 2000-format failure is on a file the library wrote, so the fault may be in its writer and not its reader; three other drawings read back fine in that format. A real 2000-format DWG would settle it.
+- Not tried: BricsCAD, ZWCAD and IntelliCAD files, password-protected DWGs, drawings whose walls are in an xref, and files over about 6 MB (reading happens on the page's main thread, so a very large DWG will freeze the spinner for a few seconds; a Web Worker fixes that if it comes up).
+
+**If a DWG fails:** the user sees "We could not read this DWG file…" and is asked for a DXF or PDF. The paid fallback (Autodesk APS) from §3 is not needed unless real client files fail.

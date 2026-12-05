@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { PRODUCT, PRODUCTS, cadProduct } from '../src/catalog/products.ts';
 import { cleanText, decodeDxf, dwgVersion, isBinaryDxf, parseDxf } from '../src/ingest/cad/dxf.ts';
+import { dwgToDxf } from '../src/ingest/cad/dwg.ts';
 import { blockBox, boxOf, declaredUnit, flatten } from '../src/ingest/cad/geom.ts';
 import { blockCounts } from '../src/ingest/cad/furniture.ts';
 import { boqCsv, boqNote, boqTotals } from '../src/quote/boq.ts';
@@ -287,6 +288,47 @@ test('a DWG is recognised by how it starts, whatever the file is called', () => 
   assert.equal(dwgVersion(binary(dxf({ ents: SHELL }))), null);
 });
 
+/** a DWG of a test drawing, written by the DWG library in the given version */
+async function dwgOf(src: string | Uint8Array, version: string, off: string[] = []): Promise<Uint8Array> {
+  const acad = await import('@node-projects/acad-ts');
+  const doc = acad.DxfReader.readFromStream(typeof src === 'string' ? new TextEncoder().encode(src) : src, () => {});
+  // our test drawings carry no style tables; a DWG needs the standard ones
+  doc.createDefaults(); doc.updateCollections(true, true);
+  for (const l of doc.layers ?? []) if (off.includes(l.name)) l.isOn = false;
+  doc.header!.version = acad.ACadVersion[version as keyof typeof acad.ACadVersion];
+  return acad.DwgWriter.writeToBuffer(doc, null, () => {});
+}
+/** what the import makes of a drawing: plan size, pieces and their places, labels, counts */
+const digest = (src: string | Uint8Array, n = 0) => {
+  const cad = openCad(src), { a, toPlan } = planOf(cad, n), r = readPlanContents(cad, a, catalog, toPlan);
+  return {
+    unit: cad.unit, size: [+((a.x1 - a.x0) * cad.unit).toFixed(2), +((a.y1 - a.y0) * cad.unit).toFixed(2)],
+    items: r.furniture.items.map(i => `${i.sku} ${i.x.toFixed(2)} ${i.z.toFixed(2)} ${i.r.toFixed(2)}`).sort(),
+    boq: r.furniture.report.boq, blocks: r.furniture.report.blocks, labels: r.labels.map(l => l.text).sort(),
+  };
+};
+
+test('a DWG opens as the same drawing as its DXF: units, furniture, labels and counts', async () => {
+  const src = dxf({ header: { $INSUNITS: 6 }, layers: { 'A-INT-FURN': 0, 'A-WALL': 0, 'A-DOOR': 0, 'A-TEXT': 0, HIDDEN: 1 }, blocks: [CHAIR], ents: [
+    ...SHELL,
+    rect(F, 1, 1, 3.4, 1.6), ch(1.6, 1.95, 180), ch(2.8, 1.95, 180),
+    rect(F, 5, 3, 7.4, 4.2), ch(5.6, 4.55, 180), ch(6.8, 4.55, 180), ch(5.6, 2.65, 0), ch(6.8, 2.65, 0),
+    circle(F, 15.25, 6.5, 0.6), ch(15.25, 7.45, 180), ch(15.25, 5.55, 0),
+    insert('HIDDEN', 'CH1', -2, -2), text('A-TEXT', 14, 10, 'MEETING ROOM'),
+  ] });
+  const want = digest(src);
+  assert.ok(want.items.length >= 9 && want.boq.length >= 4 && want.labels.length === 1, 'the test drawing has furniture and a label');
+  for (const v of ['AC1015', 'AC1018', 'AC1027', 'AC1032']) {
+    const dwg = await dwgOf(src, v);
+    assert.equal(dwgVersion(dwg), v);
+    assert.deepEqual(digest(await dwgToDxf(dwg)), want, v);
+  }
+});
+
+test('a file that only looks like a DWG is refused, not read as an empty drawing', async () => {
+  await assert.rejects(dwgToDxf(new Uint8Array([...new TextEncoder().encode('AC1032'), ...new Array(200).fill(0)])));
+});
+
 test('bill of quantities: each type drawn is one line, with its count and what was placed for it', () => {
   const { furniture: { items, report } } = office([
     // two equal rows of two people, one sharing desk of four, and a shape nobody sits at
@@ -334,6 +376,33 @@ test('real layouts: saved as binary DXF they read the same', { skip: drawings.le
   for (const f of drawings) {
     const text = decodeDxf(new Uint8Array(readFileSync(new URL(f, SAMPLES)))).replace(/\r\n/g, '\n');
     assert.deepEqual(parseDxf(binary(text)), parseDxf(text), f);
+  }
+});
+
+test('real layouts: saved as DWG they open as the same drawing', { skip: drawings.length ? false : 'no drawings in samples/' }, async () => {
+  for (const f of drawings) {
+    const bytes = new Uint8Array(readFileSync(new URL(f, SAMPLES))), model = parseDxf(bytes);
+    // the DWG library's own DXF reader drops "layer off", so it is set again from our reading before the DWG is written
+    const off = [...model.layers].filter(([, l]) => l.off).map(([name]) => name);
+    const plans = Math.min(2, openCad(bytes).plans.length);
+    for (const v of ['AC1018', 'AC1032']) {
+      const text = await dwgToDxf(await dwgOf(bytes, v, off));
+      for (let n = 0; n < plans; n++) assert.deepEqual(digest(text, n), digest(bytes, n), `${f} as ${v}, plan ${n + 1}`);
+    }
+  }
+});
+
+const dwgs = existsSync(SAMPLES) ? readdirSync(SAMPLES).filter(f => f.toLowerCase().endsWith('.dwg')) : [];
+test('real DWG files: each opens quickly, and as the same drawing as the DXF of the same name', { skip: dwgs.length ? false : 'no DWG files in samples/' }, async () => {
+  for (const f of dwgs) {
+    const t0 = Date.now(), text = await dwgToDxf(new Uint8Array(readFileSync(new URL(f, SAMPLES)))), took = Date.now() - t0;
+    const cad = openCad(text);
+    assert.ok(cad.plans.length >= 1 && cad.flat.leaves.length > 50, f);
+    // one object type made the reference layout take 13 s before it was skipped (see dwg.ts)
+    assert.ok(took < 6000, `${f} took ${took} ms to read`);
+    const twin = drawings.find(d => d.toLowerCase() === f.toLowerCase().replace(/\.dwg$/, '.dxf')); if (!twin) continue;
+    const dxfBytes = new Uint8Array(readFileSync(new URL(twin, SAMPLES)));
+    for (let n = 0; n < Math.min(2, cad.plans.length); n++) assert.deepEqual(digest(text, n), digest(dxfBytes, n), `${f} against ${twin}, plan ${n + 1}`);
   }
 });
 

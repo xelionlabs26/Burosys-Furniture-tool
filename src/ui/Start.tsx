@@ -78,7 +78,7 @@ export function Start() {
           <h1>See your office furnished before you order.</h1>
           <p>Upload your floor plan. We turn it into a 3D model you can furnish with Burosys workstations, seating and tables, then give you an indicative quotation in minutes.</p>
           <ol className="steps">
-            <li><b>1</b><span>Upload a plan<small>JPG, PNG, PDF or DXF</small></span></li>
+            <li><b>1</b><span>Upload a plan<small>JPG, PNG, PDF, DXF or DWG</small></span></li>
             <li><b>2</b><span>Furnish in 3D<small>Drag, turn, pick finishes</small></span></li>
             <li><b>3</b><span>Get your quotation<small>Itemised PDF with GST</small></span></li>
           </ol>
@@ -98,7 +98,7 @@ export function Start() {
               <>
                 <div className="drop-icon"><Icon name="upload" size={26} /></div>
                 <p className="drop-title">Drop your office floor plan here</p>
-                <p className="drop-sub">JPG, PNG, PDF or DXF · up to 40 MB</p>
+                <p className="drop-sub">JPG, PNG, PDF, DXF or DWG · up to 40 MB</p>
                 <button className="btn primary" onClick={() => input.current?.click()}>Choose a file</button>
                 <input ref={input} type="file" hidden accept="image/*,.pdf,.dxf,.dwg,application/pdf" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void handle(f); }} />
               </>
@@ -109,7 +109,7 @@ export function Start() {
             <button className="btn" disabled={busy} onClick={loadSample}><Icon name="sparkle" size={16} />Try a sample office</button>
             <button className="btn" disabled={busy} onClick={() => startPlan({ height: 2.9, rooms: [], openings: [] }, null, null)}><Icon name="edit" size={16} />Draw my own plan</button>
           </div>
-          <p className="fine">Have a DWG? In AutoCAD choose Save As → DXF, or plot to PDF. Your plan is used only to build this model.</p>
+          <p className="fine">CAD files (DXF, DWG) are read on your own computer and open with your furniture already placed. Your plan is used only to build this model.</p>
         </div>
       </section>
     </main>
