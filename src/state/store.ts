@@ -4,7 +4,7 @@ import { blockedBy, freeSpotNear, type World } from '../model/placement.ts';
 import { explain, newRuleBreaks } from '../model/rules.ts';
 import { samplePlan } from '../model/planTools.ts';
 import { pointsInRooms, type PointSpot } from '../model/points.ts';
-import { ROOM_TYPES, uid, type Design, type GlassFilm, type Item, type Plan, type WallKind, type WallMode } from '../model/types.ts';
+import { ROOM_TYPES, uid, type Design, type DrawingBoq, type GlassFilm, type Item, type Plan, type WallKind, type WallMode } from '../model/types.ts';
 import { deriveWalls, orphanPartitions, roomAt, withWallKind, type WallSeg } from '../model/walls.ts';
 
 export interface Background { url: string; wPx: number; hPx: number; mPerPx: number; name: string; scaleKnown: boolean }
@@ -44,7 +44,7 @@ interface State {
   setStage(s: Stage): void;
   say(text: string): void;
   /** `items`: furniture read from the customer's CAD layout, already on the plan */
-  startPlan(plan: Plan, bg: Background | null, note: string | null, items?: Item[]): void;
+  startPlan(plan: Plan, bg: Background | null, note: string | null, items?: Item[], boq?: DrawingBoq): void;
   scaleItems(f: number): void;
   loadSample(): void;
   setPlan(plan: Plan, history?: boolean): void;
@@ -125,7 +125,7 @@ export const useStore = create<State>((set, get) => {
 
     setStage: stage => { set({ stage, ...NONE }); save(); },
     say: text => set(s => ({ toast: { text, n: (s.toast?.n ?? 0) + 1 } })),
-    startPlan: (plan, bg, note, items = []) => set({ design: { ...emptyDesign(), plan, items, floors: defaultsFor(plan, {}) }, bg, planNote: note, stage: 'plan', past: [], future: [], ...NONE }),
+    startPlan: (plan, bg, note, items = [], boq) => set({ design: { ...emptyDesign(), plan, items, floors: defaultsFor(plan, {}), ...(boq ? { boq } : {}) }, bg, planNote: note, stage: 'plan', past: [], future: [], ...NONE }),
     scaleItems: f => set(s => ({ design: { ...s.design, items: s.design.items.map(i => ({ ...i, x: i.x * f, z: i.z * f })), ...(s.design.points ? { points: s.design.points.map(p => ({ ...p, x: p.x * f, z: p.z * f })) } : {}) } })),
     loadSample: () => { const plan = samplePlan(); set({ design: { ...emptyDesign(), plan, floors: defaultsFor(plan, {}) }, bg: null, planNote: null, stage: 'studio', past: [], future: [], ...NONE }); save(); },
     setPlan: (plan, history = true) => edit(d => ({ ...d, plan, floors: defaultsFor(plan, d.floors) }), history),

@@ -10,6 +10,7 @@ import { loadModels, onModelLoaded, pictureOf, prefetchModel, renderThumbs } fro
 import { swatchCss } from '../three/textures.ts';
 import { Icon } from './icons.tsx';
 import { QuoteDialog } from './QuoteDialog.tsx';
+import { BoqDialog } from './BoqDialog.tsx';
 import { Wordmark } from './Wordmark.tsx';
 
 let engine: Engine | null = null;
@@ -109,7 +110,7 @@ function RuleMarks() {
 }
 
 /* ───────── right-hand dock ───────── */
-function Dock({ onQuote }: { onQuote: () => void }) {
+function Dock({ onQuote, onBoq }: { onQuote: () => void; onBoq: () => void }) {
   const design = useStore(s => s.design), placing = useStore(s => s.placing), selRoom = useStore(s => s.selRoom), selWall = useStore(s => s.selWall), wallMode = useStore(s => s.wallMode), snap = useStore(s => s.snap), rules = useStore(s => s.rules);
   const a = useStore.getState();
   const startNew = () => { if (confirm('Start again with a new floor plan? This plan and its furniture will be cleared.')) a.reset(); };
@@ -228,6 +229,7 @@ function Dock({ onQuote }: { onQuote: () => void }) {
       <footer className="dock-foot">
         <div className="total"><span>Indicative total, before GST</span><b>{inr(quote.subtotal)}</b>{quote.onRequest > 0 && <small>+ {quote.onRequest} piece{quote.onRequest > 1 ? 's' : ''} priced on request</small>}</div>
         <button className="btn primary big" disabled={!design.items.length} onClick={onQuote}>Get quotation<Icon name="arrow" size={18} /></button>
+        {design.boq && <button className="linkish" onClick={onBoq}><Icon name="list" size={15} />Bill of quantities from your drawing</button>}
       </footer>
     </aside>
   );
@@ -379,7 +381,8 @@ function WalkBar({ walk }: { walk: WalkState }) {
 
 export function Studio() {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [ready, setReady] = useState(false), [quoteOpen, setQuoteOpen] = useState(false);
+  const [ready, setReady] = useState(false), [quoteOpen, setQuoteOpen] = useState(false), [boqOpen, setBoqOpen] = useState(false);
+  const boq = useStore(s => s.design.boq);
   const empty = useStore(s => s.design.items.length === 0), placing = useStore(s => s.placing);
   const [walk, setWalk] = useState<WalkState | null>(null), walking = !!walk?.active;
 
@@ -397,7 +400,7 @@ export function Studio() {
 
   useEffect(() => {
     const key = (ev: KeyboardEvent) => {
-      if ((ev.target as HTMLElement).closest('input,select,textarea') || quoteOpen) return;
+      if ((ev.target as HTMLElement).closest('input,select,textarea') || quoteOpen || boqOpen) return;
       const s = useStore.getState(), k = ev.key.toLowerCase(), mod = ev.ctrlKey || ev.metaKey;
       if (walking) { if (k === 'escape') engine?.stopWalk(); else if (k === ' ') { ev.preventDefault(); engine?.playWalk(); } return; }
       if (k === 'escape') { if (s.placing) s.setPlacing(null); else if (s.placingPoint) s.setPlacingPoint(false); else { s.select(null); s.selectRoom(null); } }
@@ -409,7 +412,7 @@ export function Studio() {
       else if (mod && k === 'd' && s.sel) { ev.preventDefault(); s.duplicateItem(s.sel); }
     };
     addEventListener('keydown', key); return () => removeEventListener('keydown', key);
-  }, [quoteOpen, walking]);
+  }, [quoteOpen, boqOpen, walking]);
 
   return (
     <div className={'studio' + (walking ? ' walking' : '')}>
@@ -424,7 +427,8 @@ export function Studio() {
         <PointCard />
         <RotateHandle />
         <ItemCard />
-        <Dock onQuote={() => setQuoteOpen(true)} />
+        <Dock onQuote={() => setQuoteOpen(true)} onBoq={() => setBoqOpen(true)} />
+        {boqOpen && boq && <BoqDialog boq={boq} onClose={() => setBoqOpen(false)} />}
         {quoteOpen && <QuoteDialog onClose={() => setQuoteOpen(false)} />}
         {walking && walk && <WalkBar walk={walk} />}
       </>}

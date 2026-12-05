@@ -3,7 +3,7 @@ import { PRODUCT, PRODUCTS, cadProduct, defaultFinish } from '../catalog/product
 import { nameRooms } from '../ingest/cad/labels.ts';
 import { DetectError, detectPlan, readPlanFile, refineDetection, type PlanChoice, type PlanImage } from '../ingest/files.ts';
 import { detectedToPlan, keepInRooms, regularize } from '../model/planTools.ts';
-import { uid, type Item } from '../model/types.ts';
+import { uid, type DrawingBoq, type Item } from '../model/types.ts';
 import { useStore } from '../state/store.ts';
 import { Icon } from './icons.tsx';
 import { Wordmark } from './Wordmark.tsx';
@@ -13,6 +13,10 @@ type Phase = { k: 'idle' } | { k: 'busy'; text: string } | { k: 'error'; text: s
 /** furniture read from a CAD layout, as pieces of the design */
 function itemsOf(img: PlanImage): Item[] {
   return (img.furniture?.items ?? []).flatMap(f => { const p = PRODUCT[f.sku] ?? cadProduct(f.sku); return p ? [{ id: uid('f'), sku: f.sku, x: f.x, z: f.z, r: f.r, fin: defaultFinish(p) }] : []; });
+}
+/** the count of what is drawn in a CAD layout, kept with the design */
+function boqOf(img: PlanImage): DrawingBoq | undefined {
+  const r = img.furniture?.report; return r?.boq.length ? { file: img.bg.name, lines: r.boq, blocks: r.blocks } : undefined;
 }
 /** one plain sentence about what was found in the drawing */
 function furnitureNote(img: PlanImage, items: Item[]): string {
@@ -36,12 +40,12 @@ export function Start() {
         catalog: PRODUCTS.filter(p => !p.hidden),
         choosePlan: plans => new Promise<number>(pick => setPhase({ k: 'choose', plans, pick: i => { setPhase({ k: 'busy', text: 'Opening your plan…' }); pick(i); } })),
       });
-      const items = itemsOf(img), about = furnitureNote(img, items);
+      const items = itemsOf(img), about = furnitureNote(img, items), boq = boqOf(img);
       setPhase({ k: 'busy', text: 'Reading walls, rooms and doors…' });
       if (img.cadPlan) {
         // a CAD file whose walls close: rooms, doors and scale come straight from the drawing
         const plan = nameRooms(regularize(img.cadPlan, 0.18, false), img.labels ?? []);
-        startPlan(plan, img.bg, `Found ${plan.rooms.length} room${plan.rooms.length === 1 ? '' : 's'} and ${plan.openings.length} door${plan.openings.length === 1 ? '' : 's'} in your CAD file, to scale. ${about} Compare it with your drawing underneath and fix anything that differs.`.replace(/\s+/g, ' ').trim(), keepInRooms(items, plan));
+        startPlan(plan, img.bg, `Found ${plan.rooms.length} room${plan.rooms.length === 1 ? '' : 's'} and ${plan.openings.length} door${plan.openings.length === 1 ? '' : 's'} in your CAD file, to scale. ${about} Compare it with your drawing underneath and fix anything that differs.`.replace(/\s+/g, ' ').trim(), keepInRooms(items, plan), boq);
         return;
       }
       try {
@@ -54,11 +58,11 @@ export function Start() {
         const scale = ref.scaleFrom === 'cad' ? 'Scale taken from the CAD file.'
           : ref.scaleFrom === 'labels' ? 'Scale taken from the room sizes printed on your drawing.'
           : det.scale_confidence === 'high' ? `Scale read from the drawing (${det.scale_basis}).` : `Scale is an estimate (${det.scale_basis}) — check one dimension with the Set scale tool.`;
-        startPlan(plan, { ...img.bg, mPerPx: widthM / img.bg.wPx, scaleKnown: known }, `Found ${plan.rooms.length} room${plan.rooms.length === 1 ? '' : 's'} and ${plan.openings.length} opening${plan.openings.length === 1 ? '' : 's'}. ${scale} ${det.notes.length > 180 ? det.notes.slice(0, 177).trimEnd() + '…' : det.notes} ${about} Compare it with your drawing underneath and fix anything that differs.`.replace(/\s+/g, ' ').trim(), keepInRooms(items, plan));
+        startPlan(plan, { ...img.bg, mPerPx: widthM / img.bg.wPx, scaleKnown: known }, `Found ${plan.rooms.length} room${plan.rooms.length === 1 ? '' : 's'} and ${plan.openings.length} opening${plan.openings.length === 1 ? '' : 's'}. ${scale} ${det.notes.length > 180 ? det.notes.slice(0, 177).trimEnd() + '…' : det.notes} ${about} Compare it with your drawing underneath and fix anything that differs.`.replace(/\s+/g, ' ').trim(), keepInRooms(items, plan), boq);
       } catch (e) {
         if (e instanceof DetectError && e.code === 'not-a-plan') { setPhase({ k: 'error', text: e.message }); return; }
         const why = e instanceof DetectError ? e.message : 'The plan could not be read automatically.';
-        startPlan({ height: 2.9, rooms: [], openings: [] }, img.bg, `${why} Your plan is shown as a background: ${img.bg.scaleKnown ? '' : 'set the scale, then '}draw each room over it.${items.length ? ` The furniture in your drawing (${items.length} pieces) will appear in the rooms you draw.` : ''}`, items);
+        startPlan({ height: 2.9, rooms: [], openings: [] }, img.bg, `${why} Your plan is shown as a background: ${img.bg.scaleKnown ? '' : 'set the scale, then '}draw each room over it.${items.length ? ` The furniture in your drawing (${items.length} pieces) will appear in the rooms you draw.` : ''}`, items, boq);
       }
     } catch (e) {
       setPhase({ k: 'error', text: e instanceof Error ? e.message : 'That file could not be opened.' });
@@ -74,7 +78,7 @@ export function Start() {
           <h1>See your office furnished before you order.</h1>
           <p>Upload your floor plan. We turn it into a 3D model you can furnish with Burosys workstations, seating and tables, then give you an indicative quotation in minutes.</p>
           <ol className="steps">
-            <li><b>1</b><span>Upload a plan<small>JPG, PNG, PDF or DXF</small></span></li>
+            <li><b>1</b><span>Upload a plan<small>JPG, PNG, PDF, DXF or DWG</small></span></li>
             <li><b>2</b><span>Furnish in 3D<small>Drag, turn, pick finishes</small></span></li>
             <li><b>3</b><span>Get your quotation<small>Itemised PDF with GST</small></span></li>
           </ol>
@@ -94,9 +98,9 @@ export function Start() {
               <>
                 <div className="drop-icon"><Icon name="upload" size={26} /></div>
                 <p className="drop-title">Drop your office floor plan here</p>
-                <p className="drop-sub">JPG, PNG, PDF or DXF · up to 40 MB</p>
+                <p className="drop-sub">JPG, PNG, PDF, DXF or DWG · up to 40 MB</p>
                 <button className="btn primary" onClick={() => input.current?.click()}>Choose a file</button>
-                <input ref={input} type="file" hidden accept="image/*,.pdf,.dxf,application/pdf" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void handle(f); }} />
+                <input ref={input} type="file" hidden accept="image/*,.pdf,.dxf,.dwg,application/pdf" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void handle(f); }} />
               </>
             )}
           </div>
@@ -105,7 +109,7 @@ export function Start() {
             <button className="btn" disabled={busy} onClick={loadSample}><Icon name="sparkle" size={16} />Try a sample office</button>
             <button className="btn" disabled={busy} onClick={() => startPlan({ height: 2.9, rooms: [], openings: [] }, null, null)}><Icon name="edit" size={16} />Draw my own plan</button>
           </div>
-          <p className="fine">Have a DWG? In AutoCAD choose Save As → DXF, or plot to PDF. Your plan is used only to build this model.</p>
+          <p className="fine">CAD files (DXF, DWG) are read on your own computer and open with your furniture already placed. Your plan is used only to build this model.</p>
         </div>
       </section>
     </main>

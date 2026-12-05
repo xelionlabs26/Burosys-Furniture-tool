@@ -22,8 +22,9 @@ const HATCH = /hatch|patt/i;
 /** layers left out of the picture the plan reader gets: it should see walls and doors, not desks */
 const NOT_WALLS = /furn|fur[-_ ]|chair|seat|desk|table|workst|sofa|plant|tree|text|txt|anno|dim|clng|ceil|grid|beam|sleeve|light|elec|hvac|cassette/i;
 
-export function openCad(text: string): CadDrawing {
-  const model = parseDxf(text), flat = flatten(model);
+/** `src` is a DXF, as text or as the bytes of the file (text or binary DXF) */
+export function openCad(src: string | Uint8Array): CadDrawing {
+  const model = parseDxf(src), flat = flatten(model);
   flat.leaves = flat.leaves.filter(l => !HATCH.test(l.layer) && l.pts.every(p => Number.isFinite(p[0]) && Number.isFinite(p[1])));
   const declared = declaredUnit(model);
   let unit = declared?.m ?? 1, unitFrom: CadDrawing['unitFrom'] = declared?.from ?? 'guess';

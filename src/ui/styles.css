@@ -212,6 +212,16 @@ a { color: inherit; }
 .sums .grand { padding-top: 8px; border-top: 1px solid rgba(0, 0, 0, .3); color: var(--ink); font-weight: 700; font-size: 17px; }
 .lead { padding: 16px 20px 20px; background: #fff; border-left: 1px solid var(--line); display: grid; gap: 11px; align-content: start; }
 .lead h3 { font-size: 15px; }
+.boq { width: min(900px, 100%); } .boq header { display: flex; justify-content: space-between; gap: 12px; align-items: start; }
+.boq-body { padding: 14px 20px 18px; overflow: auto; display: grid; gap: 14px; align-content: start; min-height: 0; }
+.boq table { width: 100%; border-collapse: collapse; font-size: 13px; } .boq table.short { width: min(460px, 100%); }
+.boq th { text-align: left; font-size: 11.5px; font-weight: 500; color: var(--ink3); padding: 6px; border-bottom: 1px solid rgba(0, 0, 0, .25); }
+.boq td { padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; } .boq td b { display: block; font-weight: 600; } .boq td span { font-size: 11.5px; color: var(--ink3); overflow-wrap: anywhere; }
+.boq td.size { white-space: nowrap; font-variant-numeric: tabular-nums; } .boq tr.drawn td:last-child b, .boq tr.none td:last-child b { font-weight: 500; color: var(--ink2); }
+.boq h3 { font-size: 14px; margin-top: 4px; } .boq details { border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line); padding: 10px 12px; }
+.boq summary { font-size: 13px; font-weight: 600; cursor: pointer; } .boq details[open] summary { margin-bottom: 8px; } .boq details .fine { margin-bottom: 6px; }
+.boq footer { display: flex; justify-content: flex-end; gap: 10px; padding: 12px 20px; border-top: 1px solid var(--line); background: #fff; }
+.linkish { font-size: 13px; color: var(--ink2); text-decoration: underline; text-underline-offset: 3px; text-align: left; display: inline-flex; gap: 6px; align-items: center; } .linkish:hover { color: var(--ink); }
 .done { padding: 40px 24px 32px; display: grid; gap: 12px; justify-items: center; text-align: center; }
 .done p { color: var(--ink2); max-width: 46ch; } .done .row2 { margin-top: 8px; }
 .tick { width: 60px; height: 60px; border-radius: 50%; display: grid; place-items: center; background: rgba(61, 122, 86, .14); color: var(--ok); }

@@ -143,8 +143,9 @@ function readEntities(pairs: Pair[], from: number, to: number, stop?: string): {
   return { ents, end: i };
 }
 
-export function parseDxf(text: string): CadModel {
-  const pairs = pairsOf(text);
+/** a DXF as text, or as the bytes of the file (text or binary DXF) */
+export function parseDxf(src: string | Uint8Array): CadModel {
+  const pairs = typeof src === 'string' ? pairsOf(src) : isBinaryDxf(src) ? pairsOfBinary(src) : pairsOf(decodeDxf(src));
   const model: CadModel = { version: '', header: {}, layers: new Map(), blocks: new Map(), entities: [] };
   let i = 0;
   while (i < pairs.length) {
@@ -183,6 +184,41 @@ export function parseDxf(text: string): CadModel {
     i = end + 1;
   }
   return model;
+}
+
+const SENTINEL = 'AutoCAD Binary DXF\r\n\x1a\0';
+export const isBinaryDxf = (b: Uint8Array) => b.length > 24 && SENTINEL.split('').every((c, i) => b[i] === c.charCodeAt(0));
+/** a DWG file starts with its version, e.g. "AC1032"; a text DXF never does */
+export const dwgVersion = (b: Uint8Array): string | null => { const h = String.fromCharCode(...b.subarray(0, 6)); return /^AC[12]\d\d\d$|^AC1\.\d\d?$|^MC0\.0$/.test(h) && b[6] !== 0x0d && b[6] !== 0x0a ? h : null; };
+
+/**
+ * Binary DXF: the same groups as the text form, with numbers stored as bytes. What kind of value follows
+ * a group code depends on the code's range (see "Group code value types" in the DXF reference).
+ */
+function pairsOfBinary(b: Uint8Array): Pair[] {
+  const out: Pair[] = [], v = new DataView(b.buffer, b.byteOffset, b.byteLength), n = b.length;
+  // before release 13 a group code is one byte, and 255 says "a two-byte code follows"
+  const wide = b[22] === 0 && b[23] === 0;
+  const utf = new TextDecoder('utf-8', { fatal: true }), ansi = new TextDecoder('windows-1252');
+  let i = 22;
+  const str = () => { let j = i; while (j < n && b[j] !== 0) j++; const raw = b.subarray(i, j); i = j + 1; try { return utf.decode(raw); } catch { return ansi.decode(raw); } };
+  while (i < n) {
+    let c: number;
+    if (wide) { if (i + 2 > n) break; c = v.getUint16(i, true); i += 2; }
+    else { c = b[i++]; if (c === 255) { if (i + 2 > n) break; c = v.getUint16(i, true); i += 2; } }
+    const k = c >= 1000 ? c - 1000 : c;
+    let val: string;
+    if (c === 1004 || (c >= 310 && c <= 319)) { const len = b[i]; i += 1 + len; val = ''; }
+    else if (c === 1071 || (c >= 90 && c <= 99) || (c >= 420 && c <= 429) || (c >= 440 && c <= 459)) { if (i + 4 > n) break; val = String(v.getInt32(i, true)); i += 4; }
+    else if (c >= 160 && c <= 169) { if (i + 8 > n) break; val = String(v.getBigInt64(i, true)); i += 8; }
+    else if (c >= 290 && c <= 299) { val = String(b[i]); i += 1; }
+    else if ((k >= 10 && k <= 59) || (c >= 110 && c <= 149) || (c >= 210 && c <= 239) || (c >= 460 && c <= 469)) { if (i + 8 > n) break; val = String(v.getFloat64(i, true)); i += 8; }
+    else if ((k >= 60 && k <= 79) || (c >= 170 && c <= 179) || (c >= 270 && c <= 289) || (c >= 370 && c <= 389) || (c >= 400 && c <= 409)) { if (i + 2 > n) break; val = String(v.getInt16(i, true)); i += 2; }
+    else val = str();
+    out.push([c, val.trim()]);
+    if (c === 0 && val === 'EOF') break;
+  }
+  return out;
 }
 
 /** DXF before the 2007 format is written in the drawing's code page, not UTF-8 */

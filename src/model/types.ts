@@ -85,6 +85,33 @@ export interface Design {
   ignoredChecks?: string[];
   /** cable junction points: where power and data reach the floor */
   points?: CablePoint[];
+  /** the bill of quantities of the CAD layout this design was started from */
+  boq?: DrawingBoq;
+}
+
+/** what a line of the drawing's bill of quantities is */
+export type BoqKind = 'chair' | 'run' | 'sharing' | 'cabin' | 'meeting' | 'round' | 'desk' | 'storage' | 'sofa' | 'other';
+/** One type of furniture as drawn in a CAD layout, and what was placed for it. */
+export interface BoqLine {
+  kind: BoqKind;
+  /** drawn size in millimetres, long side first; a round table has its diameter in both */
+  w: number; d: number;
+  /** the CAD block it was drawn with, when it was drawn as a block */
+  block?: string;
+  /** how many are drawn, and how many people sit at each (a chair seats one) */
+  qty: number; seats: number;
+  /** products placed for all of them together: sku → pieces */
+  placed: Record<string, number>;
+  /** 'match': a catalogue product; 'drawn': shown at the drawn size, priced on request; 'none': nothing placed */
+  fit: 'match' | 'drawn' | 'none';
+  /** people drawn at these pieces that the placed products have no seat for */
+  unseated?: number;
+}
+export interface DrawingBoq {
+  file: string;
+  lines: BoqLine[];
+  /** every block placed on the plan, with how many times: what AutoCAD's BCOUNT lists */
+  blocks: { name: string; count: number }[];
 }
 
 export const ROOM_TYPES: Record<RoomType, { label: string; floor: string; hue: string }> = {
