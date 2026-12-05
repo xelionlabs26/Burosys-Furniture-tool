@@ -87,7 +87,9 @@ export function deriveWalls(plan: Plan): WallSeg[] {
     const len = s.a1 - s.a0;
     for (const o of plan.openings) {
       if (o.hz !== s.hz || Math.abs(o.c - s.c) > 0.08 || o.u <= s.a0 || o.u >= s.a1) continue;
-      const margin = o.kind === 'open' ? 0 : 0.2;   // an open side may run the full length of the wall
+      // an open side may run the full length of the wall; a door or window keeps 0.2 m of wall each side,
+      // and on a short wall (a toilet cubicle) gives up half of that before it gets narrower
+      const margin = o.kind === 'open' ? 0 : Math.min(0.2, Math.max(0.1, (len - o.w) / 2));
       const w = Math.min(o.w, len - margin * 2);
       if (w < 0.4) continue;
       const start = Math.min(Math.max(o.u - w / 2, s.a0 + margin), s.a1 - w - margin);

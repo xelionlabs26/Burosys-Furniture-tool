@@ -34,7 +34,7 @@ export function roomsFromCad(walls: Pt[][], doors: DoorHint[], area: Box, unit: 
   const wallAt = (p: Pt) => { const i = ci(p[0]), j = cj(p[1]); for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const a = i + di, b = j + dj; if (a >= 0 && b >= 0 && a < W && b < H && g[b * W + a]) return true; } return false; };
 
   /* close each door: the edge of its swing that carries on into wall at both ends */
-  const openings: CadRooms['openings'] = [];
+  const openings: CadRooms['openings'] = [], closed: [Pt, Pt][] = [];
   for (const d of doors) {
     const cands: [Pt, Pt][] = [];
     if (d.arc) cands.push([d.arc.c, d.arc.p0], [d.arc.c, d.arc.p1]);
@@ -50,7 +50,7 @@ export function roomsFromCad(walls: Pt[][], doors: DoorHint[], area: Box, unit: 
       if (s > bs) { bs = s; best = [a, b]; }
     }
     if (!best || bs < 2) continue;
-    line(best[0], best[1]);
+    line(best[0], best[1]); closed.push(best);
     const hz = Math.abs(best[1][0] - best[0][0]) >= Math.abs(best[1][1] - best[0][1]);
     openings.push({ x: (best[0][0] + best[1][0]) / 2, y: (best[0][1] + best[1][1]) / 2, w: Math.hypot(best[1][0] - best[0][0], best[1][1] - best[0][1]), hz, glass: d.glass });
   }
@@ -136,7 +136,25 @@ export function roomsFromCad(walls: Pt[][], doors: DoorHint[], area: Box, unit: 
   }
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const v = lab[j * W + i]; if (v > 0) { const r = regions[v - 1]; if (i < r.i0) r.i0 = i; if (i > r.i1) r.i1 = i; if (j < r.j0) r.j0 = j; if (j > r.j1) r.j1 = j; } }
   const m2 = (cells: number) => cells * 0.05 * 0.05, minSide = Math.round(0.6 / 0.05);
-  const keep = regions.filter(r => m2(r.n) >= 2 && r.i1 - r.i0 + 1 >= minSide && r.j1 - r.j0 + 1 >= minSide);
+
+  /*
+   * What is a room. A patch of 2 m² or more always is. A smaller one is a column casing, a shaft or
+   * a gap between lines, unless a door opens onto it: then it is a toilet cubicle or a small store,
+   * and leaving it out would show as a hole in the floor. Such a patch must be box-shaped, at least
+   * 0.6 m each way and 0.6 m² (a cubicle 0.8 m by 1.2 m, less the thickened walls).
+   */
+  const withDoor = new Set<number>();
+  for (const [a, b] of closed) {
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]), nx = -(b[1] - a[1]) / l * cell, ny = (b[0] - a[0]) / l * cell;
+    // look out from three points of the door, on both sides, for the first floor within 0.4 m
+    for (const f of [0.25, 0.5, 0.75]) for (const sgn of [1, -1]) for (let s = 2; s <= 8; s++) {
+      const i = ci(a[0] + (b[0] - a[0]) * f + nx * s * sgn), j = cj(a[1] + (b[1] - a[1]) * f + ny * s * sgn);
+      if (i < 0 || j < 0 || i >= W || j >= H) break;
+      const v = lab[j * W + i]; if (v > 0) { withDoor.add(v); break; }
+    }
+  }
+  const boxy = (r: typeof regions[number]) => r.n >= 0.5 * (r.i1 - r.i0 + 1) * (r.j1 - r.j0 + 1);
+  const keep = regions.filter(r => r.i1 - r.i0 + 1 >= minSide && r.j1 - r.j0 + 1 >= minSide && (m2(r.n) >= 2 || (m2(r.n) >= 0.6 && withDoor.has(r.id) && boxy(r))));
 
   /* a column standing free in a room is part of its floor: small islands of wall join the room round them */
   {
