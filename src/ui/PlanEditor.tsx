@@ -32,7 +32,7 @@ const TOOLS: { id: Tool; label: string; icon: string; tip: string }[] = [
 ];
 
 export function PlanEditor() {
-  const plan = useStore(s => s.design.plan), items = useStore(s => s.design.items), bg = useStore(s => s.bg), note = useStore(s => s.planNote);
+  const plan = useStore(s => s.design.plan), items = useStore(s => s.design.items), cablePoints = useStore(s => s.design.points), bg = useStore(s => s.bg), note = useStore(s => s.planNote);
   const canUndo = useStore(s => s.past.length > 0), canRedo = useStore(s => s.future.length > 0);
   const { setPlan, setBg, enterStudio, undo, redo, reset, say } = useStore.getState();
   const [draft, setDraft] = useState<Plan | null>(null);
@@ -262,10 +262,10 @@ export function PlanEditor() {
               return <rect key={r.id + i} data-room={r.id} data-ri={i} x={X(q[0])} y={Z(q[1])} width={(q[2] - q[0]) * view.k} height={(q[3] - q[1]) * view.k} fill={hue} fillOpacity={on ? 0.42 : 0.26} stroke={on && sel.ri === i ? '#1c1b19' : 'none'} strokeDasharray="5 4" style={{ cursor: tool === 'select' ? 'move' : undefined }} />;
             }))}
             {walls.map(w => {
-              const t = Math.max(3, w.t * view.k), p = (a: number) => w.hz ? [X(a), Z(w.c)] : [X(w.c), Z(a)];
+              const t = Math.max(3, (w.kind ? 0.05 : w.t) * view.k), p = (a: number) => w.hz ? [X(a), Z(w.c)] : [X(w.c), Z(a)];
               const [x1, y1] = p(w.a0), [x2, y2] = p(w.a1);
               return <g key={w.id} pointerEvents="none">
-                <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={wallHover?.seg === w ? '#ff5733' : '#1a1a1a'} strokeWidth={t} strokeLinecap="square" />
+                <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={wallHover?.seg === w ? '#ff5733' : w.kind === 'glass' ? '#2f9bb8' : w.kind === 'gypsum' ? '#8a8479' : '#1a1a1a'} strokeWidth={t} strokeLinecap="square" />
                 {w.ops.map(o => { const [a1, b1] = p(o.s), [a2, b2] = p(o.s + o.w); return <line key={o.id} x1={a1} y1={b1} x2={a2} y2={b2} stroke="#f5f5f5" strokeWidth={t + 2} />; })}
               </g>;
             })}
@@ -283,6 +283,7 @@ export function PlanEditor() {
                 ? <circle key={it.id} cx={X(it.x)} cy={Z(it.z)} r={(p.w / 2) * view.k} className={p.tuck ? 'chair' : undefined} />
                 : <polygon key={it.id} points={pts.map(q => `${X(q[0]).toFixed(1)},${Z(q[1]).toFixed(1)}`).join(' ')} className={p.tuck ? 'chair' : undefined} />)}
             </g>}
+            {cablePoints?.map(c => <circle key={c.id} cx={X(c.x)} cy={Z(c.z)} r="5" fill="#e5261c" stroke="#fff" strokeWidth="1.5" pointerEvents="none"><title>Cable point</title></circle>)}
             {cur.rooms.map(r => { const q = r.rects.reduce((a, c) => rectArea(c) > rectArea(a) ? c : a), w = (q[2] - q[0]) * view.k, h = (q[3] - q[1]) * view.k; if (w < 54 || h < 30) return null;
               return <text key={'t' + r.id} x={X((q[0] + q[2]) / 2)} y={Z((q[1] + q[3]) / 2)} textAnchor="middle" pointerEvents="none" className="rlabel"><tspan x={X((q[0] + q[2]) / 2)} dy="-0.2em" className="rname">{w < r.name.length * 6.6 ? r.name.slice(0, Math.max(3, Math.floor(w / 7))) + '…' : r.name}</tspan>{h > 46 && <tspan x={X((q[0] + q[2]) / 2)} dy="1.35em">{(q[2] - q[0]).toFixed(2)} × {(q[3] - q[1]).toFixed(2)} m</tspan>}</text>; })}
             {tool === 'select' && selRect && HANDLES.map(([hx, hz]) => <rect key={hx + ',' + hz} data-handle={hx + ',' + hz} x={X(hx < 0 ? selRect[0] : hx > 0 ? selRect[2] : (selRect[0] + selRect[2]) / 2) - 6} y={Z(hz < 0 ? selRect[1] : hz > 0 ? selRect[3] : (selRect[1] + selRect[3]) / 2) - 6} width="12" height="12" rx="3" fill="#fff" stroke="#1c1b19" strokeWidth="1.5" style={{ cursor: hx && hz ? (hx * hz > 0 ? 'nwse-resize' : 'nesw-resize') : hx ? 'ew-resize' : 'ns-resize' }} />)}

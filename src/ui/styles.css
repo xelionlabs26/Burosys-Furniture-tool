@@ -192,6 +192,7 @@ a { color: inherit; }
 .item-card .sw { width: 26px; height: 26px; }
 .chairs { display: grid; gap: 8px; }
 .acts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding-top: 8px; border-top: 1px solid var(--line); }
+.acts.one { grid-template-columns: 1fr; } .point-card { width: 250px; }
 .acts button { display: grid; justify-items: center; gap: 3px; padding: 7px 0; border-radius: 9px; font-size: 12px; color: var(--ink2); } .acts button:hover { background: var(--soft); color: var(--ink); }
 
 /* ── quotation ── */

@@ -43,7 +43,7 @@ Both endpoints have a small per-instance rate limit. Before pointing real traffi
 | `src/catalog/products.ts` | **The catalogue**: names, prices, sizes, finish options. The one file to edit for product changes. |
 | `src/catalog/builders.ts` | Code-built stand-in 3D models |
 | `src/catalog/finishes.ts` | Laminates, fabrics, floors, paints |
-| `src/model/` | Plan data, wall derivation, clean-up of detected plans, placement and collision rules, and the planning rules (`rules.ts`: space behind seats, between back-to-back rows, at doors and in walkways) |
+| `src/model/` | Plan data, wall derivation, clean-up of detected plans, placement and collision rules, the planning rules (`rules.ts`: space behind seats, between back-to-back rows, at doors and in walkways), partitions (a wall built in glass or gypsum) and cable points (`points.ts`) |
 | `src/three/` | 3D engine: floors and walls, lighting, camera, picking, thumbnails, walkthrough (`walkthrough.ts`), product models (`models.ts`), the soft-focus and colour-grade pass (`post.ts`) |
 | `src/ingest/files.ts` | Image, PDF and DXF readers |
 | `src/ingest/cad/` | The CAD reader: DXF parsing, block transforms, finding the plans in a file, furniture matching, rooms and doors from wall lines, room labels |

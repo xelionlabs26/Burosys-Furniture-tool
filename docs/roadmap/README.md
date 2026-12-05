@@ -12,7 +12,7 @@ Next demo: Tuesday 8 or Wednesday 9 Dec 2026. The client said "UX first, then UI
 
 1. **Item 7**, CAD furniture blocks (the client's "key takeaway")
 2. **Items 1–4**, space-planning rules: built 5 Dec 2026
-3. **Item 5**, partitions; **item 14**, 2D plan and QR code in the quotation; **item 6**, junction points
+3. **Item 5**, partitions (built 5 Dec 2026); **item 14**, 2D plan and QR code in the quotation; **item 6**, junction points (built 5 Dec 2026)
 4. Then **items 11–13** and **15**
 5. Items 16–17 are ideas, not commitments
 
@@ -25,10 +25,10 @@ Next demo: Tuesday 8 or Wednesday 9 Dec 2026. The client said "UX first, then UI
 4. **Aisles.** A minimum walkway between workstation rows (value not given), and a way to measure gaps in the 2D plan (measuring in 3D is not needed).
 
 ### B. Walls
-5. **Partitions.** Select a wall; the side panel converts it to a glass partition (aluminium-framed, demountable) or a gypsum partition. The client's remark "which glass? not glass like that" needs clarifying: probably glass types (clear, frosted, fluted) or full-height vs low.
+5. **Partitions.** Select a wall; the side panel converts it to a glass partition (aluminium-framed, demountable) or a gypsum partition. **Built 5 Dec 2026.** The client's remark "which glass? not glass like that" was settled by a reference picture: full-height glass in a slim black aluminium frame, butt-jointed panes, a wide frosted band with four clear stripes above and below it, and a glass door in the same frame. That is the default film ("Frosted band"); "Fully frosted" and "Clear" are also offered. A gypsum partition is thinner than a built wall, with a joint every 1.2 m and an aluminium skirting, and takes the wall paint. Partitions appear in the quotation by the running metre, priced on request. Not built: partitions that stop short of the ceiling, converting walls from the 2D editor, and "all walls of this room" in one click.
 
 ### C. Cabling
-6. **Junction points.** A red dot on the floor (floor box) or on a wall (riser) where power and data come in. Later: an animation of cables running from the dot into the workstations, shown in the see-through zoom view.
+6. **Junction points.** A red dot on the floor (floor box) or on a wall (riser) where power and data come in. **Built 5 Dec 2026:** the "Cable point" tool in the 3D toolbar; a click on the floor drops a floor box, a click close to a wall puts the point on the wall. Points can be dragged, deleted and undone, show through furniture, appear in the 2D plan, and are counted in the quotation PDF. Later: an animation of cables running from the dot into the workstations, shown in the see-through zoom view.
 
 ### D. Reading the customer's CAD layout (plan: `cad-furniture-import.md`)
 7. **Furniture blocks.** Detect the furniture blocks in an uploaded CAD layout and place the closest Burosys product by size, over the drawing. Start with the 2–3 product types that have 3D models today, then scale to about 50.

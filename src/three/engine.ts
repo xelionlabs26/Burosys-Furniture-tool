@@ -8,14 +8,16 @@ import { X } from '../catalog/builders.ts';
 import { FINISHES } from '../catalog/finishes.ts';
 import { PRODUCT, type Product } from '../catalog/products.ts';
 import { blockedBy, resolveMove, ruleNudge, snapTarget } from '../model/placement.ts';
+import { pointSpot } from '../model/points.ts';
 import { explain, fmtLen, newRuleBreaks, openChecks, zonesFor, type Violation } from '../model/rules.ts';
-import type { Design, Item, Plan } from '../model/types.ts';
+import type { CablePoint, Design, Item, Plan } from '../model/types.ts';
 import { planBounds } from '../model/walls.ts';
 import { useStore, wallsOf, worldOf } from '../state/store.ts';
 import { wipeMaterial } from './effects.ts';
 import { buildItem, disposeItem, loadModels, onModelLoaded } from './models.ts';
 import { LensPass, warmEnvironment } from './post.ts';
 import { buildShell, PLINTH, type Shell } from './shell.ts';
+import { PointLayer } from './points.ts';
 import { planTour, poseAt, type Tour } from './walkthrough.ts';
 import { ZoneLayer, type FloorZone } from './zones.ts';
 
@@ -46,6 +48,7 @@ const copyLight = (l: Light): Light => ({ dir: l.dir.clone(), sun: l.sun.clone()
 type Drag =
   | { kind: 'orbit' | 'pan'; sx: number; sy: number; lx: number; ly: number; moved: boolean }
   | { kind: 'item'; id: string; sx: number; sy: number; ox: number; oz: number; moved: boolean }
+  | { kind: 'point'; id: string; sx: number; sy: number; moved: boolean }
   | { kind: 'look'; sx: number; sy: number; lx: number; ly: number; moved: boolean };
 
 export class Engine {
@@ -88,6 +91,10 @@ export class Engine {
   private still = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   private ghost: { g: THREE.Group; sku: string; x: number; z: number; r: number; ok: boolean; manual: boolean; shown: boolean; why: string | null; breaks: Violation[] } | null = null;
   private zones = new ZoneLayer();
+  private points = new PointLayer();
+  private pointsOf: { list?: CablePoint[]; sel?: string | null } = {};
+  /** a bright line along the foot of the selected wall */
+  private wallMark = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: ACCENT }));
   private zoneKey = '';
   /** Alt held: the planning rules are set aside for this move */
   private alt = false;
@@ -119,7 +126,8 @@ export class Engine {
     this.sun.castShadow = true; this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.035; this.sun.shadow.radius = 5;
     this.fill.position.set(-14, 16, 18);
     this.ground.rotation.x = -Math.PI / 2; this.ground.position.y = -PLINTH; this.ground.receiveShadow = true;
-    this.scene.add(this.sun, this.sun.target, this.hemi, this.fill, this.ground, this.itemsG, this.roomLights, this.zones.group);
+    this.scene.add(this.sun, this.sun.target, this.hemi, this.fill, this.ground, this.itemsG, this.roomLights, this.zones.group, this.points.group, this.wallMark);
+    this.wallMark.visible = false;
 
     // scene with soft contact shadows → soft focus and grade → glow round bright lights → anti-aliasing → screen
     this.composer = new EffectComposer(r, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }));
@@ -134,7 +142,7 @@ export class Engine {
     this.resize();
     const on = <K extends keyof HTMLElementEventMap>(k: K, fn: (e: HTMLElementEventMap[K]) => void, o?: AddEventListenerOptions) => { canvas.addEventListener(k, fn as EventListener, o); this.off.push(() => canvas.removeEventListener(k, fn as EventListener)); };
     on('pointerdown', e => this.down(e)); on('pointermove', e => this.move(e)); on('pointerup', e => this.up(e)); on('pointercancel', e => this.up(e, true));
-    on('pointerleave', () => { this.setHover(null); if (this.ghost && !this.drag) { this.ghost.shown = false; this.ghost.g.visible = false; this.syncZones(); this.dirty = true; } });
+    on('pointerleave', () => { this.setHover(null); if (this.ghost && !this.drag) { this.ghost.shown = false; this.ghost.g.visible = false; this.syncZones(); this.dirty = true; } if (!this.drag) { this.points.ghost(null); this.dirty = true; } });
     on('wheel', e => this.wheel(e), { passive: false }); on('contextmenu', e => e.preventDefault());
 
     this.off.push(useStore.subscribe(() => this.sync()));
@@ -205,7 +213,7 @@ export class Engine {
   project(x: number, y: number, z: number): { x: number; y: number } { const v = new THREE.Vector3(x, y, z).project(this.camera); return { x: (v.x * 0.5 + 0.5) * this.W, y: (-v.y * 0.5 + 0.5) * this.H }; }
   /** a picture without selection marks. `overview` frames the whole plan from the standard angle, whatever the current view. */
   snapshot(type = 'image/jpeg', q = 0.9, overview = false): string {
-    const marks = [this.outline, this.hoverMesh, this.ghost?.g ?? null], was = marks.map(m => m?.visible);
+    const marks = [this.outline, this.hoverMesh, this.ghost?.g ?? null, this.wallMark], was = marks.map(m => m?.visible);
     marks.forEach(m => { if (m) m.visible = false; });
     const keep = { cam: { ...this.cam }, inset: this.inset, insetB: this.insetB };
     if (overview) {
@@ -351,10 +359,13 @@ export class Engine {
       if (this.shell) { this.scene.remove(this.shell.group); this.shell.dispose(); }
       this.shell = buildShell(d.plan, wallsOf(d.plan), d.floors, d.wallFinish); this.scene.add(this.shell.group);
       this.shellOf = { plan: d.plan, floors: d.floors, wall: d.wallFinish };
-      if (planChanged) this.buildRoomLights(d.plan);
+      // only a wall's build changed (to a partition, or back): the walls stay as they stand
+      const sameRooms = !!was.plan && was.plan.rooms === d.plan.rooms && was.plan.openings === d.plan.openings && was.plan.height === d.plan.height;
+      if (planChanged && sameRooms) this.shell.update(s.wallMode, Math.sin(this.cam.az), Math.cos(this.cam.az), this.cam.el > 1.25, 1, s.selWall);
+      if (planChanged) { if (!sameRooms) this.buildRoomLights(d.plan); }
       else {
         // only a finish changed: walls stay as they stand, and the new finish spreads across its surface
-        this.shell.update(s.wallMode, Math.sin(this.cam.az), Math.cos(this.cam.az), this.cam.el > 1.25, 1);
+        this.shell.update(s.wallMode, Math.sin(this.cam.az), Math.cos(this.cam.az), this.cam.el > 1.25, 1, s.selWall);
         if (!this.still) {
           for (const r of d.plan.rooms) {
             const from = was.floors?.[r.id], to = d.floors[r.id]; if (!from || !to || from === to) continue;
@@ -413,9 +424,19 @@ export class Engine {
     this.syncOutline(d.items.find(i => i.id === s.sel));
     this.syncHover(d.items.find(i => i.id === this.hoverId && i.id !== s.sel));
     if ((s.placing ?? '') !== (this.ghost?.sku ?? '')) this.setGhost(s.placing);
-    this.canvas.style.cursor = s.placing ? 'crosshair' : '';
+    this.canvas.style.cursor = s.placing || s.placingPoint ? 'crosshair' : '';
+    if (this.pointsOf.list !== d.points || this.pointsOf.sel !== s.selPoint) { this.pointsOf = { list: d.points, sel: s.selPoint }; this.points.set(d.points ?? [], s.selPoint); }
+    if (!s.placingPoint) this.points.ghost(null);
+    this.syncWallMark();
     this.syncZones();
     this.dirty = true;
+  }
+  /** the selected wall stands at full height (the shell sees to that) with a bright line along its foot */
+  private syncWallMark() {
+    const id = useStore.getState().selWall, seg = id ? wallsOf(useStore.getState().design.plan).find(w => w.id === id) : null, m = this.wallMark;
+    m.visible = !!seg; if (!seg) return;
+    const len = seg.a1 - seg.a0, t = seg.t + 0.1;
+    m.scale.set(seg.hz ? len : t, 0.05, seg.hz ? t : len); m.position.set(seg.hz ? (seg.a0 + seg.a1) / 2 : seg.c, 0.03, seg.hz ? seg.c : (seg.a0 + seg.a1) / 2);
   }
   private dropObj(id: string) {
     const o = this.objs.get(id); if (!o) return;
@@ -579,6 +600,14 @@ export class Engine {
     this.aim(e); const hit = this.ray.intersectObjects(this.itemsG.children, true)[0];
     return hit ? (hit.object.userData.itemId as string) ?? null : null;
   }
+  private pickPoint(e: { clientX: number; clientY: number }): string | null {
+    this.aim(e); const hit = this.ray.intersectObjects(this.points.pickable, true)[0];
+    return hit ? (hit.object.userData.pointId as string) ?? null : null;
+  }
+  /** where a cable point would land under the pointer */
+  private spotAt(e: { clientX: number; clientY: number }) {
+    const p = this.floorPoint(e), d = useStore.getState().design; return p ? pointSpot(wallsOf(d.plan), d.plan.rooms, p.x, p.z) : null;
+  }
   private down(e: PointerEvent) {
     this.intro = false; this.camRate = 11; this.alt = e.altKey;
     this.canvas.setPointerCapture(e.pointerId); this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -586,7 +615,10 @@ export class Engine {
     if (this.pointers.size === 2) { const [a, b] = [...this.pointers.values()]; this.pinch = Math.hypot(a.x - b.x, a.y - b.y); this.drag = { kind: 'pan', sx: (a.x + b.x) / 2, sy: (a.y + b.y) / 2, lx: (a.x + b.x) / 2, ly: (a.y + b.y) / 2, moved: true }; return; }
     const s = useStore.getState(), base = { sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, moved: false };
     if (e.button === 2 || e.button === 1 || e.shiftKey) { this.drag = { kind: 'pan', ...base }; return; }
-    if (!s.placing) {
+    if (!s.placing && !s.placingPoint) {
+      // a cable point is small and shows through furniture, so it is tried first
+      const pid = this.pickPoint(e);
+      if (pid) { s.selectPoint(pid); this.drag = { kind: 'point', id: pid, sx: e.clientX, sy: e.clientY, moved: false }; return; }
       const id = this.pickItem(e);
       if (id) { const it = s.design.items.find(i => i.id === id), p = this.floorPoint(e); if (it && p) { s.select(id); this.drag = { kind: 'item', id, sx: e.clientX, sy: e.clientY, ox: it.x - p.x, oz: it.z - p.z, moved: false }; return; } }
     }
@@ -606,8 +638,15 @@ export class Engine {
       if (this.pinch > 0) this.goal.dist = clamp(this.goal.dist * (this.pinch / dist), 3, this.radius * 9); this.pinch = dist;
       this.pan(mx - dg.lx, my - dg.ly); dg.lx = mx; dg.ly = my; return;
     }
-    if (!dg) { if (this.ghost) { const p = this.floorPoint(e); if (p) this.updateGhost(p.x, p.z); } else { const id = this.pickItem(e); this.setHover(id); this.canvas.style.cursor = id ? 'grab' : ''; } return; }
+    if (!dg && s.placingPoint) { this.points.ghost(this.spotAt(e)); this.dirty = true; return; }
+    if (!dg) { if (this.ghost) { const p = this.floorPoint(e); if (p) this.updateGhost(p.x, p.z); } else if (this.pickPoint(e)) { this.setHover(null); this.canvas.style.cursor = 'grab'; } else { const id = this.pickItem(e); this.setHover(id); this.canvas.style.cursor = id ? 'grab' : ''; } return; }
     const far = Math.hypot(e.clientX - dg.sx, e.clientY - dg.sy) > 5;
+    if (dg.kind === 'point') {
+      if (!dg.moved && !far) return;
+      if (!dg.moved) { dg.moved = true; s.checkpoint(); this.canvas.style.cursor = 'grabbing'; }
+      const spot = this.spotAt(e); if (spot) s.movePoint(dg.id, spot);
+      return;
+    }
     if (dg.kind === 'item') {
       if (!dg.moved && !far) return;
       if (!dg.moved) { dg.moved = true; s.checkpoint(); this.canvas.style.cursor = 'grabbing'; this.setHover(null); if (!this.still) { this.lifted = dg.id; this.tweens.add(this.liftTween); } }
@@ -627,11 +666,16 @@ export class Engine {
     this.alt = e.altKey;
     if (this.pointers.size) return; this.drag = null; this.lifted = null; this.syncZones();
     if (this.walk) { this.canvas.style.cursor = 'grab'; if (dg && !dg.moved && !cancelled) this.playWalk(); return; }
-    this.canvas.style.cursor = useStore.getState().placing ? 'crosshair' : '';
+    this.canvas.style.cursor = useStore.getState().placing || useStore.getState().placingPoint ? 'crosshair' : '';
     if (!dg || cancelled || dg.moved) return;
     const s = useStore.getState();
-    if (dg.kind === 'item') return;
-    if (dg.kind === 'pan') { if (s.placing && e.button === 2) s.setPlacing(null); return; }
+    if (dg.kind === 'item' || dg.kind === 'point') return;
+    if (dg.kind === 'pan') { if (e.button === 2) { if (s.placing) s.setPlacing(null); if (s.placingPoint) s.setPlacingPoint(false); } return; }
+    if (s.placingPoint) {
+      const spot = this.spotAt(e);
+      if (spot) s.addPoint(spot); else s.say('Click inside a room, or close to a wall');
+      return;
+    }
     if (this.ghost) {
       const p = this.floorPoint(e); if (p) this.updateGhost(p.x, p.z);
       const gh = this.ghost;
@@ -639,9 +683,13 @@ export class Engine {
       else s.say(gh.why === 'rule' && gh.breaks[0] ? `${explain(gh.breaks[0])} Hold Alt to place it anyway.` : 'That spot is taken — try a clear area inside a room');
       return;
     }
-    // a click on empty floor selects the room under it
-    this.aim(e); const hit = this.shell ? this.ray.intersectObjects(this.shell.floors, false)[0] : null;
-    if (hit) { this.touched = { p: hit.point.clone(), at: performance.now() }; s.selectRoom(hit.object.userData.roomId as string); } else { s.select(null); s.selectRoom(null); }
+    // a click on a wall selects it; on empty floor, the room under it
+    this.aim(e); const shown = (o: THREE.Object3D | null) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
+    const hit = this.shell ? this.ray.intersectObjects([...this.shell.floors, ...this.shell.parts], false).find(h => shown(h.object)) : null;
+    if (hit) this.touched = { p: hit.point.clone(), at: performance.now() };
+    if (hit?.object.userData.segId) s.selectWall(hit.object.userData.segId as string);
+    else if (hit) s.selectRoom(hit.object.userData.roomId as string);
+    else { s.select(null); s.selectRoom(null); }
   }
   private pan(dx: number, dy: number) {
     const k = (this.goal.dist * Math.tan((this.camera.fov * Math.PI) / 360) * 2) / this.H, c = Math.cos(this.goal.az), s = Math.sin(this.goal.az), f = 1 / Math.max(0.35, Math.sin(this.goal.el));
@@ -670,7 +718,7 @@ export class Engine {
     if ((moving || this.dirty || animating || this.fades.size) && this.updateFades(dt)) animating = true;
     if (!moving && !this.dirty && !animating && !this.wallsMoving) return;
     this.placeCamera();
-    this.wallsMoving = this.shell?.update(useStore.getState().wallMode, Math.sin(c.az), Math.cos(c.az), c.el > 1.25, this.still ? 1 : dt) ?? false;
+    this.wallsMoving = this.shell?.update(useStore.getState().wallMode, Math.sin(c.az), Math.cos(c.az), c.el > 1.25, this.still ? 1 : dt, useStore.getState().selWall) ?? false;
     this.setLens(); this.composer.render(); this.dirty = false;
     this.frameFns.forEach(fn => fn());
   }

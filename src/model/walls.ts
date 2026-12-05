@@ -1,4 +1,4 @@
-import type { Opening, OpeningKind, Plan, Rect, Room } from './types.ts';
+import type { GlassFilm, Opening, OpeningKind, Partition, Plan, Rect, Room, WallKind } from './types.ts';
 
 export interface WallOp { id: string; kind: OpeningKind; s: number; w: number }
 
@@ -17,6 +17,10 @@ export interface WallSeg {
   t: number;
   /** openings on this segment, s = start position along the wall (absolute coordinate) */
   ops: WallOp[];
+  /** set when the wall is built as a partition (`part` is the partition's id) */
+  kind?: WallKind;
+  film?: GlassFilm;
+  part?: string;
 }
 
 export const EXT_T = 0.2;
@@ -92,8 +96,26 @@ export function deriveWalls(plan: Plan): WallSeg[] {
     s.ops.sort((a, b) => a.s - b.s);
     // drop overlaps: the earlier opening wins
     s.ops = s.ops.filter((o, i, arr) => i === 0 || o.s >= arr[i - 1].s + arr[i - 1].w + 0.05);
+    const p = plan.partitions?.find(q => onWall(q, s));
+    if (p) { s.kind = p.kind; s.part = p.id; if (p.kind === 'glass') s.film = p.film ?? 'band'; }
   }
   return segs;
+}
+const onWall = (p: Partition, s: WallSeg) => p.hz === s.hz && Math.abs(p.c - s.c) < 0.08 && p.u > s.a0 && p.u < s.a1;
+
+/** Partitions that no longer sit on any wall (after rooms were moved) */
+export function orphanPartitions(plan: Plan, segs = deriveWalls(plan)): Partition[] {
+  const used = new Set(segs.map(s => s.part));
+  return (plan.partitions ?? []).filter(p => !used.has(p.id));
+}
+
+/** The plan with one wall built as a partition, or back as a plain wall (`kind` null). */
+export function withWallKind(plan: Plan, seg: WallSeg, kind: WallKind | null, film?: GlassFilm): Plan {
+  const rest = (plan.partitions ?? []).filter(p => !onWall(p, seg));
+  if (!kind) return { ...plan, partitions: rest };
+  const p: Partition = { id: `p${seg.id}`, hz: seg.hz, c: seg.c, u: R((seg.a0 + seg.a1) / 2), kind };
+  if (kind === 'glass') p.film = film ?? seg.film ?? 'band';
+  return { ...plan, partitions: [...rest, p] };
 }
 
 /** Openings that no longer sit on any wall (after rooms were moved) */
