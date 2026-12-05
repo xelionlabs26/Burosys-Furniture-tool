@@ -4,7 +4,7 @@ A web tool for Burosys customers: upload an office floor plan, see it as a 3D mo
 
 1. **Plan** — upload a JPG, PNG, PDF, DXF or DWG. An AI reader proposes rooms, walls, doors and the scale; the customer checks and corrects it in a 2D editor. A DXF or DWG is read directly instead: its rooms, doors and furniture come straight from the drawing, and the furniture is matched to Burosys products and already placed. They can also trace over the drawing by hand or draw from scratch.
 2. **Furnish** — the plan becomes a 3D model with cut-away walls. Pick a piece, click to place it, drag to move, snap to walls and to neighbouring pieces, choose finishes, add chairs to a desk or table in one click.
-3. **Quote** — an itemised list with GST, downloaded as a PDF quotation. Nothing is emailed or stored on a server.
+3. **Quote** — an itemised list with GST, downloaded as a PDF quotation with the layout in 3D and 2D. The customer gives a name, company, city and phone number; these and the design are saved with Burosys, and a QR code on the PDF opens the design again.
 
 The design reference was [Roomtone](https://madebysourasith-sudo.github.io/roomtone/); see [`docs/roomtone-reverse-engineering.md`](docs/roomtone-reverse-engineering.md) for what was learned from it. No Roomtone code is used.
 
@@ -29,10 +29,14 @@ Copy `.env.example` to `.env.local` for local work; on Vercel set the same names
 | `ANTHROPIC_WORKSPACE_ID` (optional) | Only when the API key is organisation-level rather than created inside a workspace; set it to the workspace ID (`wrkspc_…`) | Such a key is rejected with "not scoped to a workspace" |
 | `PLAN_MODEL` (optional) | A different Claude model for plan reading | `claude-opus-5-5` |
 | `PLAN_EFFORT` (optional) | `low`, `medium` (default) or `high` reading effort | — |
+| A **private** Vercel Blob store connected to the project (Vercel adds `BLOB_STORE_ID` or `BLOB_READ_WRITE_TOKEN` itself) | Saving quotations: the design behind each one, and the customer's details (`api/quotes.ts`) | The quotation still downloads, with no QR code, and no lead is recorded |
+| `LEADS_KEY` | Reading the list of leads; any text of 12 characters or more, kept secret | The list of leads cannot be read at all |
 
 ## Deploy
 
-The repository is a Vite app plus two Vercel functions in `api/`. Import it in Vercel, add the environment variables, deploy. `vercel.json` sets the function time limits (60 s for plan reading).
+The repository is a Vite app plus two Vercel functions in `api/` (the plan reader and saved quotations). Import it in Vercel, add the environment variables, deploy. `vercel.json` sets the function time limits (60 s for plan reading).
+
+**Saved quotations.** In Vercel: Storage → Create → Blob, choose **Private**, and connect it to the project (Production and Preview). Add `LEADS_KEY` under Environment Variables, then redeploy. The sales team downloads every lead as a spreadsheet from `/api/quotes?leads=csv&key=<LEADS_KEY>`: one row per quotation with the customer's details, the total, the items and a link that opens the design. In development (`npm run dev`) the same files are written to the folder `.data/` instead.
 
 Both endpoints have a small per-instance rate limit. Before pointing real traffic at the site, add a proper limit (Vercel Firewall or a shared store) so the plan reader cannot be used to run up API costs.
 
@@ -49,8 +53,8 @@ Both endpoints have a small per-instance rate limit. Before pointing real traffi
 | `src/ingest/cad/` | The CAD reader: DXF parsing (text and binary), DWG through `dwg.ts`, block transforms, finding the plans in a file, furniture matching and the bill of quantities, rooms and doors from wall lines, room labels |
 | `src/quote/boq.ts`, `src/ui/BoqDialog.tsx` | The bill of quantities of a CAD layout: table, totals and CSV download |
 | `src/ui/` | Start screen, 2D plan editor, 3D studio, quotation dialog |
-| `src/quote/` | Quotation maths and PDF |
-| `api/` | Plan reader (Claude) |
+| `src/quote/` | Quotation maths and PDF; `plan2d.ts` draws the 2D layout, `qr.ts` the QR code, `lead.ts` checks the customer's details, `saved.ts` saves and reopens a design |
+| `api/` | Plan reader (Claude, `parse-plan.ts`) and saved quotations (`quotes.ts`: designs and leads in a private Vercel Blob store) |
 | `public/brand/` | The Burosys wordmark, taken from burosys.com. Colours are the site's office palette, set at the top of `src/ui/styles.css`. |
 
 ## Catalogue
@@ -86,6 +90,6 @@ Step 2 is skipped for DXF files, whose line work is thin and whose scale is alre
 - Furniture in a DXF is matched to the catalogue by size and seats. Where the drawing seats people closer than our workstation sizes allow, fewer seats are placed and the difference is reported. Shapes with no close product are shown at the drawn size and priced on request.
 - A DXF with furniture also gives a **bill of quantities** ("Bill of quantities from your drawing" in the 2D editor and under the quotation button): each type drawn, its size, how many, the seats at each, and the Burosys product placed, plus a block count as AutoCAD's BCOUNT gives it. It can be downloaded as CSV. It is a count of the drawing as opened; the quotation counts what is on the plan now.
 - A file with several plans: the customer picks one. Furniture is not shown in the 2D editor yet (the drawing underneath shows it).
-- Designs are saved in the browser only (local storage). There are no accounts or shareable links.
+- A design is kept in the browser (local storage) while the customer works. A copy is saved on the server only when a quotation is downloaded; the link to it is in the QR code on the PDF. Opening the link gives a copy to work on: later changes stay in that browser until the next quotation. There are no accounts yet, and anyone who has a link can open that design (it holds the layout and room names, never the customer's details).
 - Finish choices do not change the price.
 - The AI plan reader has not been exercised against real plans yet: it needs an API key, and should be tuned on a set of typical Burosys customer drawings before launch.

@@ -45,6 +45,7 @@ const grouped = (n: number) => Math.round(n).toLocaleString('en-IN');
 export const inr = (n: number) => `₹${grouped(n)}`;
 /** the standard PDF fonts have no ₹ glyph, so documents spell the currency out */
 export const inrPlain = (n: number) => grouped(n);
-export const quoteNumber = (d = new Date()) => `BQ-${String(d.getFullYear()).slice(2)}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+export const quoteNumber = (d = new Date()) => `BQ-${String(d.getFullYear()).slice(2)}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}-${Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, '0')}`;
 
-export interface Customer { name: string; company: string; email: string; phone: string; city: string; notes: string }
+/** the person a quotation is for; `offers` is their yes to marketing messages (never assumed) */
+export interface Customer { name: string; company: string; email: string; phone: string; city: string; notes: string; offers?: boolean }

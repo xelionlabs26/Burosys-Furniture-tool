@@ -47,6 +47,8 @@ interface State {
   startPlan(plan: Plan, bg: Background | null, note: string | null, items?: Item[], boq?: DrawingBoq): void;
   scaleItems(f: number): void;
   loadSample(): void;
+  /** open a design saved with a quotation (the QR code on the PDF); false when it cannot be used */
+  openSaved(design: Design): boolean;
   setPlan(plan: Plan, history?: boolean): void;
   setBg(bg: Background | null): void;
   enterStudio(): void;
@@ -89,17 +91,20 @@ const RETIRED = new Set(('cubicle-2 cubicle-3 cubicle-4 bench-2 bench-4 bench-6 
   'boardroom-marble stand-kx36 stand-kt22 stand-ur30 fit-all-hb bravo winner-mb optima-hb q88-hb posh-hb bond-hb austin-hb winster-hb freedom-fg cane ' +
   'bistro-arms wishbone woody-barstool stand-ur22 stand-gs22 alto-z218 futon tokyo aero liberty flow alex-fixed louis albert kenzi stilt-322 piper-299s ' +
   'halo-009 pedestal cab-low cab-tall shelf-open lockers reception-desk phone-booth whiteboard planter floor-lamp').split(' '));
+/** a design that was stored (in this browser, or with a quotation), made ready to use; null when it has no rooms */
+function revive(d: Design | null | undefined): Design | null {
+  if (!d || !Array.isArray(d.plan?.rooms) || !d.plan.rooms.length) return null;
+  // pieces whose product is not (yet) known stay: products from the models folder register a moment after start-up.
+  // Pieces from the catalogue before the Burosys test package (December 2026) are dropped.
+  const items = Array.isArray(d.items) ? d.items.filter((i: { sku?: string }) => i && typeof i.sku === 'string' && !RETIRED.has(i.sku)) : [];
+  // pieces sized from a CAD layout are rebuilt from their sku
+  for (const i of items) if (i.sku.startsWith('cad-')) cadProduct(i.sku);
+  return { ...d, items };
+}
 function load(): { design: Design; stage: Stage } | null {
   try {
-    const s = JSON.parse(localStorage.getItem(KEY) || 'null');
-    if (s && s.design && Array.isArray(s.design.plan?.rooms) && s.design.plan.rooms.length) {
-      // pieces whose product is not (yet) known stay: products from the models folder register a moment after start-up.
-      // Pieces from the catalogue before the Burosys test package (December 2026) are dropped.
-      const items = Array.isArray(s.design.items) ? s.design.items.filter((i: { sku?: string }) => i && typeof i.sku === 'string' && !RETIRED.has(i.sku)) : [];
-      // pieces sized from a CAD layout are rebuilt from their sku
-      for (const i of items) if (i.sku.startsWith('cad-')) cadProduct(i.sku);
-      return { design: { ...s.design, items }, stage: 'studio' };
-    }
+    const design = revive(JSON.parse(localStorage.getItem(KEY) || 'null')?.design);
+    if (design) return { design, stage: 'studio' };
   } catch { /* unreadable autosave: start fresh */ }
   return null;
 }
@@ -128,6 +133,11 @@ export const useStore = create<State>((set, get) => {
     startPlan: (plan, bg, note, items = [], boq) => set({ design: { ...emptyDesign(), plan, items, floors: defaultsFor(plan, {}), ...(boq ? { boq } : {}) }, bg, planNote: note, stage: 'plan', past: [], future: [], ...NONE }),
     scaleItems: f => set(s => ({ design: { ...s.design, items: s.design.items.map(i => ({ ...i, x: i.x * f, z: i.z * f })), ...(s.design.points ? { points: s.design.points.map(p => ({ ...p, x: p.x * f, z: p.z * f })) } : {}) } })),
     loadSample: () => { const plan = samplePlan(); set({ design: { ...emptyDesign(), plan, floors: defaultsFor(plan, {}) }, bg: null, planNote: null, stage: 'studio', past: [], future: [], ...NONE }); save(); },
+    openSaved: given => {
+      const d = revive(given); if (!d) return false;
+      set({ design: { ...emptyDesign(), ...d, floors: defaultsFor(d.plan, d.floors ?? {}) }, bg: null, planNote: null, stage: 'studio', past: [], future: [], ...NONE }); save();
+      return true;
+    },
     setPlan: (plan, history = true) => edit(d => ({ ...d, plan, floors: defaultsFor(plan, d.floors) }), history),
     setBg: bg => set({ bg }),
     enterStudio: () => {

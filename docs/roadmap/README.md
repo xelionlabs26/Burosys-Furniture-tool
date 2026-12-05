@@ -12,7 +12,7 @@ Next demo: Tuesday 8 or Wednesday 9 Dec 2026. The client said "UX first, then UI
 
 1. **Item 7**, CAD furniture blocks (the client's "key takeaway")
 2. **Items 1–4**, space-planning rules: built 5 Dec 2026
-3. **Item 5**, partitions (built 5 Dec 2026); **item 14**, 2D plan and QR code in the quotation; **item 6**, junction points (built 5 Dec 2026)
+3. **Item 5**, partitions (built 5 Dec 2026); **item 14**, 2D plan and QR code in the quotation (built 5 Dec 2026); **item 6**, junction points (built 5 Dec 2026)
 4. Then **items 11–13** and **15**
 5. Items 16–17 are ideas, not commitments
 
@@ -33,7 +33,7 @@ Next demo: Tuesday 8 or Wednesday 9 Dec 2026. The client said "UX first, then UI
 ### D. Reading the customer's CAD layout (plan: `cad-furniture-import.md`)
 7. **Furniture blocks.** Detect the furniture blocks in an uploaded CAD layout and place the closest Burosys product by size, over the drawing. Start with the 2–3 product types that have 3D models today, then scale to about 50.
 8. **Any CAD format.** AutoCAD, BricsCAD, different versions; convert as needed. **Built 5 Dec 2026:** DWG and DXF both open, read in the browser. DXF: every version, text or binary. DWG: read by the `@node-projects/acad-ts` library (MIT, approved by Nitish on 5 Dec, loaded only when a DWG is opened) and passed to the same reader as a DXF, so rooms, doors, furniture and the bill of quantities work the same. A DWG is recognised by its content, not its file name. Trial results and what is still untested are in `cad-furniture-import.md` §12. Not built: drawings whose walls sit in an attached reference file (xref), and password-protected DWGs; both get a plain message.
-9. **Bill of quantities.** Count each furniture type in the drawing. **Built 5 Dec 2026:** opening a DXF with furniture gives "Bill of quantities from your drawing" (a button in the 2D editor and under the quotation button in 3D). It lists each type drawn (workstation rows, cabin tables, meeting tables, storage, sofas, chairs by block) with its size, how many, the seats at each and the Burosys product placed, then the products as totals, the shapes nothing was placed for, and every block on the plan as AutoCAD's BCOUNT counts them. It downloads as CSV for Excel. It is a count of the drawing as opened; the quotation counts what is on the plan now. Not built: a count per room, and the check against the client's own BCOUNT result (Q2).
+9. **Bill of quantities.** Count each furniture type in the drawing. **Built 5 Dec 2026:** opening a DXF with furniture gives "Bill of quantities from your drawing" (a button in the 2D editor and under the quotation button in 3D). It lists each type drawn (workstation rows, cabin tables, meeting tables, storage, sofas, chairs by block) with its size, how many, the seats at each and the Burosys product placed, then the products as totals, the shapes nothing was placed for, and every block on the plan as AutoCAD's BCOUNT counts them. It downloads as CSV for Excel. It is a count of the drawing as opened; the quotation counts what is on the plan now. Not built: a count per room, and the check against the client's own BCOUNT result (Q2). Cross-checked on 5 Dec without AutoCAD: on the reference layout our count was compared with a plain scan of the DXF text and with the DWG read by the acad-ts library. All three agree on 16 of 17 block names; for the 17th we count 10 copies and the other two count 11, because one copy is on a layer that is switched off, which we leave out on purpose (205 copies against 206). AutoCAD's own result is still wanted: BCOUNT may count that hidden copy.
 10. **Delete traced areas** such as a mezzanine. This already works in the 2D editor; check only.
 
 ### E. While the plan is being read (plan: `later-features.md`)
@@ -44,7 +44,7 @@ Next demo: Tuesday 8 or Wednesday 9 Dec 2026. The client said "UX first, then UI
 13. **Price tiers A/B/C/D** matching the collections on burosys.com (Quick Office → Desks). After furnishing, offer "elevate the experience", especially for cabins and meeting rooms; allow swaps per room (the MD's cabin differs from the business head's). Make it fun.
 
 ### G. Quotation and customer journey
-14. **Quotation PDF** includes the 2D furniture layout next to the 3D view, and a QR code to reopen and keep editing.
+14. **Quotation PDF** includes the 2D furniture layout next to the 3D view, and a QR code to reopen and keep editing. **Built 5 Dec 2026.** The first page shows the 3D picture and the 2D layout side by side; the last page is the layout plan on its own, with room names and a scale bar, turned to suit the shape of the office. The 2D layout is drawn as lines, so it prints sharp at any size (`src/quote/plan2d.ts`). When the quotation is downloaded the design is saved on the server (`api/quotes.ts`, a private Vercel Blob store) and the PDF carries a 25 mm QR code with a short link (`/?d=<id>`); the link is also printed in the notes and shown on screen with a Copy button. Opening it loads the design in 3D; a design already in that browser is replaced only after asking. If the save fails the PDF is still made, without the code. Not built: the layout in the 2D editor's own colours, a legend, and dimensions on the plan. Vercel Blob was used instead of the Supabase set-up planned for item 15 because this step needs no login; item 15 can move the saved designs when accounts arrive.
 15. **Saved versions in a profile page** (plan: `later-features.md`). Buying is not a one-time decision: customers change a 6-seater to a 10-seater and compare versions.
 
 ### H. Ideas
@@ -57,7 +57,7 @@ Sample office and "draw my own plan" on the home screen; lighting (not needed, f
 ## Decisions and facts from the call
 - No new 3D models until the next demo; about 50 more SKUs come later.
 - Send the client the demo link.
-- In the demo, the quotation was described as asking for name, company, city, timeline and phone. The app currently makes every field optional and has no phone field: fix with lead capture.
+- In the demo, the quotation was described as asking for name, company, city, timeline and phone. **Lead capture was built on 5 Dec 2026:** name, company, city and phone are needed before the PDF downloads (an Indian mobile number, or any number with its country code); email and a note are optional; a separate unticked box asks whether Burosys may send offers. Each download saves a lead (details, quotation number, total, items, link to the design) next to the saved design. The sales team downloads all leads as a CSV with a secret key (`LEADS_KEY`). Not built: an email or WhatsApp alert to sales for each new lead, phone verification (OTP), and deleting a lead on request (done by hand in the Blob store for now). The wording of the notice under the form should be checked by Burosys against their privacy policy.
 - The client said the 2D plan should show what is placed in 3D. The 2D editor does not draw furniture yet: items 4 and 14 both need a 2D furniture layer.
 
 ## Open questions (owner: Nitish, with the client)

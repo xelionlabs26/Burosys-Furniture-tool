@@ -1,0 +1,141 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import handler from '../api/quotes.ts';
+import { PRODUCT } from '../src/catalog/products.ts';
+import { samplePlan } from '../src/model/planTools.ts';
+import type { Design } from '../src/model/types.ts';
+import { cleanLead, cleanPhone, leadErrors, showPhone } from '../src/quote/lead.ts';
+import { makeQuotePdf } from '../src/quote/pdf.ts';
+import { fitPlan, planDrawing } from '../src/quote/plan2d.ts';
+import { qrGrid } from '../src/quote/qr.ts';
+import { buildQuote, quoteNumber, type Customer } from '../src/quote/quote.ts';
+import { forSaving, savedId, savedLink, summaryOf } from '../src/quote/saved.ts';
+
+const desk = Object.values(PRODUCT).find(p => p.surface && !p.round)!, chair = Object.values(PRODUCT).find(p => p.tuck)!;
+const design = (): Design => ({
+  plan: { ...samplePlan(), partitions: [{ id: 'p1', hz: false, c: 6, u: 2, kind: 'glass', film: 'band' }] },
+  items: [{ id: 'i1', sku: desk.sku, x: 12, z: 4, r: 0, fin: {} }, { id: 'i2', sku: chair.sku, x: 12, z: 5, r: Math.PI, fin: {} }],
+  floors: {}, wallFinish: 'paint-white', light: 'morning', points: [{ id: 'c1', x: 10, z: 3 }],
+});
+const person: Customer = { name: ' Asha Rao ', company: 'Northwind Interiors', city: 'Pune', phone: '98765 43210', email: '', notes: '', offers: false };
+
+test('lead: name, company, city and a phone number are needed; the phone is kept in one form', () => {
+  assert.deepEqual(Object.keys(leadErrors({ name: '', company: '', city: '', phone: '', email: '', notes: '' })).sort(), ['city', 'company', 'name', 'phone']);
+  assert.deepEqual(leadErrors(person), {});
+  assert.ok(leadErrors({ ...person, phone: '12345' }).phone);
+  assert.ok(leadErrors({ ...person, email: 'asha@' }).email);
+  for (const p of ['9876543210', '098765 43210', '+91 98765-43210', '91 9876543210']) assert.equal(cleanPhone(p), '+919876543210', p);
+  assert.equal(cleanPhone('+44 20 7946 0958'), '+442079460958');
+  assert.equal(cleanPhone('5876543210'), null);          // Indian mobile numbers start with 6 to 9
+  assert.equal(cleanLead(person).name, 'Asha Rao');
+  assert.equal(showPhone(cleanLead(person).phone), '+91 98765 43210');
+});
+
+test('2D layout: floors, furniture, walls cut at doors, door leaves, the cable point; names only when asked', () => {
+  const d = design(), dr = planDrawing(d), named = planDrawing(d, { names: true });
+  const count = (k: string) => dr.shapes.filter(s => s.k === k).length;
+  assert.ok(count('poly') > d.plan.rooms.length + 2);
+  assert.equal(dr.shapes.filter(s => s.k === 'circle' && s.r < 0.2).length, 1);
+  const doors = d.plan.openings.filter(o => o.kind === 'door' || o.kind === 'glassdoor').length;
+  assert.equal(count('line') >= doors * 2, true);
+  assert.equal(count('text'), 0);
+  assert.equal(named.shapes.filter(s => s.k === 'text').length, d.plan.rooms.length);
+  // the box holds the whole plan with a margin, and fits a page box without changing shape
+  assert.deepEqual([dr.box.x0, dr.box.z0, dr.box.x1, dr.box.z1], [-0.25, -0.25, 20.25, 14.25]);
+  const f = fitPlan(dr.box, 10, 20, 100, 50);
+  assert.ok(Math.abs(f.k - 50 / 14.5) < 1e-9); assert.ok(Math.abs(f.h - 50) < 1e-9); assert.ok(f.w < 100);
+  assert.ok(Math.abs(f.ox + dr.box.x0 * f.k - (10 + (100 - f.w) / 2)) < 1e-9);
+  assert.equal(planDrawing({ ...d, plan: { height: 2.9, rooms: [], openings: [] } }).shapes.length, 0);
+});
+
+test('QR code: a square grid with the three corner marks; a longer link gives a larger code', () => {
+  const g = qrGrid(savedLink('abcdefghijklmnopqrstuv', 'https://burosys-furniture-tool.vercel.app'));
+  assert.ok(g.length >= 21 && g.every(r => r.length === g.length));
+  for (const [r, c] of [[0, 0], [0, g.length - 7], [g.length - 7, 0]]) { assert.ok(g[r].slice(c, c + 7).every(Boolean)); assert.ok(g[r + 3][c + 3]); assert.equal(g[r + 1][c + 1], false); }
+  assert.ok(g.length <= 41, 'the link stays short enough for a code that prints well at 25 mm');
+});
+
+test('saved links: the id is read from the address, and the saved design leaves the drawing\'s bill of quantities out', () => {
+  assert.equal(savedId('?d=abcdefghijklmnopqrstuv'), 'abcdefghijklmnopqrstuv');
+  assert.equal(savedId('?d=short'), null); assert.equal(savedId(''), null);
+  const d = { ...design(), boq: { lines: [], blocks: [] } as unknown as Design['boq'] };
+  assert.equal('boq' in forSaving(d), false); assert.equal(forSaving(d).items.length, 2);
+  const s = summaryOf(buildQuote(d)); assert.equal(s.pieces, 2); assert.equal(s.lines.reduce((n, l) => n + l.qty, 0), 2);
+});
+
+test('quotation PDF: the 2D layout gets a page of its own, and the QR code is a link', () => {
+  const d = design(), q = buildQuote(d), link = savedLink('abcdefghijklmnopqrstuv', 'https://example.test');
+  const text = async (b: Blob) => Buffer.from(await b.arrayBuffer()).toString('latin1');
+  const pages = (s: string) => (s.match(/\/Type \/Page\b/g) ?? []).length;
+  return (async () => {
+    const plain = await text(makeQuotePdf(q, cleanLead(person), 'BQ-261205-TEST', null).blob);
+    const full = await text(makeQuotePdf(q, cleanLead(person), 'BQ-261205-TEST', null, {}, null, { design: d, link }).blob);
+    assert.ok(pages(full) > pages(plain));
+    assert.ok(full.includes('(Layout plan)')); assert.equal(plain.includes('(Layout plan)'), false);
+    assert.ok(full.includes(link)); assert.equal(plain.includes('example.test'), false);
+    // with no saved copy the layout is still drawn, without a code
+    const noLink = await text(makeQuotePdf(q, cleanLead(person), 'BQ-261205-TEST', null, {}, null, { design: d, link: null }).blob);
+    assert.ok(noLink.includes('(Layout plan)')); assert.equal(noLink.includes('example.test'), false);
+  })();
+});
+
+/* ───── the function that saves quotations, run against a folder ───── */
+
+type Out = { status: number; body: unknown; text: string; headers: Record<string, string> };
+async function api(method: string, url: string, body?: unknown, headers: Record<string, string> = {}): Promise<Out> {
+  const out: Out = { status: 200, body: null, text: '', headers: {} };
+  const res = {
+    set statusCode(n: number) { out.status = n; },
+    setHeader(k: string, v: string) { out.headers[k.toLowerCase()] = String(v); },
+    status(n: number) { out.status = n; return res; },
+    json(v: unknown) { out.body = v; return res; },
+    end(t?: string) { out.text = t ?? ''; },
+  };
+  await handler({ method, url, body, headers: { 'x-forwarded-for': '10.0.0.1', host: 'planner.test', ...headers }, socket: {} } as never, res as never);
+  return out;
+}
+
+test('saving a quotation: the design comes back by its id, the lead is listed only with the key', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'burosys-quotes-')), before = { ...process.env };
+  delete process.env.BLOB_READ_WRITE_TOKEN; delete process.env.BLOB_STORE_ID; process.env.BUROSYS_DATA_DIR = dir; process.env.LEADS_KEY = 'a-long-test-key';
+  try {
+    const d = design(), q = buildQuote(d), number = quoteNumber(new Date(2026, 11, 5));
+    assert.match(number, /^BQ-261205-[A-Z0-9]{4}$/);
+    const body = { number, design: { ...forSaving(d), extra: 'dropped' }, lead: { ...cleanLead(person), notes: '=HYPERLINK("http://x")' }, summary: summaryOf(q) };
+    const saved = await api('POST', '/api/quotes', body);
+    assert.equal(saved.status, 200);
+    const id = (saved.body as { id: string }).id; assert.match(id, /^[A-Za-z0-9_-]{22}$/);
+
+    const got = await api('GET', `/api/quotes?id=${id}`);
+    assert.equal(got.status, 200);
+    const back = got.body as { number: string; design: Design & { extra?: string } };
+    assert.equal(back.number, number); assert.deepEqual(back.design.items, d.items); assert.deepEqual(back.design.plan.rooms, d.plan.rooms); assert.equal(back.design.extra, undefined);
+    // the saved design carries nothing about the customer
+    assert.equal(JSON.stringify(got.body).includes('Asha'), false); assert.equal(JSON.stringify(got.body).includes('98765'), false);
+    assert.equal((await api('GET', '/api/quotes?id=AAAAAAAAAAAAAAAAAAAAAA')).status, 404);
+    assert.equal((await api('GET', '/api/quotes?id=../../etc/passwd')).status, 400);
+
+    // details that are not complete are not saved
+    assert.equal((await api('POST', '/api/quotes', { ...body, lead: { ...body.lead, phone: '12345' } })).status, 400);
+    assert.equal((await api('POST', '/api/quotes', { ...body, lead: { ...body.lead, name: '' } })).status, 400);
+    assert.equal((await api('POST', '/api/quotes', { ...body, design: { ...body.design, items: [{ id: 'x', sku: 'a', x: 'NaN', z: 0, r: 0, fin: {} }] } })).status, 400);
+    assert.equal(readdirSync(path.join(dir, 'leads')).length, 1); assert.equal(readdirSync(path.join(dir, 'designs')).length, 1);
+
+    assert.equal((await api('GET', '/api/quotes?leads=csv')).status, 401);
+    assert.equal((await api('GET', '/api/quotes?leads=csv&key=wrong-key-entirely')).status, 401);
+    const csv = await api('GET', '/api/quotes?leads=csv&key=a-long-test-key');
+    assert.equal(csv.status, 200); assert.match(csv.headers['content-type'], /text\/csv/);
+    const rows = csv.text.trim().split('\r\n'); assert.equal(rows.length, 2);
+    assert.ok(rows[1].includes(number)); assert.ok(rows[1].includes('Asha Rao')); assert.ok(rows[1].includes('+91 98765 43210')); assert.ok(rows[1].includes(`https://planner.test/?d=${id}`));
+    assert.ok(rows[1].includes(`"'=HYPERLINK`), 'a note that starts like a formula is written as text');
+    assert.equal((await api('GET', '/api/quotes?leads=csv', undefined, { 'x-leads-key': 'a-long-test-key' })).status, 200);
+
+    // without a key set up the list cannot be read at all
+    process.env.LEADS_KEY = 'short';
+    assert.equal((await api('GET', '/api/quotes?leads=csv&key=short')).status, 503);
+    assert.equal((await api('DELETE', '/api/quotes')).status, 405);
+  } finally { process.env = before; rmSync(dir, { recursive: true, force: true }); }
+});

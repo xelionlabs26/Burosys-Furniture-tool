@@ -15,10 +15,12 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
     "@node-projects/acad-ts": "3.10.0",
+    "@vercel/blob": "^2.9.0",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.9",
     "n8ao": "^2.1.0",
     "pdfjs-dist": "^6.5.438",
+    "qrcode-generator": "^2.0.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "three": "^0.187.0",

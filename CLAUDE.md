@@ -8,7 +8,7 @@ A web app for **Burosys**, an Indian office-furniture maker. A customer uploads 
 
 - Live: https://burosys-furniture-tool.vercel.app (Vercel deploys `main` automatically).
 - Built by Xelion Labs for Burosys. The client reviews demos; feedback is turned into the roadmap below.
-- Stack: React 19 + TypeScript + Vite, three.js for 3D, zustand store, jsPDF for the quotation, one Vercel function (`api/parse-plan.ts`) that reads plans with Claude.
+- Stack: React 19 + TypeScript + Vite, three.js for 3D, zustand store, jsPDF for the quotation, two Vercel functions: `api/parse-plan.ts` reads plans with Claude, `api/quotes.ts` saves quotations (designs and leads) in a private Vercel Blob store.
 - `README.md` has the full map of folders and the plan-reading pipeline. `docs/ADDING-PRODUCTS.md` is the guide the Burosys team uses to add 3D models.
 
 ## Commands
@@ -47,10 +47,12 @@ npm run thumbs            # catalogue pictures for every model (needs Playwright
 - CAD matching is by size and seats against whatever is in the catalogue, so **new products are picked up with no code change**. A shape nothing is close to becomes a hidden "planning piece" at the drawn size (`cad-desk-…`, `cad-table-…`, `cad-round-…`, `cad-store-…`; see `cadProduct` in `products.ts`), priced on request.
 - **Bill of quantities**: `findFurniture` also returns `report.boq` (one `BoqLine` per type drawn: kind, drawn size in mm, block name, quantity, seats, products placed) and `report.blocks` (`blockCounts`: top-level block references on the plan, as BCOUNT counts them). `Start.tsx` keeps both in `Design.boq`; `src/quote/boq.ts` has the labels, totals and CSV; `src/ui/BoqDialog.tsx` shows it. It describes the drawing as opened and never changes afterwards.
 - DXF comes as text or binary (`parseDxf` takes a string or the file's bytes). **DWG** is told by its first bytes (`dwgVersion`), read by `@node-projects/acad-ts` and handed on as DXF text (`src/ingest/cad/dwg.ts`, `dwgToDxf`), so the same reader does the rest. The library (about 1 MB, 208 KB gzipped) loads only when a DWG is opened. Do not use that library's own DXF reader: it drops "layer off". The version is pinned (3.10.0) because `skipDimensionLinks` reaches into two of its internal methods to avoid a 13 s read; the real-DWG test in `tests/cad.test.ts` guards that.
-- Drawing labels (room names can be people's names) never leave the browser: only a walls-only picture goes to the AI reader.
+- Drawing labels (room names can be people's names) never go to the AI reader: it gets a walls-only picture. They leave the browser in one case only: a design saved with a quotation keeps its room names (see Saved quotations).
 - **Partitions**: a wall can be built as a glass or gypsum partition. Walls have no identity, so `Plan.partitions` pins each one to its wall by a point on it (`{ hz, c, u, kind, film }`); `deriveWalls` sets `WallSeg.kind`/`film`, `withWallKind` changes it, the shell draws it (`src/three/shell.ts`: `glassRun`, `gypsumRun`, the film is a texture with bands at fixed heights). A partition keeps the wall's thickness for collisions and rules. The selected wall stands at full height in the cut-away view.
 - **Cable points**: `Design.points` (`{ id, x, z, wall?, r? }`), placed with `pointSpot` in `src/model/points.ts` (floor on the 5 cm grid, or the face of a wall within 0.3 m; never on glass or across a door), drawn by `src/three/points.ts` as fixed-size red pins that show through furniture. They block nothing and are not in the quotation table.
-- Designs live in the browser only (localStorage). No accounts, no server storage yet.
+- Designs live in the browser (localStorage) while the customer works. No accounts yet.
+- **Saved quotations** (`api/quotes.ts`, one self-contained file: it imports nothing of ours). Downloading a quotation needs name, company, city and phone (`src/quote/lead.ts`; the server checks again). It then POSTs the design (without `boq`) and the lead: `designs/<id>.json` holds the design and nothing personal, `leads/<day>-<number>-<x>.json` holds the customer's details. Storage is a **private** Vercel Blob store (`BLOB_STORE_ID` or `BLOB_READ_WRITE_TOKEN`, set by Vercel); with `npm run dev` it is the git-ignored folder `.data/`. The PDF gets a QR code for `/?d=<id>`; `SavedLink` in `App.tsx` opens it and asks before replacing a design already in the browser. If the save fails the PDF is still made, without the code. Leads are read as CSV at `/api/quotes?leads=csv&key=…` and only with env `LEADS_KEY` (12+ characters). Never log or commit lead data.
+- **Quotation PDF** (`src/quote/pdf.ts`): 3D picture and 2D layout side by side, item table, totals, notes, then the layout plan on its own last page. The 2D layout is a list of plain shapes in metres from `planDrawing` (`src/quote/plan2d.ts`), painted with `paintPlan`; it is not the 2D editor's canvas. The PDF's built-in font has no ₹, ′ or ″: write INR, ft and in.
 
 ## Roadmap (from the client review of 4 Dec 2026)
 
@@ -61,7 +63,7 @@ Full list, decisions and open questions: [`docs/roadmap/README.md`](docs/roadmap
 | 7 | Read furniture blocks from the customer's CAD layout and place the closest Burosys products | [cad-furniture-import.md](docs/roadmap/cad-furniture-import.md) | **Phase 1 built and live**: a DXF opens with rooms, doors and furniture already placed. Left to do: review panel |
 | 1–4 | Space-planning rules: seat-to-wall, back-to-back, door clearance, aisles | [clearance-rules.md](docs/roadmap/clearance-rules.md) | **Built** (see §12 of the plan): rules in 3D, Layout check, 2D furniture and Measure tool. Left to do: route check for main aisles, zones in 2D |
 | 5 | Turn a wall into a glass or gypsum partition | [README, item 5](docs/roadmap/README.md) | **Built**: click a wall in 3D, choose Wall, Glass or Gypsum in the Finishes tab. Glass follows the client's reference picture (black frame, frosted band). Quoted by the running metre, on request |
-| 14 | 2D layout and QR code in the quotation PDF | — | Next (shares the 2D furniture layer with item 4) |
+| 14 | 2D layout and QR code in the quotation PDF | [README, item 14](docs/roadmap/README.md) | **Built**: 2D layout beside the 3D picture and on its own page; a QR code reopens the design. Needs the Blob store set up in Vercel |
 | 6 | Cable junction points (red dots), later wire animation | [README, item 6](docs/roadmap/README.md) | **Built**: the Cable point tool drops red points on the floor or on a wall. Left to do: the wire animation |
 | 11 | Friendly chat while the plan is read; style suggestions by industry | [later-features.md](docs/roadmap/later-features.md#item-11-waiting-time-chat-and-styles-with-item-12-colours-by-industry) | Later |
 | 12 | Colour suggestions by industry | [later-features.md](docs/roadmap/later-features.md#item-11-waiting-time-chat-and-styles-with-item-12-colours-by-industry) | Later, with 11 |
@@ -71,4 +73,4 @@ Full list, decisions and open questions: [`docs/roadmap/README.md`](docs/roadmap
 | 8 | Any CAD format (DWG) | in the CAD plan | **Built**: DWG (R14 to 2018 formats) and DXF (text and binary) open the same way. The client's own DWG reads as the same drawing as their DXF; also trialled on 11 real AutoCAD files. See §12 of the plan for what is untested |
 | 16, 17 | Voice control, VR | — | Ideas only |
 
-Also open from the earlier review: lead capture on the quotation (name, company, city, **phone**), protecting the plan reader from abuse, analytics.
+From the earlier review: lead capture on the quotation is **built** (name, company, city and phone are required; leads download as CSV; left to do: an alert to sales for each new lead). Still open: protecting the plan reader from abuse, analytics.
