@@ -21,6 +21,18 @@ test('walls: shared edge becomes one interior wall, outline is exterior', () => 
   const top = w.find(s => s.hz && s.c === 0 && s.a0 === 0)!; assert.equal(top.nOut, -1);
 });
 
+test('walls: a door fits on a short wall (a toilet cubicle), and keeps 0.2 m of wall each side on a long one', () => {
+  const door = (len: number) => {
+    const plan: Plan = { height: 2.9, rooms: [{ id: 'a', name: 'A', type: 'open', rects: [[0, 0, 6, 4]] }, { id: 'c', name: 'C', type: 'utility', rects: [[0, 4, len, 5.2]] }], openings: [{ id: 'd', kind: 'door', hz: true, c: 4, u: len / 2, w: 0.6 }] };
+    return deriveWalls(plan).find(s => s.hz && s.c === 4 && s.a0 === 0)!.ops[0];
+  };
+  const short = door(0.75);
+  assert.ok(Math.abs(short.w - 0.55) < 1e-9 && Math.abs(short.s - 0.1) < 1e-9, 'a 0.6 m door on a 0.75 m wall is 0.55 m wide');
+  const long = door(1.2);
+  assert.ok(Math.abs(long.w - 0.6) < 1e-9 && Math.abs(long.s - 0.3) < 1e-9);
+  assert.equal(door(0.55), undefined, 'no room for a door at all');
+});
+
 test('walls: an L-shaped room has no wall between its two rectangles', () => {
   const L: Plan = { height: 2.9, rooms: [{ id: 'l', name: 'L', type: 'open', rects: [[0, 0, 6, 3], [0, 3, 3, 6]] }], openings: [] };
   const w = deriveWalls(L);

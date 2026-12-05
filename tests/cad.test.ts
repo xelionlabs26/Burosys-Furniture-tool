@@ -232,6 +232,25 @@ test('windows and entrances in the outer wall do not drain the floor', () => {
   near(area, 20 * 12 - 0.1 * 12, 6);
 });
 
+test('a small space with a door is a room (a toilet cubicle); the same space with no door is a shaft', () => {
+  const { cad, a, toPlan } = office([
+    // a cubicle 1.1 m by 1.5 m in the top right corner, with a 0.7 m door in its lower wall
+    line(W, 18.9, 10.5, 18.9, 12), line(W, 18.9, 10.5, 19.1, 10.5), line(W, 19.8, 10.5, 20, 10.5), arc('A-DOOR', 19.1, 10.5, 0.7, 0, 90),
+    // the same box in the bottom right corner, closed all round
+    line(W, 18.9, 0, 18.9, 1.5), line(W, 18.9, 1.5, 20, 1.5),
+  ]);
+  const plan = readRooms(cad, a, toPlan)!;
+  assert.equal(plan.rooms.length, 3);
+  const size = (r: typeof plan.rooms[number]) => r.rects.reduce((t, q) => t + (q[2] - q[0]) * (q[3] - q[1]), 0);
+  const cubicle = [...plan.rooms].sort((p, q) => size(p) - size(q))[0];
+  near(size(cubicle), 1.1 * 1.5, 0.2);
+  near(cubicle.rects[0][0], 19.1, 0.06); near(cubicle.rects[0][1], 0.2, 0.06);
+  assert.equal(plan.openings.length, 2);
+  // nothing was traced inside the closed box: no room reaches into the bottom right corner
+  const [sx, sz] = toPlan(19.45, 0.75);
+  assert.ok(!plan.rooms.some(r => r.rects.some(q => sx > q[0] && sx < q[2] && sz > q[1] && sz < q[3])));
+});
+
 test('a drawing whose walls do not enclose rooms is not trusted', () => {
   const cad = openCad(dxf({ header: { $INSUNITS: 6 }, ents: [line(W, 0, 0, 20, 0), line(W, 0, 0, 0, 12), line(W, 6, 0, 6, 5), line(W, 0, 6, 9, 6), line(W, 12, 2, 18, 2)] })), { a, toPlan } = planOf(cad);
   assert.equal(readRooms(cad, a, toPlan), null);
