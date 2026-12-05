@@ -14,7 +14,6 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
-    "dxf-parser": "^1.1.2",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.9",
     "n8ao": "^2.1.0",

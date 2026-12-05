@@ -25,7 +25,7 @@ npm run thumbs            # catalogue pictures for every model (needs Playwright
 
 - Work on a feature branch. **Merge to `main` only when Nitish says "merge"**: `main` is the live site the client looks at.
 - Every change: `npm test` and `npm run build` pass, and the change is checked in the running app (Playwright against `npm run dev`; in dev the page exposes `window.__planner = { engine, store }` for scripted checks, and `window.burosysThumbs()`).
-- Ask before adding a new npm dependency. Prefer what is already in `node_modules` (meshoptimizer, three addons, dxf-parser, pdfjs-dist, jspdf).
+- Ask before adding a new npm dependency. Prefer what is already in `node_modules` (meshoptimizer, three addons, pdfjs-dist, jspdf).
 - User-facing text: plain English, short sentences, no jargon. Show clearances in metres and feet, e.g. "1.07 m (3′6″)".
 - Do not put client people's names, phone numbers or emails in the repository.
 - Real customer drawings are confidential. Keep them in `samples/` (git-ignored) and never commit them; tests that use them skip when the folder is empty.
@@ -52,7 +52,7 @@ Full list, decisions and open questions: [`docs/roadmap/README.md`](docs/roadmap
 
 | # | Item | Plan | Status |
 |---|---|---|---|
-| 7 | Read furniture blocks from the customer's CAD layout and place the closest Burosys products | [cad-furniture-import.md](docs/roadmap/cad-furniture-import.md) | **Phase 1 built** (on the feature branch): a DXF opens with rooms, doors and furniture already placed. Left to do: review panel, 2D furniture, DWG |
+| 7 | Read furniture blocks from the customer's CAD layout and place the closest Burosys products | [cad-furniture-import.md](docs/roadmap/cad-furniture-import.md) | **Phase 1 built and live**: a DXF opens with rooms, doors and furniture already placed. Left to do: review panel, 2D furniture, DWG |
 | 1–4 | Space-planning rules: seat-to-wall, back-to-back, door clearance, aisles | [clearance-rules.md](docs/roadmap/clearance-rules.md) | Planned; values decided 5 Dec |
 | 5 | Turn a wall into a glass or gypsum partition | — | Next |
 | 14 | 2D layout and QR code in the quotation PDF | — | Next (shares the 2D furniture layer with item 4) |

@@ -1,6 +1,6 @@
 # Build plan: furniture from the customer's CAD layout (item 7, with 8 and 9)
 
-Status: **phase 1 built on 5 Dec 2026** (feature branch, not yet on `main`). The client's layout arrived as DXF on 5 Dec 2026; §2 holds what it shows.
+Status: **phase 1 built and merged on 5 Dec 2026**. The client's layout arrived as DXF on 5 Dec 2026; §2 holds what it shows.
 
 **What is built.** Uploading a DXF opens the plan with rooms, doors, room names and furniture read from the drawing, with no AI call; "Build 3D view" shows the office already furnished. On the client's reference layout: main floor 16 rooms, 23 doors, 111 pieces (71 of 84 drawn chairs; the rest are the seat-width gap in Q10); mezzanine 6 rooms, 4 doors, 82 pieces (53 of 55 chairs). Code: `src/ingest/cad/`; tests: `tests/cad.test.ts` (synthetic drawings written by `tests/helpers/dxf.ts`, plus real files from `samples/` when present).
 
@@ -10,7 +10,7 @@ Status: **phase 1 built on 5 Dec 2026** (feature branch, not yet on `main`). The
 - No Web Worker: the client's 5.4 MB file reads in about a second.
 - `cad-blocks.ts` (block-name synonyms) was not needed: chairs are recognised by size and by the desks they face.
 
-**Still to do.** The review panel with "use instead" swaps (§7); furniture in the 2D editor (shared with items 4 and 14); zigzag-hatched storage with no note; a void or double-height area on a mezzanine reads as a room (delete it in the 2D editor); DWG (phase 2); removing the unused `dxf-parser` dependency (ask first).
+**Still to do.** The review panel with "use instead" swaps (§7); furniture in the 2D editor (shared with items 4 and 14); zigzag-hatched storage with no note; a void or double-height area on a mezzanine reads as a room (delete it in the 2D editor); DWG (phase 2). The `dxf-parser` package is no longer used and was removed.
 
 Burosys's own CAD blocks are **not needed**. Architects draw with their own block libraries, so a layout rarely contains a Burosys block. Matching works on the size and shape of whatever block the architect used, against the sizes already in `products.ts`.
 
@@ -72,7 +72,7 @@ The work happens in the browser. A DXF is already read there, and reading blocks
 | **3** | PDF and images: the AI reader also returns furniture boxes; user confirms. Uses the waiting-time chat (item 11) | Later |
 
 ### Why our own DXF reader, and not `dxf-parser`
-`dxf-parser` (used today to draw the DXF):
+`dxf-parser` (used before 5 Dec to draw the DXF; now removed):
 - drops ATTRIB (block attributes such as a product code);
 - drops the BLOCK_RECORD table and all xdata handles, so it **cannot recover dynamic-block names**;
 - wrongly treats "frozen in new viewports" as frozen.
