@@ -8,6 +8,7 @@ import { RULES, fmtLen } from '../model/rules.ts';
 import { useStore } from '../state/store.ts';
 import { Icon } from './icons.tsx';
 import { Wordmark } from './Wordmark.tsx';
+import { BoqDialog } from './BoqDialog.tsx';
 
 type Tool = 'select' | 'room' | OpeningKind | 'scale' | 'measure';
 type Sel = { k: 'room'; id: string; ri: number } | { k: 'op'; id: string } | null;
@@ -32,7 +33,8 @@ const TOOLS: { id: Tool; label: string; icon: string; tip: string }[] = [
 ];
 
 export function PlanEditor() {
-  const plan = useStore(s => s.design.plan), items = useStore(s => s.design.items), cablePoints = useStore(s => s.design.points), bg = useStore(s => s.bg), note = useStore(s => s.planNote);
+  const plan = useStore(s => s.design.plan), items = useStore(s => s.design.items), cablePoints = useStore(s => s.design.points), bg = useStore(s => s.bg), note = useStore(s => s.planNote), boq = useStore(s => s.design.boq);
+  const [boqOpen, setBoqOpen] = useState(false);
   const canUndo = useStore(s => s.past.length > 0), canRedo = useStore(s => s.future.length > 0);
   const { setPlan, setBg, enterStudio, undo, redo, reset, say } = useStore.getState();
   const [draft, setDraft] = useState<Plan | null>(null);
@@ -162,7 +164,7 @@ export function PlanEditor() {
   };
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).closest('input,select,textarea')) return;
+      if ((e.target as HTMLElement).closest('input,select,textarea') || boqOpen) return;
       if ((e.key === 'Delete' || e.key === 'Backspace') && sel) { e.preventDefault(); remove(); }
       else if (e.key === 'Escape') { setTool('select'); setMeas(null); }
       else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
@@ -198,6 +200,7 @@ export function PlanEditor() {
       <div className="ed-body">
         <aside className="ed-side">
           {note && <p className="note"><Icon name="info" size={16} /><span>{note}</span></p>}
+          {boq && <button className="btn sm wide" onClick={() => setBoqOpen(true)}><Icon name="list" size={16} />Bill of quantities from your drawing</button>}
           <div className="tools">
             {TOOLS.map(t => <button key={t.id} className={'tool' + (tool === t.id ? ' on' : '')} title={t.tip} onClick={() => { setTool(t.id); setMeas(null); }}><Icon name={t.icon} size={18} /><span>{t.label}</span></button>)}
           </div>
@@ -302,6 +305,7 @@ export function PlanEditor() {
           <div className="zoomer"><button onClick={() => setView(v => ({ ...v, k: Math.min(400, v.k * 1.25) }))} aria-label="Zoom in"><Icon name="plus" size={16} /></button><button onClick={() => setView(v => ({ ...v, k: Math.max(4, v.k / 1.25) }))} aria-label="Zoom out"><Icon name="minus" size={16} /></button></div>
         </div>
       </div>
+      {boqOpen && boq && <BoqDialog boq={boq} onClose={() => setBoqOpen(false)} />}
     </div>
   );
 }

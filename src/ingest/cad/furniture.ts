@@ -1,5 +1,6 @@
 import type { CadModel, Pt } from './dxf.ts';
-import { apply, blockBox, type Box, type Flat } from './geom.ts';
+import { apply, blockBox, insertXfs, type Box, type Flat } from './geom.ts';
+import type { BoqKind, BoqLine } from '../../model/types.ts';
 
 /**
  * Furniture from a CAD layout. Architects draw chairs as blocks, but desks, tables and storage are
@@ -31,6 +32,27 @@ export interface ImportReport {
   /** pieces placed at their drawn size because nothing in the catalogue is close */
   planning: number;
   bySku: Record<string, number>;
+  /** the bill of quantities: each type of furniture drawn, how many, and what was placed for it */
+  boq: BoqLine[];
+  /** every block placed on the plan and how many times, as AutoCAD's BCOUNT lists them */
+  blocks: { name: string; count: number }[];
+}
+
+/**
+ * Block references placed directly on the plan, counted by name: what BCOUNT gives for the same area.
+ * Blocks inside other blocks are not counted, and neither are dimension, hatch and table blocks.
+ */
+export function blockCounts(model: CadModel, area: Box): { name: string; count: number }[] {
+  const n = new Map<string, number>(), boxes = new Map<string, Box | null>();
+  for (const e of model.entities) {
+    if (e.type !== 'INSERT' || /^\*[DXT]/i.test(e.name!)) continue;
+    const l = model.layers.get(e.layer); if (l && (l.frozen || l.off)) continue;
+    const b = model.blocks.get(e.name!); if (!b || b.xref) continue;
+    // a block is on the plan when the middle of its line work is: its insertion point can be far from what it draws
+    const bx = blockBox(model, b.name, boxes), mid: Pt = bx ? [(bx.x0 + bx.x1) / 2, (bx.y0 + bx.y1) / 2] : b.base;
+    for (const m of insertXfs(e, b.base)) { const p = apply(m, mid); if (p[0] >= area.x0 && p[0] <= area.x1 && p[1] >= area.y0 && p[1] <= area.y1) n.set(e.name!, (n.get(e.name!) ?? 0) + 1); }
+  }
+  return [...n].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 }
 
 const FURN = /furn|fur[-_ ]|chair|seat|desk|table|workst|sofa/i;
@@ -187,13 +209,14 @@ export function findFurniture(model: CadModel, flat: Flat, area: Box, u: number,
   }
 
   /* 7. shapes to catalogue pieces */
-  const placed: Placed[] = [], report: ImportReport = { chairsDrawn: seats.length, chairsPlaced: 0, shapes: 0, skipped: 0, shortRows: [], planning: 0, bySku: {} };
+  const placed: Placed[] = [], report: ImportReport = { chairsDrawn: seats.length, chairsPlaced: 0, shapes: 0, skipped: 0, shortRows: [], planning: 0, bySku: {}, boq: [], blocks: blockCounts(model, area) };
   const put = (sku: string, c: V, front: V, kind: PieceKind) => { placed.push({ sku, x: c[0], y: c[1], front: Math.atan2(front[1], front[0]), kind }); report.bySku[sku] = (report.bySku[sku] ?? 0) + 1; };
   const chair = catalog.find(p => p.tuck && p.cat === 'task') ?? catalog.find(p => p.tuck);
   const done = new Set<Chair>();
-  const putChair = (c: V, front: V) => { if (chair) { put(chair.sku, c, front, 'chair'); report.chairsPlaced++; } };
+  const sat = new Set<Chair>();
+  const putChair = (c: V, front: V, ch: Chair) => { if (chair) { put(chair.sku, c, front, 'chair'); report.chairsPlaced++; sat.add(ch); } };
   /** keep a drawn chair where it is, squared up to the desk when it is only slightly turned */
-  const keep = (ch: Chair, toward?: V) => { if (done.has(ch)) return; done.add(ch); putChair(ch.c, toward && dot(toward, ch.front) > 0.9 ? toward : ch.front); };
+  const keep = (ch: Chair, toward?: V) => { if (done.has(ch)) return; done.add(ch); putChair(ch.c, toward && dot(toward, ch.front) > 0.9 ? toward : ch.front, ch); };
   /** local product point (x, z) for a piece at c whose +z points along `front` */
   const at = (c: V, front: V, x: number, z: number): V => [c[0] - front[1] * x + front[0] * z, c[1] + front[0] * x + front[1] * z];
   /** seat the drawn chairs at a piece's chair places, nearest first; returns how many found a place */
@@ -205,20 +228,22 @@ export function findFurniture(model: CadModel, flat: Flat, area: Box, u: number,
       if (done.has(ch)) continue;
       let best = -1, bd = Infinity; slots.forEach((s, i) => { const d = len(sub(s.c, ch.c)); if (s.free && d < bd) { bd = d; best = i; } });
       if (best < 0 || bd > 1.6) continue;
-      slots[best].free = false; done.add(ch); putChair(slots[best].c, slots[best].dir); n++;
+      slots[best].free = false; done.add(ch); putChair(slots[best].c, slots[best].dir, ch); n++;
     }
     return n;
   };
   const generic = (kind: string, s: Shape, extra = '') => { report.planning++; return `cad-${kind}-${mm(s.w)}x${mm(s.d)}${extra}`; };
   const neg = (v: V): V => [-v[0], -v[1]];
 
-  for (const s of all) {
+  /** place what one drawn shape stands for; returns what it was read as */
+  const one = (s: Shape): BoqKind => {
+    const from = placed.length;
     const nA = s.A.length, nB = s.B.length, nE = s.E.length, n = nA + nB + nE;
     if (s.round) {
-      if (!n && s.w > 1.6) { report.skipped++; continue; }
+      if (!n && s.w > 1.6) { report.skipped++; return 'other'; }
       const p = catalog.find(q => q.round && Math.abs(q.w - s.w) <= 0.15);
       put(p ? p.sku : `cad-round-${mm(s.w)}`, s.c, [0, -1], 'round'); if (!p) report.planning++;
-      report.shapes++; s.A.forEach(ch => keep(ch)); continue;
+      report.shapes++; s.A.forEach(ch => keep(ch)); return 'round';
     }
     if (!n) {
       if (s.note) {
@@ -233,7 +258,7 @@ export function findFurniture(model: CadModel, flat: Flat, area: Box, u: number,
         const back = wallGap(s.c, s.b) <= wallGap(s.c, neg(s.b)) ? s.b : neg(s.b);
         if (p && Math.abs(p.w - s.w) <= 0.4) { put(p.sku, s.c, neg(back), 'sofa'); report.shapes++; } else report.skipped++;
       } else report.skipped++;
-      continue;
+      return s.note ? 'storage' : placed.length > from ? 'sofa' : 'other';
     }
     report.shapes++;
     const both = nA > 0 && nB > 0;
@@ -252,7 +277,7 @@ export function findFurniture(model: CadModel, flat: Flat, area: Box, u: number,
         mine.forEach(ch => done.add(ch));
         if (got < n) report.shortRows.push({ drawn: n, placed: got, sku: best.p.sku });
       } else { put(generic('desk', s), s.c, front, 'desk'); mine.forEach(ch => keep(ch, neg(front))); }
-      continue;
+      return 'run';
     }
     // a meeting table is one shape with people at its ends, or wide, or in a room named for meetings
     const meeting = !pairOf.has(s) && (nE > 0 || (both && s.d >= 0.9 && (s.d > 1.35 || nearLabel(s.c, 3.5, MEET))));
@@ -267,7 +292,7 @@ export function findFurniture(model: CadModel, flat: Flat, area: Box, u: number,
         [...s.A, ...s.B].forEach(ch => done.add(ch));
         if (got < n) report.shortRows.push({ drawn: n, placed: got, sku: p.sku });
       } else { put(generic('table', s), s.c, front, 'desk'); [...s.A, ...s.B].forEach(ch => keep(ch)); }
-      continue;
+      return 'sharing';
     }
     if (!meeting && both && Math.min(nA, nB) === 1 && s.d <= 1.0) {
       // one person on one side, visitors on the other: a cabin table
@@ -277,7 +302,7 @@ export function findFurniture(model: CadModel, flat: Flat, area: Box, u: number,
         put(p.sku, c, front, 'cabin'); fill(p, c, front, mine); mine.forEach(ch => done.add(ch));
       } else { put(generic('desk', s), s.c, front, 'cabin'); mine.forEach(ch => keep(ch, neg(front))); }
       theirs.forEach(ch => keep(ch, front)); s.E.forEach(ch => keep(ch));
-      continue;
+      return 'cabin';
     }
     // a table with people round it
     const p = catalog.filter(q => q.cat === 'tables' && !q.round).sort((x, y) => Math.abs(x.w - s.w) + Math.abs(x.d - s.d) - Math.abs(y.w - s.w) - Math.abs(y.d - s.d))[0];
@@ -285,8 +310,28 @@ export function findFurniture(model: CadModel, flat: Flat, area: Box, u: number,
       put(p.sku, s.c, front, 'meeting'); const got = fill(p, s.c, front, [...s.A, ...s.B, ...s.E]); [...s.A, ...s.B, ...s.E].forEach(ch => done.add(ch));
       if (got < n) report.shortRows.push({ drawn: n, placed: got, sku: p.sku });
     } else { put(generic('table', s), s.c, front, 'meeting'); s.A.forEach(ch => keep(ch, neg(s.b))); s.B.forEach(ch => keep(ch, s.b)); s.E.forEach(ch => keep(ch)); }
+    return 'meeting';
+  };
+  const lines = new Map<string, BoqLine>();
+  for (const s of all) {
+    const from = placed.length, planning = report.planning, drawn = [...s.A, ...s.B, ...s.E];
+    const kind = one(s), skus = placed.slice(from).filter(p => p.kind !== 'chair').map(p => p.sku);
+    const fit: BoqLine['fit'] = !skus.length ? 'none' : report.planning > planning ? 'drawn' : 'match', w = mm(s.w), d = mm(s.round ? s.w : s.d);
+    // one line per type: same reading, size, block, people and products
+    const key = [kind, w, d, s.fromBlock ?? '', drawn.length, [...new Set(skus)].sort().join('+')].join('|');
+    const l = lines.get(key) ?? lines.set(key, { kind, w, d, ...(s.fromBlock ? { block: s.fromBlock } : {}), qty: 0, seats: drawn.length, placed: {}, fit }).get(key)!;
+    l.qty++; for (const k of skus) l.placed[k] = (l.placed[k] ?? 0) + 1;
+    const left = drawn.filter(ch => !sat.has(ch)).length; if (left) l.unseated = (l.unseated ?? 0) + left;
   }
   // chairs with no desk: waiting areas, training rows
   for (const ch of seats) if (!ch.shape) keep(ch);
+  const byBlock = new Map<string, Chair[]>();
+  for (const ch of seats) (byBlock.get(ch.name) ?? byBlock.set(ch.name, []).get(ch.name)!).push(ch);
+  for (const [name, list] of byBlock) {
+    const n = list.filter(ch => sat.has(ch)).length;
+    lines.set('chair|' + name, { kind: 'chair', w: mm(list[0].w), d: mm(list[0].d), block: name, qty: list.length, seats: 1, placed: chair && n ? { [chair.sku]: n } : {}, fit: n ? 'match' : 'none' });
+  }
+  const ORDER: BoqKind[] = ['run', 'sharing', 'cabin', 'desk', 'meeting', 'round', 'storage', 'sofa', 'chair', 'other'];
+  report.boq = [...lines.values()].sort((p, q) => ORDER.indexOf(p.kind) - ORDER.indexOf(q.kind) || q.qty - p.qty || q.w - p.w);
   return { placed, report };
 }

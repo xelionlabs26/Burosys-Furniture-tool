@@ -10,7 +10,9 @@ Status: **phase 1 built and merged on 5 Dec 2026**. The client's layout arrived 
 - No Web Worker: the client's 5.4 MB file reads in about a second.
 - `cad-blocks.ts` (block-name synonyms) was not needed: chairs are recognised by size and by the desks they face.
 
-**Still to do.** The review panel with "use instead" swaps (§7); furniture in the 2D editor (shared with items 4 and 14); zigzag-hatched storage with no note; a void or double-height area on a mezzanine reads as a room (delete it in the 2D editor); DWG (phase 2). The `dxf-parser` package is no longer used and was removed.
+**Added 5 Dec 2026 (items 8 and 9).** The bill of quantities (§6 step 12, §7): `report.boq` and `report.blocks` from `findFurniture`, shown by `BoqDialog` with a CSV download. On the reference layout: main floor 27 lines (84 chairs of one block, 71 placed) and 16 shapes nothing was placed for; 134 top-level block references of 16 blocks. The chair count (84) is higher than the top-level count of that block (76) because some chairs sit inside group blocks; BCOUNT reports the 76. Binary DXF is read by `pairsOfBinary` in `dxf.ts` (tested against our own writer, not yet against a file saved by a CAD program).
+
+**Still to do.** The review panel with "use instead" swaps (§7); furniture in the 2D editor (shared with items 4 and 14); zigzag-hatched storage with no note; a void or double-height area on a mezzanine reads as a room (delete it in the 2D editor); a bill of quantities per room; DWG (phase 2, needs the `acad-ts` dependency approved). The `dxf-parser` package is no longer used and was removed.
 
 Burosys's own CAD blocks are **not needed**. Architects draw with their own block libraries, so a layout rarely contains a Burosys block. Matching works on the size and shape of whatever block the architect used, against the sizes already in `products.ts`.
 

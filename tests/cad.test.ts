@@ -2,12 +2,14 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { PRODUCT, PRODUCTS, cadProduct } from '../src/catalog/products.ts';
-import { cleanText, decodeDxf, parseDxf } from '../src/ingest/cad/dxf.ts';
+import { cleanText, decodeDxf, dwgVersion, isBinaryDxf, parseDxf } from '../src/ingest/cad/dxf.ts';
 import { blockBox, boxOf, declaredUnit, flatten } from '../src/ingest/cad/geom.ts';
+import { blockCounts } from '../src/ingest/cad/furniture.ts';
+import { boqCsv, boqNote, boqTotals } from '../src/quote/boq.ts';
 import { openCad, readPlanContents, readRooms, type CadDrawing, type CatalogItem } from '../src/ingest/cad/index.ts';
 import { nameRooms, parseLabel } from '../src/ingest/cad/labels.ts';
 import { keepInRooms, regularize } from '../src/model/planTools.ts';
-import { arc, circle, dxf, insert, line, poly, rect, text } from './helpers/dxf.ts';
+import { arc, binary, circle, dxf, insert, line, poly, rect, text } from './helpers/dxf.ts';
 
 const near = (a: number, b: number, tol = 0.01) => assert.ok(Math.abs(a - b) <= tol, `${a} is not within ${tol} of ${b}`);
 const catalog = PRODUCTS.filter(p => !p.hidden) as CatalogItem[];
@@ -264,8 +266,77 @@ test('a piece drawn against a wall is moved the little way into its room', () =>
 
 /* ───── real drawings (kept out of the repository; skipped when there are none) ───── */
 
+test('a binary DXF reads the same as the text one, in both the old and the new byte layout', () => {
+  const src = dxf({ header: { $INSUNITS: 4, $LUNITS: 2 }, layers: { HIDDEN: 1 }, blocks: [CHAIR], ents: [...SHELL, rect(F, 1, 1, 3.4, 1.6), ch(1.6, 1.95, 180), insert(F, 'CH1', 3, 1, { cols: 3, dc: 1.5, flip: true }), circle(F, 15.25, 6.5, 0.6), text('A-TEXT', 4, 9, 'MEETING ROOM\\P12\' x 10\'')] });
+  const want = parseDxf(src);
+  assert.ok(want.entities.length > 10 && want.blocks.size === 1);
+  for (const wide of [true, false]) {
+    const bytes = binary(src, wide);
+    assert.ok(isBinaryDxf(bytes));
+    assert.deepEqual(parseDxf(bytes), want, wide ? 'two-byte group codes' : 'one-byte group codes');
+  }
+  // the bytes of a text DXF are read as text
+  assert.deepEqual(parseDxf(new TextEncoder().encode(src)), want);
+});
+
+test('a DWG is recognised by how it starts, whatever the file is called', () => {
+  const head = (s: string) => new Uint8Array([...new TextEncoder().encode(s), 0, 0, 0, 0, 0, 0]);
+  assert.equal(dwgVersion(head('AC1032')), 'AC1032');
+  assert.equal(dwgVersion(head('AC1015')), 'AC1015');
+  assert.equal(dwgVersion(new TextEncoder().encode(dxf({ ents: SHELL }))), null);
+  assert.equal(dwgVersion(binary(dxf({ ents: SHELL }))), null);
+});
+
+test('bill of quantities: each type drawn is one line, with its count and what was placed for it', () => {
+  const { furniture: { items, report } } = office([
+    // two equal rows of two people, one sharing desk of four, and a shape nobody sits at
+    rect(F, 1, 1, 3.4, 1.6), ch(1.6, 1.95, 180), ch(2.8, 1.95, 180),
+    rect(F, 1, 7, 3.4, 7.6), ch(1.6, 7.95, 180), ch(2.8, 7.95, 180),
+    rect(F, 5, 3, 7.4, 4.2), ch(5.6, 4.55, 180), ch(6.8, 4.55, 180), ch(5.6, 2.65, 0), ch(6.8, 2.65, 0),
+    rect(F, 14, 8, 15.5, 8.45),
+  ]);
+  const of = (k: string) => report.boq.filter(l => l.kind === k);
+  assert.deepEqual(of('run'), [{ kind: 'run', w: 2400, d: 600, qty: 2, seats: 2, placed: { 'flexi-linear-2': 2 }, fit: 'match' }]);
+  assert.deepEqual(of('sharing'), [{ kind: 'sharing', w: 2400, d: 1200, qty: 1, seats: 4, placed: { 'flexi-sharing-4': 1 }, fit: 'match' }]);
+  assert.deepEqual(of('chair'), [{ kind: 'chair', w: 500, d: 550, block: 'CH1', qty: 8, seats: 1, placed: { echo: 8 }, fit: 'match' }]);
+  assert.deepEqual(of('other'), [{ kind: 'other', w: 1500, d: 450, qty: 1, seats: 0, placed: {}, fit: 'none' }]);
+  assert.deepEqual(report.boq.map(l => l.kind), ['run', 'sharing', 'chair', 'other'], 'desks first, chairs after, unknown shapes last');
+  assert.deepEqual(report.blocks, [{ name: 'CH1', count: 8 }]);
+  // the lines add up to what was placed
+  const boq = { file: 'office.dxf', lines: report.boq, blocks: report.blocks }, t = boqTotals(boq);
+  assert.deepEqual({ pieces: t.pieces, chairs: t.chairs, seatsPlaced: t.seatsPlaced, unknown: t.unknown }, { pieces: 3, chairs: 8, seatsPlaced: 8, unknown: 1 });
+  assert.equal(t.products.reduce((a, p) => a + p.qty, 0), items.length);
+  const csv = boqCsv(boq).split('\r\n');
+  const row = (start: string) => csv.find(l => l.startsWith(start)) ?? '';
+  assert.ok(row('"Workstation row, people on one side",,2400,600,2,2,').includes('2 × ' + PRODUCT['flexi-linear-2'].name));
+  assert.ok(row('Chair,CH1,500,550,8,,').includes('8 × ' + PRODUCT.echo.name));
+  assert.ok(csv.includes('CH1,,,,8'), 'the block count is in the file too');
+});
+
+test('bill of quantities: a piece nothing in the catalogue is close to is listed at its drawn size', () => {
+  // a 3.2 × 1.2 m table with people all round it
+  const { furniture: { report } } = office([rect(F, 4, 4, 7.2, 5.2), ch(4.6, 5.55, 180), ch(5.6, 5.55, 180), ch(6.6, 5.55, 180), ch(4.6, 3.65), ch(5.6, 3.65), ch(6.6, 3.65), ch(3.65, 4.6, 270), ch(7.55, 4.6, 90)]);
+  const [table] = report.boq;
+  assert.deepEqual({ kind: table.kind, w: table.w, d: table.d, seats: table.seats, fit: table.fit, placed: table.placed }, { kind: 'meeting', w: 3200, d: 1200, seats: 8, fit: 'drawn', placed: { 'cad-table-3200x1200': 1 } });
+  assert.match(boqNote(table), /drawn size/);
+});
+
+test('block count: blocks placed on the plan are counted as BCOUNT does, grids included', () => {
+  const GROUP = { name: 'PAIR', ents: [insert('0', 'CH1', 0, 0), insert('0', 'CH1', 1, 0)] };
+  const cad = openCad(dxf({ header: { $INSUNITS: 6 }, layers: { HIDDEN: 1 }, blocks: [CHAIR, GROUP], ents: [...SHELL, insert(F, 'CH1', 1, 1), insert(F, 'CH1', 3, 1, { cols: 3, dc: 1 }), insert(F, 'PAIR', 5, -5), insert('HIDDEN', 'CH1', 8, 8), insert(F, 'CH1', 500, 500)] }));
+  // the frozen layer, the chairs inside the group and the copy far outside the plan do not count
+  assert.deepEqual(blockCounts(cad.model, { x0: -1, y0: -1, x1: 21, y1: 13 }), [{ name: 'CH1', count: 4 }, { name: 'PAIR', count: 1 }]);
+});
+
 const SAMPLES = new URL('../samples/', import.meta.url);
 const drawings = existsSync(SAMPLES) ? readdirSync(SAMPLES).filter(f => f.toLowerCase().endsWith('.dxf')) : [];
+test('real layouts: saved as binary DXF they read the same', { skip: drawings.length ? false : 'no drawings in samples/' }, () => {
+  for (const f of drawings) {
+    const text = decodeDxf(new Uint8Array(readFileSync(new URL(f, SAMPLES)))).replace(/\r\n/g, '\n');
+    assert.deepEqual(parseDxf(binary(text)), parseDxf(text), f);
+  }
+});
+
 test('real layouts: plans are found, and nearly all furniture lands inside a room', { skip: drawings.length ? false : 'no drawings in samples/' }, () => {
   for (const name of drawings) {
     const cad = openCad(decodeDxf(readFileSync(new URL(name, SAMPLES))));

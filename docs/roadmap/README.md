@@ -32,8 +32,8 @@ Next demo: Tuesday 8 or Wednesday 9 Dec 2026. The client said "UX first, then UI
 
 ### D. Reading the customer's CAD layout (plan: `cad-furniture-import.md`)
 7. **Furniture blocks.** Detect the furniture blocks in an uploaded CAD layout and place the closest Burosys product by size, over the drawing. Start with the 2–3 product types that have 3D models today, then scale to about 50.
-8. **Any CAD format.** AutoCAD, BricsCAD, different versions; convert as needed. Today DXF is read and DWG is refused.
-9. **Bill of quantities.** Count each furniture type in the drawing.
+8. **Any CAD format.** AutoCAD, BricsCAD, different versions; convert as needed. **Part built 5 Dec 2026:** DXF is read in every version, as text or binary (the two ways CAD programs save it). DWG is still refused, with a message that says how to save a DXF; a DWG is recognised by its content, so a wrongly named file gets the same message. Reading DWG needs a library (`@node-projects/acad-ts`, MIT, loaded only for DWG files) and a trial on real DWG files: waiting for Nitish's OK to add it.
+9. **Bill of quantities.** Count each furniture type in the drawing. **Built 5 Dec 2026:** opening a DXF with furniture gives "Bill of quantities from your drawing" (a button in the 2D editor and under the quotation button in 3D). It lists each type drawn (workstation rows, cabin tables, meeting tables, storage, sofas, chairs by block) with its size, how many, the seats at each and the Burosys product placed, then the products as totals, the shapes nothing was placed for, and every block on the plan as AutoCAD's BCOUNT counts them. It downloads as CSV for Excel. It is a count of the drawing as opened; the quotation counts what is on the plan now. Not built: a count per room, and the check against the client's own BCOUNT result (Q2).
 10. **Delete traced areas** such as a mezzanine. This already works in the 2D editor; check only.
 
 ### E. While the plan is being read (plan: `later-features.md`)

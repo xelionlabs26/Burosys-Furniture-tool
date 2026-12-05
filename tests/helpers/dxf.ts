@@ -27,3 +27,26 @@ export function dxf(d: Drawing): string {
     g(0, 'SECTION', 2, 'ENTITIES'), ...d.ents, g(0, 'ENDSEC', 0, 'EOF'),
   ].join('\n');
 }
+
+/**
+ * The same drawing as a binary DXF. `wide` writes two-byte group codes (release 13 and later);
+ * without it, codes are one byte and 255 marks a two-byte code, as release 12 wrote them.
+ */
+export function binary(textDxf: string, wide = true): Uint8Array {
+  const lines = textDxf.split('\n'), out: number[] = [...'AutoCAD Binary DXF\r\n\x1a\0'].map(c => c.charCodeAt(0));
+  const buf = new DataView(new ArrayBuffer(8));
+  const put = (n: number) => { for (let i = 0; i < n; i++) out.push(buf.getUint8(i)); };
+  for (let i = 0; i + 1 < lines.length; i += 2) {
+    const c = parseInt(lines[i], 10), v = lines[i + 1];
+    if (wide) { buf.setUint16(0, c, true); put(2); } else if (c >= 255) { out.push(255); buf.setUint16(0, c, true); put(2); } else out.push(c);
+    const k = c >= 1000 ? c - 1000 : c;
+    if (c === 1004 || (c >= 310 && c <= 319)) { const hex = v.trim(); out.push(hex.length / 2); for (let j = 0; j < hex.length; j += 2) out.push(parseInt(hex.slice(j, j + 2), 16)); }
+    else if (c === 1071 || (c >= 90 && c <= 99) || (c >= 420 && c <= 429) || (c >= 440 && c <= 459)) { buf.setInt32(0, parseInt(v, 10), true); put(4); }
+    else if (c >= 160 && c <= 169) { buf.setBigInt64(0, BigInt(v.trim()), true); put(8); }
+    else if (c >= 290 && c <= 299) out.push(parseInt(v, 10));
+    else if ((k >= 10 && k <= 59) || (c >= 110 && c <= 149) || (c >= 210 && c <= 239) || (c >= 460 && c <= 469)) { buf.setFloat64(0, parseFloat(v), true); put(8); }
+    else if ((k >= 60 && k <= 79) || (c >= 170 && c <= 179) || (c >= 270 && c <= 289) || (c >= 370 && c <= 389) || (c >= 400 && c <= 409)) { buf.setInt16(0, parseInt(v, 10), true); put(2); }
+    else { out.push(...new TextEncoder().encode(v), 0); }
+  }
+  return new Uint8Array(out);
+}

@@ -46,7 +46,8 @@ Both endpoints have a small per-instance rate limit. Before pointing real traffi
 | `src/model/` | Plan data, wall derivation, clean-up of detected plans, placement and collision rules, the planning rules (`rules.ts`: space behind seats, between back-to-back rows, at doors and in walkways), partitions (a wall built in glass or gypsum) and cable points (`points.ts`) |
 | `src/three/` | 3D engine: floors and walls, lighting, camera, picking, thumbnails, walkthrough (`walkthrough.ts`), product models (`models.ts`), the soft-focus and colour-grade pass (`post.ts`) |
 | `src/ingest/files.ts` | Image, PDF and DXF readers |
-| `src/ingest/cad/` | The CAD reader: DXF parsing, block transforms, finding the plans in a file, furniture matching, rooms and doors from wall lines, room labels |
+| `src/ingest/cad/` | The CAD reader: DXF parsing (text and binary), block transforms, finding the plans in a file, furniture matching and the bill of quantities, rooms and doors from wall lines, room labels |
+| `src/quote/boq.ts`, `src/ui/BoqDialog.tsx` | The bill of quantities of a CAD layout: table, totals and CSV download |
 | `src/ui/` | Start screen, 2D plan editor, 3D studio, quotation dialog |
 | `src/quote/` | Quotation maths and PDF |
 | `api/` | Plan reader (Claude) |
@@ -80,9 +81,10 @@ Step 2 is skipped for DXF files, whose line work is thin and whose scale is alre
 
 - Walls are horizontal or vertical. Angled and curved walls are approximated by rectangles.
 - One storey per plan. PDFs use page 1.
-- DWG is not read; customers are told to save as DXF or PDF.
+- DWG is not read yet; customers are told to save as DXF or PDF. A DWG is recognised by its content, so a wrongly named file gets the same message. Text and binary DXF are both read.
 - A DXF is read in the browser (`src/ingest/cad/`). Rooms and doors come from its wall lines when they close into rooms; otherwise a walls-only picture goes to the AI reader. Its real units set the scale.
 - Furniture in a DXF is matched to the catalogue by size and seats. Where the drawing seats people closer than our workstation sizes allow, fewer seats are placed and the difference is reported. Shapes with no close product are shown at the drawn size and priced on request.
+- A DXF with furniture also gives a **bill of quantities** ("Bill of quantities from your drawing" in the 2D editor and under the quotation button): each type drawn, its size, how many, the seats at each, and the Burosys product placed, plus a block count as AutoCAD's BCOUNT gives it. It can be downloaded as CSV. It is a count of the drawing as opened; the quotation counts what is on the plan now.
 - A file with several plans: the customer picks one. Furniture is not shown in the 2D editor yet (the drawing underneath shows it).
 - Designs are saved in the browser only (local storage). There are no accounts or shareable links.
 - Finish choices do not change the price.

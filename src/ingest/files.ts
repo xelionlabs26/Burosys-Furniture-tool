@@ -72,9 +72,14 @@ function drawStrokes(strokes: Stroke[], area: Box, side: number, pad: number, wa
   return { c, k };
 }
 
+const DWG_HELP = 'This is a DWG file, which we cannot open yet. In your CAD program choose File → Save As → DXF and upload that: AutoCAD, BricsCAD, ZWCAD and others all can. A PDF of the plan works too.';
+
 async function fromDxf(file: File, opts: ReadOptions): Promise<PlanImage> {
-  const { decodeDxf } = await import('./cad/dxf.ts'), { openCad, readPlanContents, readRooms, strokesOf } = await import('./cad/index.ts');
-  const cad = openCad(decodeDxf(new Uint8Array(await file.arrayBuffer())));
+  const { dwgVersion } = await import('./cad/dxf.ts'), { openCad, readPlanContents, readRooms, strokesOf } = await import('./cad/index.ts');
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  // a DWG saved with a .dxf name is still a DWG
+  if (dwgVersion(bytes)) throw new Error(DWG_HELP);
+  const cad = openCad(bytes);
   if (!cad.plans.length) throw new Error('This DXF has no line work we can read. Export the plan as PDF or an image instead.');
   let pick = 0;
   // offered in reading order: top row first, left to right
@@ -103,7 +108,7 @@ async function fromDxf(file: File, opts: ReadOptions): Promise<PlanImage> {
 
 export async function readPlanFile(file: File, opts: ReadOptions = {}): Promise<PlanImage> {
   const k = kindOf(file);
-  if (k === 'dwg') throw new Error('DWG files cannot be opened in the browser. In AutoCAD use “Save As → DXF” or plot to PDF, then upload that.');
+  if (k === 'dwg') throw new Error(DWG_HELP);
   if (!k) throw new Error('Please upload a JPG, PNG, PDF or DXF file.');
   if (file.size > 40 * 1024 * 1024) throw new Error('That file is larger than 40 MB. Export a smaller PDF or image.');
   return k === 'image' ? fromImage(file) : k === 'pdf' ? fromPdf(file) : fromDxf(file, opts);
