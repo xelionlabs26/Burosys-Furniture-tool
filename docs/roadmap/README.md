@@ -66,7 +66,7 @@ Sample office and "draw my own plan" on the home screen; lighting (not needed, f
 |---|---|---|
 | Q1 | The client's CAD layout (DWG/DXF) and the CAD blocks for the 2–3 products, as files | Item 7 |
 | Q2 | Ask the client to run `BCOUNT` in AutoCAD on that layout and send the result: it is the ground truth for testing block counts | Items 7, 9 |
-| Q3 | Seat-to-wall: 3 ft or 3.5 ft? Minimum aisle width? Should the rules **block** a placement or **warn** in red? | Items 1–4 |
+| Q3 | Seat-to-wall: 3 ft or 3.5 ft? Minimum aisle width? Should the rules **block** a placement or **warn** in red? Research (`clearance-rules.md` §9) suggests: 3′6″ for the chair alone; about 5′ where people also walk behind (4 ft is too tight for that); 6 ft back to back is the minimum, 6′6″ comfortable; aisles 3′–3′4″, main aisles 4′–5′. Block back-to-back, doors and seat-to-wall (Alt overrides); warn for the rest | Items 1–4 |
 | Q4 | Do the rules apply to cabin tables and meeting tables, or workstations only? | Items 1–3 |
 | Q5 | "Which glass? Not glass like that": which partition types? | Item 5 |
 | Q6 | The two websites the client shared in the Google Meet chat (a BOQ-from-drawings tool and a CAD API) | Items 7–9 |

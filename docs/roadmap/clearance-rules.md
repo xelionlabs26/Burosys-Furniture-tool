@@ -20,20 +20,29 @@ All values live in one place, `src/model/rules.ts` → `RULES`, in metres. The U
 
 | Key | Default | Feet | Meaning | Source / note |
 |---|---|---|---|---|
-| `seatToWall` | 1.07 | 3′6″ | Seat-side desk edge to any wall, or to the body of another piece (storage, a desk's back) | Client: 3–3.5 ft. *Confirm.* See research notes §9. |
-| `backToBack` | 1.83 | 6′0″ | Seat-side edge to seat-side edge when two people sit back to back | Client: 6 ft |
-| `doorDepth` | 1.22 | 4′0″ | Clear depth in front of a door, on every side that has a room | Client: 4 ft |
-| `doorSide` | 0.30 | 1′0″ | Extra clear width beyond each side of the door leaf | Latch-side manoeuvring space; see §9 |
-| `seatBesideDoor` | 0.60 | 2′0″ | A seat zone must stay this far (along the wall) from a door zone | Client: "not seated right next to the door" |
-| `minGap` | 0.90 | 3′0″ | Narrowest gap between two pieces that still counts as a walkway; smaller gaps (except pieces touching) are flagged | *Confirm* (client gave no value) |
+| `seatToWall` | 1.07 | 3′6″ | Seat-side desk edge to any wall, or to the body of another piece (storage, a desk's back) | Client: 3–3.5 ft. Research: 0.90–1.07 m for the chair alone; never below 0.76 m (§9). *Confirm.* |
+| `backToBack` | 1.83 | 6′0″ | Seat-side edge to seat-side edge when two people sit back to back | Client: 6 ft. Research: 1.80 m minimum, 2.0 m comfortable (§9) |
+| `doorDepth` | 1.22 | 4′0″ | Clear depth in front of a door, on every side that has a room. Never less than the door leaf's width, so the swing is always clear | Client: 4 ft. Matches the push side of a door; the pull side ideally gets 1.52 m (§9) |
+| `doorSide` | 0.30 | 1′0″ | Extra clear width beyond each side of the door leaf | Push-side value. The pull side wants 0.45–0.65 m once the swing is known (§9) |
+| `seatBesideDoor` | 0.60 | 2′0″ | A seat zone must stay this far (along the wall) from a door zone | Client: "not seated right next to the door". Comfort only: no code sets it |
+| `minGap` | 0.90 | 3′0″ | Narrowest gap between two pieces that still counts as a walkway. Smaller gaps are flagged, except pieces touching | Research: 0.90 m minimum, 1.0 m usual. The client's own drawing uses a 1.12 m (3′8″) passage. *Confirm* |
+| `mainAisle` | 1.20 | 3′11″ | Width of the main route from the entrance to every room door (route check, §11) | Research: 1.20 m minimum, 1.50 m preferred (§9). Phase 2 |
 | `touching` | 0.05 | — | Pieces closer than this are one cluster (modular pieces snapped together) | Existing snap tolerance |
 | `appliesTo` | `['workstations', 'desks', 'tables']` | — | Categories whose seats get rules 1–2 | *Confirm* (Q4) |
 
-Severity per rule, `RULES.severity`: `'block' | 'warn'`. Defaults until Q3 is answered:
-- `seat-wall`, `seat-piece`, `back-to-back`, `door`: **block**
-- `seat-door`, `aisle`: **warn**
+The door zone's depth is `max(doorDepth, leaf)`. The leaf is the opening width `w` when `w ≤ 1.2 m`, and `w / 2` for a wider opening (taken as a double door).
 
-A toggle **Planning rules: on/off** (like Snap) switches everything off for designers who must break a rule. Default on, saved with the other settings.
+Severity per rule, `RULES.severity`: `'block' | 'warn'`. Defaults until Q3 is answered:
+- `back-to-back`: **block**. The client asked for this explicitly.
+- `door`: **block**. The swing and the space in front of a door are the one rule real codes require (§9).
+- `seat-wall`, `seat-piece`: **block**. These are comfort values, so they switch to `warn` if the client prefers.
+- `seat-door`, `aisle`: **warn**.
+
+Two ways out, as in professional planning tools (§9):
+- **Hold Alt** while placing or dragging: the piece goes where it is put despite the rules. Alt already means "free" when rotating. The broken rule then appears in the Layout check like an imported piece's.
+- **The toggle "Planning rules: on/off"** (like Snap) switches everything off. Default on, saved with the other settings.
+
+The UI says "planning guidance", never "code compliant".
 
 ## 3. Definitions
 
@@ -50,7 +59,7 @@ Derived automatically from `Product.slots` by `seatSidesOf(p)`, memoised per sku
 
 **Zones** (oriented rectangles, the existing `OBB` type from `placement.ts`):
 - `seatZone(side, depth)`: one edge is the seat edge, extending `depth` outward along `n`.
-- `doorZone(opening)`: for `door` and `glassdoor` only, a rectangle along the wall of length `w + 2·doorSide`, `doorDepth` deep, on **each side of the wall that has a room** (`roomAt` probe 5 cm off the wall). An exterior door gets its inside zone only. Doors have no stored swing direction, so both sides are protected.
+- `doorZone(opening)`: for `door` and `glassdoor` only, a rectangle along the wall of length `w + 2·doorSide`, `max(doorDepth, leaf)` deep (§2), on **each side of the wall that has a room** (`roomAt` probe 5 cm off the wall). An exterior door gets its inside zone only. Doors have no stored swing direction, so both sides are protected.
 - `entryZone(opening)`: the door zone widened by `seatBesideDoor` on both ends along the wall.
 
 **Obstacles.**
@@ -112,6 +121,8 @@ Performance target: `checkPlacement` under 1 ms for 300 items on a laptop, becau
 | Copy | `freeSpotNear` looks for a spot with no blocking violation | `store.copyItem` |
 | Add chairs | Unchanged, except a chair is not placed inside a door zone | `store.addChairs` |
 | Imported layouts (CAD, item 7) | Never moved automatically; every violation is listed | `checkDesign` |
+| Alt held while placing or dragging | Rules ignored for that move; the violation is listed | `engine` pointer handlers pass `rules: !e.altKey` |
+| "Ignore" on a Layout check entry | That violation (by `key`) is hidden from the list, saved in `design.ignoredChecks` | `store` |
 | Rules off | Everything as today | — |
 
 **Rule snapping** (makes it feel intelligent): in `snapTarget`, when a seat side is within 0.15 m short of `seatToWall` or `backToBack`, move the piece out to exactly the limit. Do the same for door zones. The piece then "clicks" to the right distance instead of stopping 2 cm short on the 5 cm grid.
@@ -127,7 +138,12 @@ Toast wording (keep this style):
 - **While placing or dragging** a piece with seat sides: its seat zones on the floor as soft translucent rectangles, `seatToWall` deep. Neutral grey when clear, red where they break a rule. A small label at the shortfall reads "0.85 m — needs 1.07 m".
 - **While placing anything:** door zones as light red hatched areas on both sides of each door.
 - **Selected piece with a problem:** a red outline instead of the accent outline, and the reason in its action menu.
-- **Plan check:** a line in the Furnish tab, "Layout check: all clear" or "3 things to look at". It opens a list; clicking an entry selects the piece and moves the camera to it. This matters most after a CAD import.
+- **Plan check:** a line in the Furnish tab, "Layout check: all clear" or "3 things to look at". It opens a list:
+  - Clicking an entry selects the piece and moves the camera to it.
+  - Each entry has "Ignore".
+  - Blocking rules are red; warnings are amber.
+
+  This matters most after a CAD import.
 - **Settings:** a "Planning rules" checkbox in the View tab next to "Snapping", and a toolbar button like "Snap on".
 
 Implementation: new `src/three/zones.ts` builds floor overlays (flat `PlaneGeometry` quads at y = 0.012, `depthWrite: false`, under the outline ring). Labels are HTML elements positioned with `engine.project(x, 0.02, z)`, the same way the action menu is positioned today. Rebuild overlays only when the ghost or dragged piece moves to a new snapped spot, not every frame.
@@ -160,12 +176,97 @@ Add `tests/rules.test.ts`, in the style of `tests/model.test.ts`. Use a 10 × 8 
 13. `fmtLen(1.07)` → "1.07 m (3′6″)", `fmtLen(1.83)` → "1.83 m (6′0″)".
 14. With rules on, `resolveMove` dragging a desk towards a wall stops with the seat edge at ≥ 1.07 m. With rules off, it reaches the wall.
 15. Performance: `checkPlacement` with 300 random desks, under 5 ms per call in the test environment (generous, to stay stable in CI).
+16. A 1.30 m wide single door → its zone is 1.30 m deep (the leaf), not 1.22. A 1.80 m opening → 1.22 m (two 0.90 m leaves).
+17. `resolveMove` with `rules: false` (Alt) places the desk 0.5 m from the wall. `checkDesign` then lists `seat-wall` for it.
+18. A violation whose `key` is in `design.ignoredChecks` is left out of the Layout check list and its count. It still shows in that piece's action menu.
 
 ## 9. Research notes
 
-Filled in from the standards research (see "Sources" below); keep the table in §2 in step with it.
+Research done on 5 Dec 2026. Keep the table in §2 in step with it.
 
-<!-- research-notes -->
+**Main finding:** no Indian code sets desk-to-wall or back-to-back spacing. Indian codes cover exits (fire) and doors and corridors (accessibility). The furniture values rest on the standard planning reference (Panero & Zelnik, *Human Dimension & Interior Space*), German workplace rules (ASR A1.2, A1.8), and published industry figures. That is why rules 1, 2 and 4 are "planning guidance" in the UI.
+
+### Values from the sources (mm)
+
+| Situation | Minimum | Usual | Basis |
+|---|---|---|---|
+| Desk edge to wall, chair only | 900 (never < 760) | 1000–1070 | Panero p.175: chair clearance "in no case less than 30 in" (762). ASR A1.2: 1.00 m deep movement area. Dimensions.com: 910–1070 |
+| Desk edge to wall, someone walks behind the chair | 1500 | 1800 | Panero p.177–178: chair zone plus a 762–914 passage. **The client's "4 ft" (1220) is too tight for this** |
+| Back to back, shared chair space, no walkway | 1800 | 2000 | Panero p.179–180: about 1525–1830 (read from the drawings' dimension keys; check against the book). ASR A1.2: movement areas may not overlap, so 2 × 1000. Red Hat's standard: 2100 |
+| Back to back with a walkway between | 2400 | 3000 | Two chair zones plus an aisle: 762 + 762 + 914 = 2440 |
+| Door swing | fully clear | radius = leaf | IBC 1005.7; UK Approved Document M vol 2 §3.14(g) |
+| In front of a door, pull side | 1525 deep, + 455 beside | + 600 beside | ADA 404.2.4.1 (18 in, 24 preferred). Harmonised Guidelines 2016 §5.7.5: 650 beside the opening edge. ADM §3.10(c): 300 |
+| In front of a door, push side | 1220 deep, + 300 beside | same | ADA (48 in; 12 in beside with closer and latch). Harmonised Guidelines 2016: 300. **The client's 4 ft matches this side** |
+| Secondary aisle (between rows) | 900 | 1000 | Harmonised Guidelines 2021 §2.4.1(b): 900 clear. ADA 36 in. IBC 36 in under 50 people. ASR A1.8: 0.90 m up to 5 people, 1.00 m up to 20 |
+| Main aisle to exits | 1200 | 1500 (1800 where wheelchairs pass) | ADM §3.14: 1200, 1800 for passing. Harmonised Guidelines 2016 §5.5.1: 1500 / 1800. IBC: 44 in (1118). ASR A1.8: 1.20 m up to 200 people |
+| Path to one assigned desk | 600 | 600 | ASR A1.2. Not wheelchair-accessible |
+
+"Do not seat someone right beside a door" has no code basis anywhere. It stays a comfort warning (`seat-door`).
+
+### Where sources disagree
+- **Behind the chair:** Panero's 762 is an absolute minimum; dealer guides say 915–1220; German rules say 1000. The client's 3′6″ (1070) sits at the top of the chair-only range. That is a sensible default.
+- **Back to back:** Panero implies 1525–1830, German rules 2000, Red Hat 2100, Dimensions.com 1980–2440. The client's 6 ft (1830) is the accepted minimum. Some people would call it tight.
+- **IBC office aisles:** the 2018 text said 36 in; 2021 says 44 in, or 36 in under 50 people. These are US figures, given for context only.
+- **Not checked:** these are paywalled or members-only:
+  - Neufert and Time-Saver Standards;
+  - BCO guides, BIFMA G1 and ISO 21542;
+  - the Steelcase, Herman Miller and Haworth planning guides.
+
+### Indian codes: what applies, and what not to claim
+- **NBC 2016 has been withdrawn.** BIS published the National Building Construction Standards **(NBCS) 2026, SP 7:2026, on 30 April 2026**.
+  - It is advisory: it binds only where a state or city bye-law adopts it.
+  - Many bye-laws still cite NBC 2016.
+- **Offices (Group E), fire and life safety** (NBC 2016 Part 4; NBCS 2026 Part F):
+  - **Exits:** at least two per floor. Exit doors at least 1000 × 2000 mm. Stairs at least 1.5 m wide.
+  - **Distances:** travel to an exit at most 30 m (45 m sprinklered under NBC 2016, 60 m under NBCS 2026). Dead-end corridors at most 15 m.
+  - **Exit width:** 6.5 mm per person on the level, 10 mm per person on stairs.
+  - **Corridors:** NBCS 2026 §4.4.1(c) says tables, chairs and other objects in exit-access corridors "should be avoided".
+  - **Aisle width:** no fixed office aisle width.
+- **Accessibility:** the Harmonised Guidelines (Ministry of Housing and Urban Affairs).
+  - **2016 edition (text checked):**
+    - 900 mm clear door opening;
+    - 650 mm pull side and 300 mm push side beside the door's opening edge;
+    - 1500 mm accessible route;
+    - 1200 mm corridor to turn 90° through a door;
+    - doors should not open outwards into busy corridors.
+  - **2021 edition:** 900 mm door and 900 mm minimum circulation, 1800 mm where two wheelchairs pass. These figures come from a third-party copy; the official PDF would not download.
+
+The planner helps with these but **must not claim compliance**. A later, optional "Exit route" check (§11) can flag the obvious problems:
+- furniture in the main route;
+- a door with no 1.2 m route to it;
+- a desk more than 30 m from an exit.
+
+### How other planning tools show these problems
+- **Revit:** no built-in clearances. Firms add see-through "clearance" solids to furniture families, which can be switched on or off. Clashes are found with an on-demand interference report, not live.
+- **2020 Design (Cyncly):** a Collision button blocks overlaps, and Ctrl-drag overrides it. Remaining overlaps get a hatched warning pattern.
+- **Chief Architect:** asks "Would you like to place it anyway?". Ctrl/Cmd-drag overrides.
+- **Visuary (a configurator):** items turn red when they break a placement rule, and the alert clears when the item is moved.
+- **No public documentation found** for clearance checks in CET Designer, pCon.planner, the IKEA planners, Planner 5D, Floorplanner or Rayon.
+
+What we take from this, already in §5–6:
+- live zones on the floor;
+- red for blocking rules and amber for warnings;
+- a modifier key to override (Alt);
+- an issues list where each entry can be ignored.
+
+### Sources
+- NBC 2016 Part 4: https://nmcnagpur.gov.in/assets/300/2025/03/mediafiles/NBC2016-Part-IV.pdf
+- NBCS 2026 Part F: https://dfes.goa.gov.in/wp-content/uploads/2026/05/sp7_2026_nbcs-212-1480.pdf
+- BIS newsletter, May 2026 (NBCS release): https://www.bis.gov.in/wp-content/uploads/2026/05/May-Newsletter.pdf
+- Harmonised Guidelines 2016: http://www.tcpo.gov.in/sites/default/files/TCPO/schemes/Harmonisedguidelinesdreleasedon23rdMarch2016.pdf
+- Harmonised Guidelines 2021, official PDF: https://divyangjan.depwd.gov.in/upload/uploadfiles/2262.pdf (third-party text: https://codevisor.in)
+- ADA, chapter 4 (doors): https://www.access-board.gov/ada/guides/chapter-4-entrances-doors-and-gates/
+- Approved Document M vol 2: https://assets.publishing.service.gov.uk/media/60b0ea89d3bf7f43560e324a/Approved_Document_M_vol_2.pdf
+- IBC 2021 means of egress: https://iccsafe.org/wp-content/uploads/2021-IBC-Means-of-Egress.pdf
+- Panero & Zelnik, *Human Dimension & Interior Space* (1979), "The General Office", pp. 175–181
+- ASR A1.2 summary: https://iba.online/en/knowledge/space-planning/office-planning/workspace-areas/
+- ASR A1.8: https://www.baua.de/DE/Angebote/Regelwerk/ASR/ASR-A1-8
+- Red Hat workstation standard: https://workyourway.redhat.com/en/workplace/space-types/workstation-assigned.html
+- Dimensions.com: https://www.dimensions.com/element/office-workstation-clearances
+- Revit clearance zones: https://kinship.io/blog/clearance-zones-in-revit
+- Cyncly warning patterns: https://design.support.cyncly.com/hc/en-us/articles/19806626219921-Removing-warning-patterns
+- Chief Architect KB-00829: https://www.chiefarchitect.com/support/article/KB-00829/
+- Visuary help: https://visuary1.crunch.help/en/i-am-a-professional/for-professionals-some-elements-on-the-plan-are-red-what-does-this-mean
 
 ## 10. Step-by-step for Claude Code
 
@@ -176,7 +277,7 @@ Work on a feature branch. After each step: `npm test`, `npx tsc --noEmit`, commi
 3. **Create `src/model/rules.ts`** with `RULES`, `fmtLen`, `seatSidesOf` (plus the `seatSides` field in `Product` and its value for `loop-cabin`), the zone builders and the distance helpers. Write tests 1, 2, 12 and 13 first, then make them pass.
 4. **Implement the checks** in this order: `seat-wall`, `back-to-back`, `seat-piece`, `door`, `seat-door`, `aisle`. Add the matching tests (3–11) as you go. Then `checkDesign` (cached) and the symmetric `checkPlacement`.
 5. **Wire into placement:** `blockedBy(w, it, x, z, r, opts?)` returns `'rule'` when a blocking violation is new. Thread the option through `resolveMove` and `freeSpotNear`. Add `rules: boolean` + `toggleRules()` to the store (persisted like `snap`) and pass it in from `worldOf` callers. Write test 14.
-6. **Engine:** the ghost colour and click refusal with toast, drag gliding, rotate refusal, Copy, Add chairs (door zones only).
+6. **Engine:** the ghost colour and click refusal with toast, drag gliding, rotate refusal, Copy, Add chairs (door zones only), and the Alt override (tests 17–18).
 7. **Overlays:** `src/three/zones.ts` for seat zones and door zones with labels. Show them only while placing, dragging or selecting.
 8. **Rule snapping** in `snapTarget`.
 9. **UI:** the View-tab checkbox, the toolbar button, and the "Layout check" line and list.
@@ -184,7 +285,18 @@ Work on a feature branch. After each step: `npm test`, `npx tsc --noEmit`, commi
 11. **Commit, push, and update** the status in `CLAUDE.md` and `README.md`. Do not merge until Nitish says "merge".
 12. **Phase 2:** the 2D furniture layer and measure tool (§7), together with item 14.
 
-## 11. Out of scope for now
-- Round tables' radial clearances; storage door/drawer opening clearances (about 0.9–1.0 m in front of storage is common; add as a rule later if the client asks).
-- Fire-code egress compliance. These rules are planning guidance, not a code check; the UI must not claim code compliance.
-- Door swing direction (not stored; both sides are protected). CAD import (item 7) can read swings from door blocks later.
+## 11. Later
+- **Route check (phase 2, with the 2D layer).** Pairwise gaps (rule `aisle`) cannot see a route that is blocked further along, or a passage that runs behind chairs. Do it with a grid, on demand from the Layout check, not on every pointer move:
+  1. Rasterise the floor at 5 cm.
+  2. Mark as blocked: walls, furniture bodies, and each seat's chair zone (0.75 m deep).
+  3. Compute a distance transform.
+  4. Flood-fill from the entrance door through cells whose clearance is at least half the required width.
+  5. Report:
+     - room doors and seats not reachable with `mainAisle` (1.20 m) or `minGap` (0.90 m);
+     - desks more than 30 m from an exit along the route.
+
+  Behind a seat this asks for 0.75 + 0.90 = 1.65 m; between back-to-back rows with a walkway, 0.75 + 0.90 + 0.75 = 2.40 m. Both match the research. A 40 × 30 m floor is 480,000 cells, so it takes well under 50 ms.
+- **Door swing from CAD door blocks** (item 7, phase 2). Use 1.52 m and 0.45–0.65 m beside the opening edge on the pull side, and 1.22 m and 0.30 m on the push side, instead of protecting both sides alike.
+- Round tables' radial clearances.
+- Storage door and drawer clearance: about 0.9–1.0 m in front of storage is common. Add it if the client asks.
+- Fire-code compliance. These rules are planning guidance; the UI must not claim code compliance (§9).

@@ -28,6 +28,7 @@ npm run thumbs            # catalogue pictures for every model (needs Playwright
 - Ask before adding a new npm dependency. Prefer what is already in `node_modules` (meshoptimizer, three addons, dxf-parser, pdfjs-dist, jspdf).
 - User-facing text: plain English, short sentences, no jargon. Show clearances in metres and feet, e.g. "1.07 m (3′6″)".
 - Do not put client people's names, phone numbers or emails in the repository.
+- Real customer drawings are confidential. Keep them in `samples/` (git-ignored) and never commit them; tests that use them skip when the folder is empty.
 
 ## Core conventions (get these right)
 
@@ -49,7 +50,7 @@ Full list, decisions and open questions: [`docs/roadmap/README.md`](docs/roadmap
 | # | Item | Plan | Status |
 |---|---|---|---|
 | 7 | Read furniture blocks from the customer's CAD layout and place the closest Burosys products | [cad-furniture-import.md](docs/roadmap/cad-furniture-import.md) | Planned, waiting for the client's sample DXF and blocks |
-| 1–4 | Space-planning rules: seat-to-wall, back-to-back, door clearance, aisles | [clearance-rules.md](docs/roadmap/clearance-rules.md) | Planned, values to confirm |
+| 1–4 | Space-planning rules: seat-to-wall, back-to-back, door clearance, aisles | [clearance-rules.md](docs/roadmap/clearance-rules.md) | Planned; defaults researched, client to confirm (Q3) |
 | 5 | Turn a wall into a glass or gypsum partition | — | Next |
 | 14 | 2D layout and QR code in the quotation PDF | — | Next (shares the 2D furniture layer with item 4) |
 | 6 | Cable junction points (red dots), later wire animation | — | Next |
