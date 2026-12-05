@@ -163,6 +163,26 @@ a { color: inherit; }
 .item-card header b { display: block; font-size: 14.5px; line-height: 1.25; } .item-card header span { font-size: 12.5px; color: var(--ink2); }
 .x { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; color: var(--ink3); flex: none; } .x:hover { background: var(--soft); color: var(--ink); }
 .cardnote { font-size: 12px; color: var(--ink2); background: var(--soft); padding: 7px 9px; border-radius: 8px; line-height: 1.4; }
+.cardnote.rule { background: rgba(214, 74, 53, .1); color: #a2301f; } .cardnote.rule.warn { background: rgba(200, 140, 20, .13); color: #7a5200; } .cardnote.rule .link { font-size: 12px; display: inline; margin-left: 4px; }
+/* layout check */
+.dock-body .lc { display: block; padding: 0; border: 0; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line); background: #fff; overflow: hidden; flex: none; }
+.dock-body > .search, .dock-body > .chips { flex: none; }
+.lc-head:disabled { color: var(--ink2); cursor: default; }
+.lc-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 10px 12px; font-size: 13px; font-weight: 600; text-align: left; }
+.lc-head span { flex: 1; } .lc-head em { font-style: normal; font-weight: 500; font-size: 12px; color: var(--ink3); text-decoration: underline; text-underline-offset: 3px; }
+.lc.ok .lc-head svg { color: #2e8b57; } .lc.warn .lc-head svg { color: #b97a00; } .lc.bad .lc-head svg { color: #d6311f; }
+.lc-body { display: grid; gap: 6px; padding: 0 12px 12px; }
+.lc-title { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 0; font-size: 13px; text-align: left; border-top: 1px solid var(--line); }
+.lc-title span { flex: 1; } .lc-title b { font-size: 12px; min-width: 22px; padding: 2px 6px; border-radius: 999px; background: var(--soft); text-align: center; }
+.lc-title i { width: 8px; height: 8px; border-radius: 50%; background: #d6311f; } .lc-title i.warn { background: #d9a520; }
+.lc-row { display: flex; align-items: flex-start; gap: 8px; padding: 2px 0 6px 16px; }
+.lc-go { flex: 1; display: grid; gap: 2px; text-align: left; font-size: 12.5px; } .lc-go small { color: var(--ink3); font-size: 11.5px; line-height: 1.35; } .lc-go:hover span { text-decoration: underline; }
+.lc-row .link { font-size: 12px; }
+/* notes pinned to the floor where a planning rule is measured */
+.rule-marks { position: absolute; inset: 0; pointer-events: none; z-index: 3; overflow: hidden; }
+.rule-mark { position: absolute; left: 0; top: 0; padding: 4px 9px; border-radius: 999px; background: rgba(28, 27, 25, .82); color: #fff; font: 600 12px/1.2 var(--sans); white-space: nowrap; }
+.rule-mark.bad { background: #d6311f; }
+.studio.walking .rule-marks { display: none; }
 .role { display: grid; gap: 6px; }
 .rolehead { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink3); } .rolehead em { font-style: normal; color: var(--ink2); }
 .item-card .sw { width: 26px; height: 26px; }

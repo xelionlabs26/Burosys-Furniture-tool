@@ -111,12 +111,15 @@ export function seatSidesOf(f: Footprint): SeatSide[] {
   sideCache.set(f, out); return out;
 }
 
-interface Side { a: Pt; b: Pt; n: Pt; mid: Pt; zone: Pt[]; chair: Pt[] }
+interface Side { a: Pt; b: Pt; n: Pt; mid: Pt; zone: Pt[]; chair: Pt[]; box: Box }
 interface Piece { id: string; x: number; z: number; solid: boolean; chair: boolean; poly: Pt[]; tight: Pt[]; sides: Side[]; half: number }
-interface Door { id: string; zone: Pt[]; entry: Pt[]; seg: Pt[]; n: Pt; face: Pt; depth: number }
-interface Scene { walls: WallSeg[]; pieces: Piece[]; wallPolys: Pt[][]; doors: Door[]; before: Map<string, Map<string, number>>; all?: Violation[] }
+interface Door { id: string; zone: Pt[]; entry: Pt[]; box: Box; seg: Pt[]; n: Pt; face: Pt; depth: number }
+interface Scene { walls: WallSeg[]; pieces: Piece[]; wallPolys: Pt[][]; wallBoxes: Box[]; doors: Door[]; before: Map<string, Map<string, number>>; all?: Violation[] }
 
 const EPS = 0.005;
+type Box = [x0: number, z0: number, x1: number, z1: number];
+const boxOf = (p: Pt[]): Box => [Math.min(...p.map(q => q[0])), Math.min(...p.map(q => q[1])), Math.max(...p.map(q => q[0])), Math.max(...p.map(q => q[1]))];
+const apart = (a: Box, b: Box) => a[2] < b[0] || b[2] < a[0] || a[3] < b[1] || b[3] < a[1];
 const add = (p: Pt, n: Pt, k: number): Pt => [p[0] + n[0] * k, p[1] + n[1] * k];
 
 function pieceOf(f: Footprint, id: string, x: number, z: number, r: number): Piece {
@@ -125,7 +128,8 @@ function pieceOf(f: Footprint, id: string, x: number, z: number, r: number): Pie
     const a = at(sd.a), b = at(sd.b), n = dir(sd.n), len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, t: Pt = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
     // zones stop a hair short of their edges, so a wall or piece that only touches a zone is not in it
     const a2 = add(a, t, 0.02), b2 = add(b, t, -0.02), box = (d: number): Pt[] => [a2, b2, add(b2, n, d - EPS), add(a2, n, d - EPS)];
-    return { a, b, n, mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] as Pt, zone: box(RULES.seatToWall), chair: box(RULES.chairSpace) };
+    const zone = box(RULES.seatToWall);
+    return { a, b, n, mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] as Pt, zone, chair: box(RULES.chairSpace), box: boxOf(zone) };
   });
   return { id, x, z, solid: !f.flat, chair: !!f.tuck, poly: corners(obb(x, z, r, f.w, f.d, 0)), tight: corners(obb(x, z, r, f.w, f.d, 0.02)), sides, half: Math.hypot(f.w, f.d) / 2 };
 }
@@ -148,11 +152,11 @@ function sceneOf(w: World): Scene {
         const f0 = s.c + (sign * s.t) / 2, f1 = f0 + sign * depth, u0 = op.s - RULES.doorSide, u1 = op.s + op.w + RULES.doorSide, e = RULES.seatBesideDoor;
         const P = (u: number, v: number): Pt => (s.hz ? [u, v] : [v, u]);
         const box = (a: number, b: number): Pt[] => [P(a, f0), P(b, f0), P(b, f1 - sign * EPS), P(a, f1 - sign * EPS)];
-        doors.push({ id: op.id, zone: box(u0 + 0.02, u1 - 0.02), entry: box(u0 - e, u1 + e), seg: [P(op.s, f0), P(op.s + op.w, f0)], n: s.hz ? [0, sign] : [sign, 0], face: P(op.s + op.w / 2, f0), depth });
+        doors.push({ id: op.id, zone: box(u0 + 0.02, u1 - 0.02), entry: box(u0 - e, u1 + e), box: boxOf(box(u0 - e, u1 + e)), seg: [P(op.s, f0), P(op.s + op.w, f0)], n: s.hz ? [0, sign] : [sign, 0], face: P(op.s + op.w / 2, f0), depth });
       }
     }
   }
-  sc = { walls: w.walls, pieces, wallPolys, doors, before: new Map() };
+  sc = { walls: w.walls, pieces, wallPolys, wallBoxes: wallPolys.map(boxOf), doors, before: new Map() };
   scenes.set(w.items, sc); return sc;
 }
 
@@ -163,23 +167,24 @@ const mk = (rule: RuleId, key: string, itemId: string, measured: number, require
 /** rules a piece can break on its own: against walls and doors */
 function solo(sc: Scene, p: Piece, out: Violation[]) {
   p.sides.forEach((sd, i) => {
-    for (const wp of sc.wallPolys) {
-      if (!hit(sd.zone, wp)) continue;
+    for (let k = 0; k < sc.wallPolys.length; k++) {
+      const wp = sc.wallPolys[k];
+      if (apart(sd.box, sc.wallBoxes[k]) || !hit(sd.zone, wp)) continue;
       const m = polyDistance([sd.a, sd.b], wp);
       if (m < RULES.seatToWall - EPS) out.push(mk('seat-wall', `seat-wall:${p.id}:${i}`, p.id, m, RULES.seatToWall, add(sd.mid, sd.n, m / 2), { push: add([0, 0], sd.n, -(RULES.seatToWall - m)) }));
     }
   });
   if (!p.solid) return;
-  const blocked = new Set<string>();
+  const blocked = new Set<string>(), body = boxOf(p.poly);
   for (const d of sc.doors) {
-    if (!hit(p.tight, d.zone)) continue;
+    if (apart(body, d.box) || !hit(p.tight, d.zone)) continue;
     // how far into the clear space the piece reaches, measured out from the wall
     const reach = Math.min(...p.poly.map(c => (c[0] - d.face[0]) * d.n[0] + (c[1] - d.face[1]) * d.n[1]));
     blocked.add(d.id);
     out.push(mk('door', `door:${p.id}:${d.id}`, p.id, polyDistance(p.poly, d.seg), d.depth, d.face, { openingId: d.id, push: add([0, 0], d.n, d.depth - Math.max(0, reach)) }));
   }
   for (const sd of p.sides) for (const d of sc.doors) {
-    if (blocked.has(d.id) || !hit(sd.chair, d.entry)) continue;
+    if (blocked.has(d.id) || apart(sd.box, d.box) || !hit(sd.chair, d.entry)) continue;
     out.push(mk('seat-door', `seat-door:${p.id}:${d.id}`, p.id, polyDistance(sd.chair, d.seg), RULES.seatBesideDoor, sd.mid, { openingId: d.id }));
   }
 }

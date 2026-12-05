@@ -2,8 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { FABRICS, FINISHES, finishesOf, FRAMES, LEATHERS, MESHES, TOPS } from '../catalog/finishes.ts';
 import { CATEGORIES, PRODUCT, PRODUCTS, SITE, type CategoryId, type Product } from '../catalog/products.ts';
 import { buildQuote, inr } from '../quote/quote.ts';
-import { useStore } from '../state/store.ts';
-import { Engine, type WalkState } from '../three/engine.ts';
+import { RULE_TITLES, explain, openChecks, type RuleId, type Violation } from '../model/rules.ts';
+import { useStore, worldOf } from '../state/store.ts';
+import { Engine, type RuleMark, type WalkState } from '../three/engine.ts';
 import { loadModels, onModelLoaded, pictureOf, prefetchModel, renderThumbs } from '../three/models.ts';
 import { swatchCss } from '../three/textures.ts';
 import { Icon } from './icons.tsx';
@@ -51,9 +52,64 @@ function Swatches({ ids, value, onPick, drag }: { ids: string[]; value?: string;
 }
 const FURNITURE_FINISHES: [string, string[]][] = [['Tops and cabinets', [...TOPS, 'lam-marble']], ['Fabrics', FABRICS], ['Leatherette', LEATHERS], ['Frames', FRAMES], ['Mesh', MESHES]];
 
+/* ───────── layout check: what the planning rules found ───────── */
+function useChecks(): Violation[] {
+  const design = useStore(s => s.design), rules = useStore(s => s.rules);
+  return useMemo(() => (rules && design.items.length ? openChecks(worldOf(design, true), design.ignoredChecks) : []), [design.items, design.plan, design.ignoredChecks, rules]);
+}
+function LayoutCheck() {
+  const rules = useStore(s => s.rules), items = useStore(s => s.design.items), ignored = useStore(s => s.design.ignoredChecks?.length ?? 0);
+  const list = useChecks(), a = useStore.getState();
+  const [open, setOpen] = useState(false), [group, setGroup] = useState<RuleId | null>(null);
+  if (!rules || !items.length) return null;
+  const fix = list.filter(v => v.severity === 'block').length, look = list.length - fix;
+  const groups = (Object.keys(RULE_TITLES) as RuleId[]).map(r => ({ r, list: list.filter(v => v.rule === r) })).filter(g => g.list.length);
+  const show = (v: Violation) => { a.select(v.itemId); engine?.lookAt(v.at[0], v.at[1]); };
+  const nameOf = (id: string) => { const it = items.find(i => i.id === id); return it ? PRODUCT[it.sku]?.name ?? 'Piece' : 'Piece'; };
+  return (
+    <section className={'lc' + (fix ? ' bad' : look ? ' warn' : ' ok')}>
+      <button className="lc-head" aria-expanded={open} disabled={!list.length && !ignored} onClick={() => setOpen(!open)}>
+        <Icon name={list.length ? 'warn' : 'check'} size={16} />
+        <span>{!list.length ? 'Layout check: all clear' : `Layout check: ${[fix && `${fix} to fix`, look && `${look} to look at`].filter(Boolean).join(', ')}`}</span>
+        {(list.length > 0 || ignored > 0) && <em>{open ? 'Hide' : 'Show'}</em>}
+      </button>
+      {open && <div className="lc-body">
+        <p className="hint">Planning guidance from Burosys: space behind seats, between rows, at doors and in walkways. Click an entry to see it.</p>
+        {groups.map(g => (
+          <div className="lc-group" key={g.r}>
+            <button className="lc-title" aria-expanded={group === g.r} onClick={() => setGroup(group === g.r ? null : g.r)}><i className={g.list[0].severity} /><span>{RULE_TITLES[g.r]}</span><b>{g.list.length}</b></button>
+            {group === g.r && g.list.map(v => (
+              <div className="lc-row" key={v.key}>
+                <button className="lc-go" onClick={() => show(v)} title={explain(v)}><span>{nameOf(v.itemId)}</span><small>{explain(v)}</small></button>
+                <button className="link" onClick={() => a.ignoreCheck(v.key)} title="Hide this entry">Ignore</button>
+              </div>
+            ))}
+          </div>
+        ))}
+        {ignored > 0 && <button className="link" onClick={() => a.ignoreCheck(null)}>Bring back {ignored} ignored</button>}
+      </div>}
+    </section>
+  );
+}
+
+/** short notes pinned to the floor where a rule is measured, for the piece in hand */
+function RuleMarks() {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!engine) return;
+    let shown: RuleMark[] | null = null;
+    return engine.onFrame(() => {
+      const el = box.current, e = engine; if (!el || !e) return;
+      if (e.marks !== shown) { shown = e.marks; el.replaceChildren(...shown.map(m => { const d = document.createElement('div'); d.className = 'rule-mark' + (m.block ? ' bad' : ''); d.textContent = m.text; return d; })); }
+      shown.forEach((m, i) => { const p = e.project(m.x, 0.05, m.z), d = el.children[i] as HTMLElement; d.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px) translate(-50%, -130%)`; });
+    });
+  }, []);
+  return <div className="rule-marks" ref={box} aria-hidden="true" />;
+}
+
 /* ───────── right-hand dock ───────── */
 function Dock({ onQuote }: { onQuote: () => void }) {
-  const design = useStore(s => s.design), placing = useStore(s => s.placing), selRoom = useStore(s => s.selRoom), wallMode = useStore(s => s.wallMode), snap = useStore(s => s.snap);
+  const design = useStore(s => s.design), placing = useStore(s => s.placing), selRoom = useStore(s => s.selRoom), wallMode = useStore(s => s.wallMode), snap = useStore(s => s.snap), rules = useStore(s => s.rules);
   const a = useStore.getState();
   const startNew = () => { if (confirm('Start again with a new floor plan? This plan and its furniture will be cleared.')) a.reset(); };
   const [tab, setTab] = useState<'furnish' | 'finishes' | 'view'>('furnish');
@@ -103,6 +159,7 @@ function Dock({ onQuote }: { onQuote: () => void }) {
 
       <div className="dock-body">
         {tab === 'furnish' && <>
+          <LayoutCheck />
           <div className="search"><Icon name="search" size={16} /><input placeholder="Search furniture" value={q} onChange={e => setQ(e.target.value)} aria-label="Search furniture" />{q && <button onClick={() => setQ('')} aria-label="Clear search"><Icon name="close" size={14} /></button>}</div>
           {!q && <div className="chips">{CATEGORIES.filter(c => PRODUCTS.some(p => p.cat === c.id && !p.hidden)).map(c => <button key={c.id} className={cat === c.id ? 'on' : ''} onClick={() => setCat(c.id)}>{c.label}</button>)}</div>}
           <p className="hint">{placing ? `Click in a room to place ${PRODUCT[placing].name}. R turns it, Esc finishes.` : 'Pick a piece, then click in a room to place it.'}</p>
@@ -143,6 +200,7 @@ function Dock({ onQuote }: { onQuote: () => void }) {
           <section><h3>Light</h3><div className="seg">{(['morning', 'noon', 'evening', 'night'] as const).map(l => <button key={l} className={design.light === l ? 'on' : ''} onClick={() => a.setLight(l)}>{l[0].toUpperCase() + l.slice(1)}</button>)}</div></section>
           <section><h3>Walls</h3><div className="seg">{([['cut', 'Cut-away'], ['up', 'All up'], ['down', 'All down']] as const).map(([k, n]) => <button key={k} className={wallMode === k ? 'on' : ''} onClick={() => a.setWallMode(k)}>{n}</button>)}</div><p className="hint">Cut-away lowers the walls between you and the rooms.</p></section>
           <section><h3>Snapping</h3><label className="check"><input type="checkbox" checked={snap} onChange={a.toggleSnap} />Snap to walls and to neighbouring pieces</label></section>
+          <section><h3>Planning rules</h3><label className="check"><input type="checkbox" checked={rules} onChange={a.toggleRules} />Keep space behind seats, between rows and at doors</label><p className="hint">1.07 m (3′6″) behind a seat, 1.83 m (6′) between back-to-back rows, 1.22 m (4′) clear at doors. Hold Alt while placing or moving a piece to set the rules aside once.</p></section>
           <section><h3>Plan</h3>
             <button className="btn wide" onClick={() => a.setStage('plan')}><Icon name="edit" size={16} />Edit floor plan</button>
             <button className="btn wide" disabled={!design.items.length} onClick={() => { if (confirm('Remove all furniture from this plan?')) a.clearItems(); }}><Icon name="trash" size={16} />Remove all furniture</button>
@@ -182,6 +240,7 @@ function RotateHandle() {
 function ItemCard() {
   const sel = useStore(s => s.sel), items = useStore(s => s.design.items), chairSku = useStore(s => s.chairSku);
   const it = items.find(i => i.id === sel), ref = useRef<HTMLDivElement>(null), a = useStore.getState();
+  const problems = useChecks().filter(v => it && (v.itemId === it.id || v.otherId === it.id));
   useEffect(() => {
     if (!it || !engine) return;
     const place = () => {
@@ -205,6 +264,7 @@ function ItemCard() {
       <header><div><b>{p.name}</b><span>{priceLabel(p)}{p.lead ? ` · ${p.lead}` : ''}</span></div><button className="x" onClick={() => a.select(null)} aria-label="Close"><Icon name="close" size={16} /></button></header>
       {p.note && <p className="cardnote">{p.note}</p>}
       {p.generic && <p className="cardnote">Planning piece. Burosys will confirm the model and price.</p>}
+      {problems.slice(0, 2).map(v => <p className={'cardnote rule ' + v.severity} key={v.key}>{explain(v)} <button className="link" onClick={() => a.ignoreCheck(v.key)}>Ignore</button></p>)}
       {Object.entries(p.roles).map(([k, r]) => (
         <div className="role" key={k}><div className="rolehead"><span>{r.label}</span><em>{FINISHES[it.fin[k] ?? r.def]?.name}</em></div><Swatches ids={r.options} value={it.fin[k] ?? r.def} onPick={id => a.setFinish(it.id, k, id)} /></div>
       ))}
@@ -225,7 +285,7 @@ function ItemCard() {
 
 /* ───────── toolbar ───────── */
 function Toolbar() {
-  const canUndo = useStore(s => s.past.length > 0), canRedo = useStore(s => s.future.length > 0), wallMode = useStore(s => s.wallMode), snap = useStore(s => s.snap);
+  const canUndo = useStore(s => s.past.length > 0), canRedo = useStore(s => s.future.length > 0), wallMode = useStore(s => s.wallMode), snap = useStore(s => s.snap), rules = useStore(s => s.rules);
   const a = useStore.getState(), [top, setTop] = useState(false);
   const B = ({ icon, label, tip, on, off, onClick }: { icon: string; label: string; tip: string; on?: boolean; off?: boolean; onClick: () => void }) =>
     <button className={'ib' + (on ? ' on' : '')} disabled={off} title={tip} aria-label={tip} onClick={onClick}><Icon name={icon} /><span>{label}</span></button>;
@@ -238,6 +298,7 @@ function Toolbar() {
       <B icon={top ? 'cube' : 'plan'} label={top ? '3D view' : 'Top view'} tip={top ? 'Back to 3D view' : 'Top view'} on={top} onClick={() => { engine?.topView(!top); setTop(!top); }} />
       <B icon="walls" label={wallMode === 'cut' ? 'Cut-away' : wallMode === 'up' ? 'Walls up' : 'Walls down'} tip={`Walls: ${wallMode === 'cut' ? 'cut-away' : wallMode === 'up' ? 'all up' : 'all down'} (click to change)`} onClick={() => a.setWallMode(wallMode === 'cut' ? 'up' : wallMode === 'up' ? 'down' : 'cut')} />
       <B icon="magnet" label={snap ? 'Snap on' : 'Snap off'} tip={snap ? 'Snapping on' : 'Snapping off'} on={snap} onClick={a.toggleSnap} />
+      <B icon="ruler" label={rules ? 'Rules on' : 'Rules off'} tip={rules ? 'Planning rules on: space is kept behind seats, between rows and at doors' : 'Planning rules off'} on={rules} onClick={a.toggleRules} />
       <i />
       <B icon="edit" label="Edit plan" tip="Edit floor plan" onClick={() => a.setStage('plan')} />
       <B icon="walk" label="Walkthrough" tip="Walk through the office at eye level" onClick={() => { if (!engine?.startWalk()) a.say('Add some rooms first'); }} />
@@ -317,6 +378,7 @@ export function Studio() {
       {ready && <>
         {empty && !placing && <div className="coach card"><b>Your office in 3D</b><span>Drag to turn the view, scroll to zoom, right-drag to slide. Pick a piece on the right and click in a room to place it.</span></div>}
         <Toolbar />
+        <RuleMarks />
         <RotateHandle />
         <ItemCard />
         <Dock onQuote={() => setQuoteOpen(true)} />
