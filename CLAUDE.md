@@ -53,10 +53,10 @@ Full list, decisions and open questions: [`docs/roadmap/README.md`](docs/roadmap
 | 5 | Turn a wall into a glass or gypsum partition | — | Next |
 | 14 | 2D layout and QR code in the quotation PDF | — | Next (shares the 2D furniture layer with item 4) |
 | 6 | Cable junction points (red dots), later wire animation | — | Next |
-| 11 | Friendly chat while the plan is read; style suggestions by industry | [later-features.md](docs/roadmap/later-features.md#11) | Later |
-| 12 | Colour suggestions by industry | [later-features.md](docs/roadmap/later-features.md#11) | Later, with 11 |
-| 13 | Price tiers A–D and "elevate" swaps | [later-features.md](docs/roadmap/later-features.md#13) | Later |
-| 15 | Saved layouts and quotation versions in a customer profile | [later-features.md](docs/roadmap/later-features.md#15) | Later |
+| 11 | Friendly chat while the plan is read; style suggestions by industry | [later-features.md](docs/roadmap/later-features.md#item-11-waiting-time-chat-and-styles-with-item-12-colours-by-industry) | Later |
+| 12 | Colour suggestions by industry | [later-features.md](docs/roadmap/later-features.md#item-11-waiting-time-chat-and-styles-with-item-12-colours-by-industry) | Later, with 11 |
+| 13 | Price tiers A–D and "elevate" swaps | [later-features.md](docs/roadmap/later-features.md#item-13-price-tiers-and-elevate-the-experience) | Later |
+| 15 | Saved layouts and quotation versions in a customer profile | [later-features.md](docs/roadmap/later-features.md#item-15-saved-layouts-and-quotation-versions-in-a-customer-profile) | Later |
 | 8, 9 | Any CAD format (DWG), bill of quantities from the drawing | in the CAD plan | Phase 2 of item 7 |
 | 16, 17 | Voice control, VR | — | Ideas only |
 
