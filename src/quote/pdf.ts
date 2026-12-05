@@ -1,5 +1,6 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { profileLine } from '../catalog/styles.ts';
 import type { Design } from '../model/types.ts';
 import { showPhone } from './lead.ts';
 import { paintPlan, planDrawing, scaleBar } from './plan2d.ts';
@@ -52,6 +53,9 @@ export function makeQuotePdf(q: Quote, c: Customer, number: string, shot: { url:
   doc.setFontSize(8); doc.setTextColor(120); doc.text('LAYOUT', colB, 41);
   doc.setFontSize(9.5); doc.setTextColor(70);
   doc.text([`Floor area  ${q.area.toFixed(0)} sq m (${(q.area * 10.764).toFixed(0)} sq ft)`, `Seats  ${q.seats}`, `Pieces  ${q.pieces}`, ...(q.points ? [`Cable points  ${q.points}`] : [])], colB, 46.5);
+  // who it was planned for and in which look, when the customer said
+  const about = profileLine(more.design?.profile);
+  if (about) { doc.setFontSize(8.5); doc.setTextColor(110); doc.text(about, colB, 46.5 + (q.points ? 4 : 3) * 4.2 + 0.6); }
   if (link) {
     drawQr(doc, link, 210 - M - QR, 37, QR);
     doc.setFontSize(8); doc.setTextColor(120); doc.text('REOPEN THIS DESIGN', 210 - M - QR - 2, 41, { align: 'right' });

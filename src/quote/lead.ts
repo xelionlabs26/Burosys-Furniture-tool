@@ -28,3 +28,9 @@ export function leadErrors(c: Customer): Partial<Record<LeadField, string>> {
 export const cleanLead = (c: Customer): Customer => ({ name: c.name.trim(), company: c.company.trim(), city: c.city.trim(), phone: cleanPhone(c.phone) ?? c.phone.trim(), email: c.email.trim(), notes: c.notes.trim().slice(0, 600), offers: !!c.offers });
 /** a phone number for print: +91 98765 43210 */
 export const showPhone = (p: string) => (p.startsWith('+91') && p.length === 13 ? `+91 ${p.slice(3, 8)} ${p.slice(8)}` : p);
+
+/** a company website as typed, tidied: no "https://", no trailing slash, at most 120 characters; '' when it is not a web address */
+export function cleanWebsite(raw: string): string {
+  const s = raw.trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+  return s.length <= 120 && /^[a-z0-9-]+(\.[a-z0-9-]+)+(\/\S*)?$/i.test(s) ? s.toLowerCase() : '';
+}

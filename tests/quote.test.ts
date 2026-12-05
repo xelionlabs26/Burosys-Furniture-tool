@@ -7,12 +7,12 @@ import handler from '../api/quotes.ts';
 import { PRODUCT } from '../src/catalog/products.ts';
 import { samplePlan } from '../src/model/planTools.ts';
 import type { Design } from '../src/model/types.ts';
-import { cleanLead, cleanPhone, leadErrors, showPhone } from '../src/quote/lead.ts';
+import { cleanLead, cleanPhone, cleanWebsite, leadErrors, showPhone } from '../src/quote/lead.ts';
 import { makeQuotePdf } from '../src/quote/pdf.ts';
 import { fitPlan, planDrawing } from '../src/quote/plan2d.ts';
 import { qrGrid } from '../src/quote/qr.ts';
 import { buildQuote, quoteNumber, type Customer } from '../src/quote/quote.ts';
-import { forSaving, savedId, savedLink, summaryOf } from '../src/quote/saved.ts';
+import { aboutOf, forSaving, savedId, savedLink, summaryOf } from '../src/quote/saved.ts';
 
 const desk = Object.values(PRODUCT).find(p => p.surface && !p.round)!, chair = Object.values(PRODUCT).find(p => p.tuck)!;
 const design = (): Design => ({
@@ -32,6 +32,8 @@ test('lead: name, company, city and a phone number are needed; the phone is kept
   assert.equal(cleanPhone('5876543210'), null);          // Indian mobile numbers start with 6 to 9
   assert.equal(cleanLead(person).name, 'Asha Rao');
   assert.equal(showPhone(cleanLead(person).phone), '+91 98765 43210');
+  assert.equal(cleanWebsite(' https://www.Example.co.in/ '), 'www.example.co.in'); assert.equal(cleanWebsite('example.com/about'), 'example.com/about');
+  for (const bad of ['', 'hello', 'not a site.com', 'javascript:alert(1)', 'a@b.com']) assert.equal(cleanWebsite(bad), '', bad);
 });
 
 test('2D layout: floors, furniture, walls cut at doors, door leaves, the cable point; names only when asked', () => {
@@ -102,9 +104,9 @@ test('saving a quotation: the design comes back by its id, the lead is listed on
   const dir = mkdtempSync(path.join(tmpdir(), 'burosys-quotes-')), before = { ...process.env };
   delete process.env.BLOB_READ_WRITE_TOKEN; delete process.env.BLOB_STORE_ID; process.env.BUROSYS_DATA_DIR = dir; process.env.LEADS_KEY = 'a-long-test-key';
   try {
-    const d = design(), q = buildQuote(d), number = quoteNumber(new Date(2026, 11, 5));
+    const d = { ...design(), profile: { industry: 'legal', motive: 'growing', website: 'example.com', style: 'corporate-classic' } }, q = buildQuote(d), number = quoteNumber(new Date(2026, 11, 5));
     assert.match(number, /^BQ-261205-[A-Z0-9]{4}$/);
-    const body = { number, design: { ...forSaving(d), extra: 'dropped' }, lead: { ...cleanLead(person), notes: '=HYPERLINK("http://x")' }, summary: summaryOf(q) };
+    const body = { number, design: { ...forSaving(d), extra: 'dropped' }, lead: { ...cleanLead(person), notes: '=HYPERLINK("http://x")' }, summary: summaryOf(q), about: aboutOf(d.profile) };
     const saved = await api('POST', '/api/quotes', body);
     assert.equal(saved.status, 200);
     const id = (saved.body as { id: string }).id; assert.match(id, /^[A-Za-z0-9_-]{22}$/);
@@ -113,7 +115,8 @@ test('saving a quotation: the design comes back by its id, the lead is listed on
     assert.equal(got.status, 200);
     const back = got.body as { number: string; design: Design & { extra?: string } };
     assert.equal(back.number, number); assert.deepEqual(back.design.items, d.items); assert.deepEqual(back.design.plan.rooms, d.plan.rooms); assert.equal(back.design.extra, undefined);
-    // the saved design carries nothing about the customer
+    // the saved design carries nothing about the customer: the look and the industry, but not the website
+    assert.deepEqual(back.design.profile, { industry: 'legal', motive: 'growing', style: 'corporate-classic' }); assert.equal(JSON.stringify(got.body).includes('example.com'), false);
     assert.equal(JSON.stringify(got.body).includes('Asha'), false); assert.equal(JSON.stringify(got.body).includes('98765'), false);
     assert.equal((await api('GET', '/api/quotes?id=AAAAAAAAAAAAAAAAAAAAAA')).status, 404);
     assert.equal((await api('GET', '/api/quotes?id=../../etc/passwd')).status, 400);
@@ -131,6 +134,7 @@ test('saving a quotation: the design comes back by its id, the lead is listed on
     const rows = csv.text.trim().split('\r\n'); assert.equal(rows.length, 2);
     assert.ok(rows[1].includes(number)); assert.ok(rows[1].includes('Asha Rao')); assert.ok(rows[1].includes('+91 98765 43210')); assert.ok(rows[1].includes(`https://planner.test/?d=${id}`));
     assert.ok(rows[1].includes(`"'=HYPERLINK`), 'a note that starts like a formula is written as text');
+    assert.ok(rows[0].includes('Industry,Behind the move,Website,Look,Open the design')); assert.ok(rows[1].includes('Legal & consulting,Growing the team,example.com,Corporate Classic,https://planner.test'));
     assert.equal((await api('GET', '/api/quotes?leads=csv', undefined, { 'x-leads-key': 'a-long-test-key' })).status, 200);
 
     // without a key set up the list cannot be read at all

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FABRICS, FINISHES, finishesOf, FRAMES, LEATHERS, MESHES, TOPS } from '../catalog/finishes.ts';
 import { CATEGORIES, PRODUCT, PRODUCTS, SITE, type CategoryId, type Product } from '../catalog/products.ts';
+import { stylesFor } from '../catalog/styles.ts';
 import { buildQuote, inr } from '../quote/quote.ts';
 import { RULE_TITLES, explain, fmtLen, openChecks, type RuleId, type Violation } from '../model/rules.ts';
 import { GLASS_FILMS, WALL_KINDS, type GlassFilm, type WallKind } from '../model/types.ts';
@@ -11,6 +12,7 @@ import { swatchCss } from '../three/textures.ts';
 import { Icon } from './icons.tsx';
 import { QuoteDialog } from './QuoteDialog.tsx';
 import { BoqDialog } from './BoqDialog.tsx';
+import { LookCard, TeamChat } from './TeamChat.tsx';
 import { Wordmark } from './Wordmark.tsx';
 
 let engine: Engine | null = null;
@@ -109,8 +111,21 @@ function RuleMarks() {
   return <div className="rule-marks" ref={box} aria-hidden="true" />;
 }
 
+/** the questions about the visitor's team, as a dialog over the 3D view: choosing a look changes the office behind it at once */
+function TeamDialog({ onClose }: { onClose: () => void }) {
+  return (
+    <div className="scrim" role="presentation" onPointerDown={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="team card" role="dialog" aria-modal="true" aria-label="About your team">
+        <header><div><h2>About your team</h2><p>A few quick questions, then looks that suit you.</p></div><button className="x" onClick={onClose} aria-label="Close"><Icon name="close" /></button></header>
+        <TeamChat />
+        <footer><button className="btn primary" onClick={onClose}>Done</button></footer>
+      </div>
+    </div>
+  );
+}
+
 /* ───────── right-hand dock ───────── */
-function Dock({ onQuote, onBoq }: { onQuote: () => void; onBoq: () => void }) {
+function Dock({ onQuote, onBoq, onTeam }: { onQuote: () => void; onBoq: () => void; onTeam: () => void }) {
   const design = useStore(s => s.design), placing = useStore(s => s.placing), selRoom = useStore(s => s.selRoom), selWall = useStore(s => s.selWall), wallMode = useStore(s => s.wallMode), snap = useStore(s => s.snap), rules = useStore(s => s.rules);
   const a = useStore.getState();
   const startNew = () => { if (confirm('Start again with a new floor plan? This plan and its furniture will be cleared.')) a.reset(); };
@@ -124,6 +139,8 @@ function Dock({ onQuote, onBoq }: { onQuote: () => void; onBoq: () => void }) {
     const p = PRODUCT[selItem.sku], role = Object.keys(p.roles).find(k => p.roles[k].options.includes(id));
     if (role) a.setFinish(selItem.id, role, id); else a.say(`${p.name} does not come in ${FINISHES[id].name}`);
   };
+  const profile = design.profile ?? {}, looks = useMemo(() => stylesFor(profile.industry), [profile.industry]);
+  const [allLooks, setAllLooks] = useState(false);
   const [focus, setFocus] = useState('');
   const lookAt = (id: string) => { setFocus(id); engine?.focusRoom(id || null); };
   const pics = useThumbs();
@@ -167,6 +184,11 @@ function Dock({ onQuote, onBoq }: { onQuote: () => void; onBoq: () => void }) {
 
       <div className="dock-body">
         {tab === 'furnish' && <>
+          {!profile.style && !profile.skipped && <div className="teamcard">
+            <div><b>Tell us about your team</b><span>Get looks and colours that suit your industry.</span></div>
+            <button className="btn sm primary" onClick={onTeam}>Start</button>
+            <button className="x" onClick={() => a.setProfile({ skipped: true })} aria-label="Not now" title="Not now"><Icon name="close" size={14} /></button>
+          </div>}
           <LayoutCheck />
           <div className="search"><Icon name="search" size={16} /><input placeholder="Search furniture" value={q} onChange={e => setQ(e.target.value)} aria-label="Search furniture" />{q && <button onClick={() => setQ('')} aria-label="Clear search"><Icon name="close" size={14} /></button>}</div>
           {!q && <div className="chips">{CATEGORIES.filter(c => PRODUCTS.some(p => p.cat === c.id && !p.hidden)).map(c => <button key={c.id} className={cat === c.id ? 'on' : ''} onClick={() => setCat(c.id)}>{c.label}</button>)}</div>}
@@ -184,6 +206,12 @@ function Dock({ onQuote, onBoq }: { onQuote: () => void; onBoq: () => void }) {
         </>}
 
         {tab === 'finishes' && <>
+          <section>
+            <h3>Looks</h3>
+            <p className="hint">One click sets the floors, wall paint and furniture colours of the whole office. You can still change any of them below.</p>
+            <div className="looks small">{[...looks.suited, ...(allLooks ? looks.more : [])].map(s => <LookCard key={s.id} small style={s} on={profile.style === s.id} onPick={() => a.chooseStyle(s.id)} />)}</div>
+            <p className="picked">{!allLooks && looks.more.length > 0 && <button className="link" onClick={() => setAllLooks(true)}>Show all looks</button>}{!profile.industry && <button className="link" onClick={onTeam}>Suggest looks for my industry</button>}</p>
+          </section>
           <p className="hint">Drag a finish onto a floor, a wall or a piece of furniture. Or click a floor or a piece first, then click a finish.</p>
           <section>
             <h3>Floors</h3>
@@ -381,7 +409,7 @@ function WalkBar({ walk }: { walk: WalkState }) {
 
 export function Studio() {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [ready, setReady] = useState(false), [quoteOpen, setQuoteOpen] = useState(false), [boqOpen, setBoqOpen] = useState(false);
+  const [ready, setReady] = useState(false), [quoteOpen, setQuoteOpen] = useState(false), [boqOpen, setBoqOpen] = useState(false), [teamOpen, setTeamOpen] = useState(false);
   const boq = useStore(s => s.design.boq);
   const empty = useStore(s => s.design.items.length === 0), placing = useStore(s => s.placing);
   const [walk, setWalk] = useState<WalkState | null>(null), walking = !!walk?.active;
@@ -400,7 +428,7 @@ export function Studio() {
 
   useEffect(() => {
     const key = (ev: KeyboardEvent) => {
-      if ((ev.target as HTMLElement).closest('input,select,textarea') || quoteOpen || boqOpen) return;
+      if ((ev.target as HTMLElement).closest('input,select,textarea') || quoteOpen || boqOpen || teamOpen) return;
       const s = useStore.getState(), k = ev.key.toLowerCase(), mod = ev.ctrlKey || ev.metaKey;
       if (walking) { if (k === 'escape') engine?.stopWalk(); else if (k === ' ') { ev.preventDefault(); engine?.playWalk(); } return; }
       if (k === 'escape') { if (s.placing) s.setPlacing(null); else if (s.placingPoint) s.setPlacingPoint(false); else { s.select(null); s.selectRoom(null); } }
@@ -412,7 +440,7 @@ export function Studio() {
       else if (mod && k === 'd' && s.sel) { ev.preventDefault(); s.duplicateItem(s.sel); }
     };
     addEventListener('keydown', key); return () => removeEventListener('keydown', key);
-  }, [quoteOpen, boqOpen, walking]);
+  }, [quoteOpen, boqOpen, teamOpen, walking]);
 
   return (
     <div className={'studio' + (walking ? ' walking' : '')}>
@@ -427,9 +455,10 @@ export function Studio() {
         <PointCard />
         <RotateHandle />
         <ItemCard />
-        <Dock onQuote={() => setQuoteOpen(true)} onBoq={() => setBoqOpen(true)} />
+        <Dock onQuote={() => setQuoteOpen(true)} onBoq={() => setBoqOpen(true)} onTeam={() => setTeamOpen(true)} />
         {boqOpen && boq && <BoqDialog boq={boq} onClose={() => setBoqOpen(false)} />}
         {quoteOpen && <QuoteDialog onClose={() => setQuoteOpen(false)} />}
+        {teamOpen && <TeamDialog onClose={() => setTeamOpen(false)} />}
         {walking && walk && <WalkBar walk={walk} />}
       </>}
     </div>

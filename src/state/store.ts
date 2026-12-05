@@ -1,16 +1,19 @@
 import { create } from 'zustand';
-import { PRODUCT, cadProduct, defaultFinish } from '../catalog/products.ts';
+import { PRODUCT, cadProduct } from '../catalog/products.ts';
+import { STYLE, applyStyle, finishAt } from '../catalog/styles.ts';
 import { blockedBy, freeSpotNear, type World } from '../model/placement.ts';
 import { explain, newRuleBreaks } from '../model/rules.ts';
 import { samplePlan } from '../model/planTools.ts';
 import { pointsInRooms, type PointSpot } from '../model/points.ts';
-import { ROOM_TYPES, uid, type Design, type DrawingBoq, type GlassFilm, type Item, type Plan, type WallKind, type WallMode } from '../model/types.ts';
+import { ROOM_TYPES, uid, type Design, type DrawingBoq, type GlassFilm, type Item, type Plan, type Profile, type WallKind, type WallMode } from '../model/types.ts';
 import { deriveWalls, orphanPartitions, roomAt, withWallKind, type WallSeg } from '../model/walls.ts';
 
 export interface Background { url: string; wPx: number; hPx: number; mPerPx: number; name: string; scaleKnown: boolean }
 export type Stage = 'start' | 'plan' | 'studio';
 
 const KEY = 'burosys.planner.v1';
+/** the visitor's answers about their team: kept apart from the design, so they outlive "start over" */
+const PROFILE_KEY = 'burosys.planner.profile';
 const emptyDesign = (): Design => ({ plan: { height: 2.9, rooms: [], openings: [] }, items: [], floors: {}, wallFinish: 'paint-white', light: 'morning' });
 
 const wallCache = new WeakMap<Plan, WallSeg[]>();
@@ -47,6 +50,10 @@ interface State {
   startPlan(plan: Plan, bg: Background | null, note: string | null, items?: Item[], boq?: DrawingBoq): void;
   scaleItems(f: number): void;
   loadSample(): void;
+  /** note what the visitor told us about their team (never an undo step) */
+  setProfile(patch: Partial<Profile>): void;
+  /** put the whole office in a look: floors, wall paint and furniture finishes */
+  chooseStyle(id: string): void;
   /** open a design saved with a quotation (the QR code on the PDF); false when it cannot be used */
   openSaved(design: Design): boolean;
   setPlan(plan: Plan, history?: boolean): void;
@@ -109,33 +116,49 @@ function load(): { design: Design; stage: Stage } | null {
   return null;
 }
 const saved = typeof localStorage !== 'undefined' ? load() : null;
+function loadProfile(): Profile | undefined {
+  try { const p = JSON.parse((typeof localStorage !== 'undefined' && localStorage.getItem(PROFILE_KEY)) || 'null'); return p && typeof p === 'object' ? p as Profile : undefined; } catch { return undefined; }
+}
+/** a design with the answers given so far; its floors, paint and pieces are put in the chosen look, if there is one */
+const withProfile = (d: Design, profile: Profile | undefined): Design => { const out = profile ? { ...d, profile } : d; return profile?.style && STYLE[profile.style] ? applyStyle(out, profile.style) : out; };
 
 /** nothing selected and no tool in hand */
 const NONE = { sel: null, selRoom: null, selWall: null, selPoint: null, placing: null, placingPoint: false } as const;
 
 export const useStore = create<State>((set, get) => {
   const save = () => { try { const { design, stage } = get(); if (stage === 'studio') localStorage.setItem(KEY, JSON.stringify({ design })); } catch { /* storage full or blocked */ } };
+  const saveProfile = () => { try { const p = get().design.profile; if (p) localStorage.setItem(PROFILE_KEY, JSON.stringify(p)); } catch { /* storage full or blocked */ } };
+  /** an earlier state of the design, with the answers about the team as they are now: undo never takes an answer back */
+  const earlier = (json: string): Design => { const d = JSON.parse(json) as Design, now = get().design.profile; return now ? { ...d, profile: { ...now, style: d.profile?.style } } : d; };
   /** apply a change to the design; `history` records an undo step first */
   const edit = (fn: (d: Design) => Design, history = true) => {
     set(s => ({ design: fn(s.design), past: history ? [...s.past.slice(-79), JSON.stringify(s.design)] : s.past, future: history ? [] : s.future }));
     save();
   };
-  const defaultsFor = (plan: Plan, floors: Record<string, string>) =>
-    Object.fromEntries(plan.rooms.map(r => [r.id, floors[r.id] ?? ROOM_TYPES[r.type].floor]));
+  /** a floor for every room: the one it has, else the look's floor for that kind of room, else the usual one */
+  const defaultsFor = (plan: Plan, floors: Record<string, string>, style: string | undefined = get().design.profile?.style) =>
+    Object.fromEntries(plan.rooms.map(r => [r.id, floors[r.id] ?? (style ? STYLE[style]?.floors[r.type] : undefined) ?? ROOM_TYPES[r.type].floor]));
 
   return {
     stage: saved ? saved.stage : 'start',
-    design: saved ? saved.design : emptyDesign(),
+    design: saved ? saved.design : { ...emptyDesign(), profile: loadProfile() },
     bg: null, planNote: null, sel: null, selRoom: null, selWall: null, selPoint: null, placing: null, placingPoint: false, wallMode: 'cut', snap: true, rules: true, chairSku: 'echo', toast: null, past: [], future: [],
 
     setStage: stage => { set({ stage, ...NONE }); save(); },
     say: text => set(s => ({ toast: { text, n: (s.toast?.n ?? 0) + 1 } })),
-    startPlan: (plan, bg, note, items = [], boq) => set({ design: { ...emptyDesign(), plan, items, floors: defaultsFor(plan, {}), ...(boq ? { boq } : {}) }, bg, planNote: note, stage: 'plan', past: [], future: [], ...NONE }),
+    startPlan: (plan, bg, note, items = [], boq) => set({ design: withProfile({ ...emptyDesign(), plan, items, floors: defaultsFor(plan, {}), ...(boq ? { boq } : {}) }, get().design.profile), bg, planNote: note, stage: 'plan', past: [], future: [], ...NONE }),
     scaleItems: f => set(s => ({ design: { ...s.design, items: s.design.items.map(i => ({ ...i, x: i.x * f, z: i.z * f })), ...(s.design.points ? { points: s.design.points.map(p => ({ ...p, x: p.x * f, z: p.z * f })) } : {}) } })),
-    loadSample: () => { const plan = samplePlan(); set({ design: { ...emptyDesign(), plan, floors: defaultsFor(plan, {}) }, bg: null, planNote: null, stage: 'studio', past: [], future: [], ...NONE }); save(); },
+    loadSample: () => { const plan = samplePlan(); set({ design: withProfile({ ...emptyDesign(), plan, floors: defaultsFor(plan, {}) }, get().design.profile), bg: null, planNote: null, stage: 'studio', past: [], future: [], ...NONE }); save(); },
+    setProfile: patch => { edit(d => ({ ...d, profile: { ...d.profile, ...patch } }), false); saveProfile(); },
+    chooseStyle: id => {
+      const s = STYLE[id]; if (!s) return;
+      // before there is a plan the look is only noted; the plan opens in it
+      if (!get().design.plan.rooms.length) { get().setProfile({ style: id }); return; }
+      edit(d => applyStyle(d, id)); saveProfile(); get().say(`Your office is now in the ${s.name} look. Undo brings the old colours back.`);
+    },
     openSaved: given => {
       const d = revive(given); if (!d) return false;
-      set({ design: { ...emptyDesign(), ...d, floors: defaultsFor(d.plan, d.floors ?? {}) }, bg: null, planNote: null, stage: 'studio', past: [], future: [], ...NONE }); save();
+      set({ design: { ...emptyDesign(), ...d, floors: defaultsFor(d.plan, d.floors ?? {}, d.profile?.style), profile: { ...get().design.profile, ...d.profile, style: d.profile?.style } }, bg: null, planNote: null, stage: 'studio', past: [], future: [], ...NONE }); save();
       return true;
     },
     setPlan: (plan, history = true) => edit(d => ({ ...d, plan, floors: defaultsFor(plan, d.floors) }), history),
@@ -151,7 +174,7 @@ export const useStore = create<State>((set, get) => {
     },
     reset: () => {
       try { localStorage.removeItem(KEY); } catch { /* ignore */ }
-      set({ stage: 'start', design: emptyDesign(), bg: null, planNote: null, ...NONE, past: [], future: [] });
+      set({ stage: 'start', design: { ...emptyDesign(), profile: get().design.profile }, bg: null, planNote: null, ...NONE, past: [], future: [] });
       // a tab left open keeps running the version it loaded; starting over is the moment to pick up the current one
       if (typeof location !== 'undefined') location.reload();
     },
@@ -175,7 +198,7 @@ export const useStore = create<State>((set, get) => {
     ignoreCheck: key => edit(d => ({ ...d, ignoredChecks: key ? [...new Set([...(d.ignoredChecks ?? []), key])] : [] }), false),
 
     checkpoint: () => set(s => ({ past: [...s.past.slice(-79), JSON.stringify(s.design)], future: [] })),
-    addItem: (sku, x, z, r) => { const id = uid('f'); edit(d => ({ ...d, items: [...d.items, { id, sku, x, z, r, fin: defaultFinish(PRODUCT[sku]) }] })); return id; },
+    addItem: (sku, x, z, r) => { const id = uid('f'); edit(d => ({ ...d, items: [...d.items, { id, sku, x, z, r, fin: finishAt(d, PRODUCT[sku], x, z) }] })); return id; },
     moveItem: (id, x, z, r) => edit(d => ({ ...d, items: d.items.map(i => i.id === id ? { ...i, x, z, r } : i) }), false),
     rotateItem: (id, dr) => {
       const d = get().design, it = d.items.find(i => i.id === id); if (!it) return;
@@ -202,7 +225,7 @@ export const useStore = create<State>((set, get) => {
         const x = it.x + c * lx + s * lz, z = it.z - s * lx + c * lz, r = it.r + lr;
         const cand = { id: uid('f'), sku: chair.sku };
         if (blockedBy({ ...worldOf(d), items: [...d.items, ...added] }, cand, x, z, r)) continue;
-        added.push({ ...cand, x, z, r, fin: defaultFinish(chair) });
+        added.push({ ...cand, x, z, r, fin: finishAt(d, chair, x, z) });
       }
       if (!added.length) { get().say('No free seats around this piece'); return; }
       edit(dd => ({ ...dd, items: [...dd.items, ...added] }));
@@ -213,7 +236,7 @@ export const useStore = create<State>((set, get) => {
     setWallFinish: wallFinish => edit(d => ({ ...d, wallFinish })),
     setLight: light => edit(d => ({ ...d, light }), false),
     clearItems: () => { edit(d => ({ ...d, items: [] })); set({ sel: null }); },
-    undo: () => { const { past, design, future } = get(); if (!past.length) return; set({ design: JSON.parse(past[past.length - 1]), past: past.slice(0, -1), future: [JSON.stringify(design), ...future], sel: null, selPoint: null }); save(); },
-    redo: () => { const { past, design, future } = get(); if (!future.length) return; set({ design: JSON.parse(future[0]), future: future.slice(1), past: [...past, JSON.stringify(design)], sel: null, selPoint: null }); save(); },
+    undo: () => { const { past, design, future } = get(); if (!past.length) return; set({ design: earlier(past[past.length - 1]), past: past.slice(0, -1), future: [JSON.stringify(design), ...future], sel: null, selPoint: null }); save(); },
+    redo: () => { const { past, design, future } = get(); if (!future.length) return; set({ design: earlier(future[0]), future: future.slice(1), past: [...past, JSON.stringify(design)], sel: null, selPoint: null }); save(); },
   };
 });

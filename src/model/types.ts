@@ -74,6 +74,18 @@ export interface Item {
 
 export type WallMode = 'cut' | 'up' | 'down';
 
+/** what the visitor told us about their team (the chat while the plan is read), and the look they chose */
+export interface Profile {
+  /** ids from `src/catalog/styles.ts`: INDUSTRIES, MOTIVES, STYLES */
+  industry?: string;
+  motive?: string;
+  /** the company's website, as typed */
+  website?: string;
+  style?: string;
+  /** the visitor closed the questions: do not offer them again */
+  skipped?: boolean;
+}
+
 export interface Design {
   plan: Plan;
   items: Item[];
@@ -85,6 +97,8 @@ export interface Design {
   ignoredChecks?: string[];
   /** cable junction points: where power and data reach the floor */
   points?: CablePoint[];
+  /** the team's answers and chosen look; kept when a new plan is opened */
+  profile?: Profile;
   /** the bill of quantities of the CAD layout this design was started from */
   boq?: DrawingBoq;
 }

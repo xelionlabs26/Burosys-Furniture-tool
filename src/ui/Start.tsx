@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { PRODUCT, PRODUCTS, cadProduct, defaultFinish } from '../catalog/products.ts';
 import { nameRooms } from '../ingest/cad/labels.ts';
 import { DetectError, detectPlan, readPlanFile, refineDetection, type PlanChoice, type PlanImage } from '../ingest/files.ts';
@@ -6,9 +6,14 @@ import { detectedToPlan, keepInRooms, regularize } from '../model/planTools.ts';
 import { uid, type DrawingBoq, type Item } from '../model/types.ts';
 import { useStore } from '../state/store.ts';
 import { Icon } from './icons.tsx';
+import { TeamChat } from './TeamChat.tsx';
 import { Wordmark } from './Wordmark.tsx';
 
-type Phase = { k: 'idle' } | { k: 'busy'; text: string } | { k: 'error'; text: string } | { k: 'choose'; plans: PlanChoice[]; pick: (i: number) => void };
+type Phase = { k: 'idle' } | { k: 'busy'; text: string } | { k: 'error'; text: string } | { k: 'choose'; plans: PlanChoice[]; pick: (i: number) => void }
+  /** the plan is read, and waits while the visitor finishes the chat */
+  | { k: 'ready'; open: () => void };
+/** the chat about the visitor's team appears when reading a plan takes longer than this */
+const CHAT_AFTER_MS = 3000;
 
 /** furniture read from a CAD layout, as pieces of the design */
 function itemsOf(img: PlanImage): Item[] {
@@ -32,6 +37,17 @@ export function Start() {
   const [phase, setPhase] = useState<Phase>({ k: 'idle' });
   const [over, setOver] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  // the chat: shown once reading takes a while; `talking` once the visitor has answered something
+  const [chat, setChat] = useState(false), talking = useRef(false), chatOn = useRef(false);
+  chatOn.current = chat;
+  useEffect(() => {
+    if (phase.k === 'idle' || phase.k === 'error') { setChat(false); talking.current = false; return; }
+    if (phase.k !== 'busy' || chat) return;
+    const t = setTimeout(() => setChat(true), CHAT_AFTER_MS);
+    return () => clearTimeout(t);
+  }, [phase.k, chat]);
+  /** open the plan that was read. A visitor in the middle of the chat is told it is ready and opens it when they like; anyone else goes straight in */
+  const open = (go: () => void) => { if (chatOn.current && talking.current && !useStore.getState().design.profile?.style) setPhase({ k: 'ready', open: go }); else go(); };
 
   async function handle(file: File) {
     try {
@@ -45,7 +61,8 @@ export function Start() {
       if (img.cadPlan) {
         // a CAD file whose walls close: rooms, doors and scale come straight from the drawing
         const plan = nameRooms(regularize(img.cadPlan, 0.18, false), img.labels ?? []);
-        startPlan(plan, img.bg, `Found ${plan.rooms.length} room${plan.rooms.length === 1 ? '' : 's'} and ${plan.openings.length} door${plan.openings.length === 1 ? '' : 's'} in your CAD file, to scale. ${about} Compare it with your drawing underneath and fix anything that differs.`.replace(/\s+/g, ' ').trim(), keepInRooms(items, plan), boq);
+        const note = `Found ${plan.rooms.length} room${plan.rooms.length === 1 ? '' : 's'} and ${plan.openings.length} door${plan.openings.length === 1 ? '' : 's'} in your CAD file, to scale. ${about} Compare it with your drawing underneath and fix anything that differs.`.replace(/\s+/g, ' ').trim();
+        open(() => startPlan(plan, img.bg, note, keepInRooms(items, plan), boq));
         return;
       }
       try {
@@ -58,23 +75,25 @@ export function Start() {
         const scale = ref.scaleFrom === 'cad' ? 'Scale taken from the CAD file.'
           : ref.scaleFrom === 'labels' ? 'Scale taken from the room sizes printed on your drawing.'
           : det.scale_confidence === 'high' ? `Scale read from the drawing (${det.scale_basis}).` : `Scale is an estimate (${det.scale_basis}) — check one dimension with the Set scale tool.`;
-        startPlan(plan, { ...img.bg, mPerPx: widthM / img.bg.wPx, scaleKnown: known }, `Found ${plan.rooms.length} room${plan.rooms.length === 1 ? '' : 's'} and ${plan.openings.length} opening${plan.openings.length === 1 ? '' : 's'}. ${scale} ${det.notes.length > 180 ? det.notes.slice(0, 177).trimEnd() + '…' : det.notes} ${about} Compare it with your drawing underneath and fix anything that differs.`.replace(/\s+/g, ' ').trim(), keepInRooms(items, plan), boq);
+        const note = `Found ${plan.rooms.length} room${plan.rooms.length === 1 ? '' : 's'} and ${plan.openings.length} opening${plan.openings.length === 1 ? '' : 's'}. ${scale} ${det.notes.length > 180 ? det.notes.slice(0, 177).trimEnd() + '…' : det.notes} ${about} Compare it with your drawing underneath and fix anything that differs.`.replace(/\s+/g, ' ').trim();
+        open(() => startPlan(plan, { ...img.bg, mPerPx: widthM / img.bg.wPx, scaleKnown: known }, note, keepInRooms(items, plan), boq));
       } catch (e) {
         if (e instanceof DetectError && e.code === 'not-a-plan') { setPhase({ k: 'error', text: e.message }); return; }
         const why = e instanceof DetectError ? e.message : 'The plan could not be read automatically.';
-        startPlan({ height: 2.9, rooms: [], openings: [] }, img.bg, `${why} Your plan is shown as a background: ${img.bg.scaleKnown ? '' : 'set the scale, then '}draw each room over it.${items.length ? ` The furniture in your drawing (${items.length} pieces) will appear in the rooms you draw.` : ''}`, items, boq);
+        const note = `${why} Your plan is shown as a background: ${img.bg.scaleKnown ? '' : 'set the scale, then '}draw each room over it.${items.length ? ` The furniture in your drawing (${items.length} pieces) will appear in the rooms you draw.` : ''}`;
+        open(() => startPlan({ height: 2.9, rooms: [], openings: [] }, img.bg, note, items, boq));
       }
     } catch (e) {
       setPhase({ k: 'error', text: e instanceof Error ? e.message : 'That file could not be opened.' });
     }
   }
 
-  const busy = phase.k === 'busy' || phase.k === 'choose';
+  const busy = phase.k === 'busy' || phase.k === 'choose' || phase.k === 'ready';
   return (
     <main className="start">
       <header className="start-top"><Wordmark /><span className="tag">Space Planner</span></header>
       <section className="start-body">
-        <div className="start-copy">
+        {chat ? <div className="start-chat"><TeamChat waiting ready={phase.k === 'ready'} onAnswer={() => { talking.current = true; }} onOpen={phase.k === 'ready' ? phase.open : undefined} /></div> : <div className="start-copy">
           <h1>See your office furnished before you order.</h1>
           <p>Upload your floor plan. We turn it into a 3D model you can furnish with Burosys workstations, seating and tables, then give you an indicative quotation in minutes.</p>
           <ol className="steps">
@@ -82,7 +101,7 @@ export function Start() {
             <li><b>2</b><span>Furnish in 3D<small>Drag, turn, pick finishes</small></span></li>
             <li><b>3</b><span>Get your quotation<small>Itemised PDF with GST</small></span></li>
           </ol>
-        </div>
+        </div>}
         <div className="start-card">
           <div className={'drop' + (over ? ' over' : '') + (busy ? ' busy' : '')}
             onDragOver={e => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
@@ -92,6 +111,8 @@ export function Start() {
                 <p className="drop-title">This file has {phase.plans.length} plans. Which one?</p>
                 <div className="plan-choices">{phase.plans.map((c, i) => <button key={i} className="plan-choice" onClick={() => phase.pick(i)}><img src={c.url} alt={`Plan ${i + 1}`} /><span>Plan {i + 1} · {c.label}</span></button>)}</div>
               </>
+            ) : phase.k === 'ready' ? (
+              <><div className="tick"><Icon name="check" size={28} /></div><p className="drop-title">Your plan is ready</p><p className="drop-sub">Finish the questions if you like, or open it now.</p><button className="btn primary" onClick={phase.open}>Open my plan<Icon name="arrow" size={16} /></button></>
             ) : phase.k === 'busy' ? (
               <><div className="spinner" aria-hidden="true" /><p className="drop-title">{phase.text}</p><p className="drop-sub">This usually takes under a minute.</p></>
             ) : (

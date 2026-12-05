@@ -1,4 +1,5 @@
-import type { Design } from '../model/types.ts';
+import { INDUSTRY, MOTIVE, STYLE } from '../catalog/styles.ts';
+import type { Design, Profile } from '../model/types.ts';
 import type { Customer, Quote } from './quote.ts';
 
 /**
@@ -11,8 +12,18 @@ export const savedLink = (id: string, origin: string = location.origin) => `${or
 /** the id of a saved design in a page address (`?d=…`), or null */
 export const savedId = (search: string): string | null => { const id = new URLSearchParams(search).get('d'); return id && ID.test(id) ? id : null; };
 
-/** the design as it is saved: without the bill of quantities of the customer's own drawing, which stays in their browser */
-export function forSaving(d: Design): Omit<Design, 'boq'> { const { boq: _boq, ...rest } = d; return rest; }
+/**
+ * The design as it is saved: without the bill of quantities of the customer's own drawing, which stays in
+ * their browser, and without their website. Anyone with the link can open this copy, so it says nothing about who made it.
+ */
+export function forSaving(d: Design): Omit<Design, 'boq'> {
+  const { boq: _boq, profile, ...rest } = d, kept = profile && { industry: profile.industry, motive: profile.motive, style: profile.style };
+  return kept && Object.values(kept).some(Boolean) ? { ...rest, profile: JSON.parse(JSON.stringify(kept)) as Profile } : rest;
+}
+/** what the visitor told us about their team, in words, for the list of leads */
+export function aboutOf(p: Profile | undefined): { industry?: string; motive?: string; website?: string; look?: string } {
+  return JSON.parse(JSON.stringify({ industry: p?.industry ? INDUSTRY[p.industry]?.label : undefined, motive: p?.motive ? MOTIVE[p.motive]?.label : undefined, website: p?.website || undefined, look: p?.style ? STYLE[p.style]?.name : undefined }));
+}
 /** the quotation in a few numbers, for the list of leads */
 export const summaryOf = (q: Quote) => ({ total: q.total, seats: q.seats, pieces: q.pieces, area: Math.round(q.area * 10) / 10, onRequest: q.onRequest, lines: q.lines.slice(0, 300).map(l => ({ name: l.name.slice(0, 120), qty: l.qty })) });
 
@@ -25,7 +36,7 @@ async function call(url: string, init: RequestInit, ms: number): Promise<{ ok: b
 /** save the design and the customer's details; the id of the saved design, or null when it could not be saved (the PDF is then made without a QR code) */
 export async function saveQuote(number: string, design: Design, lead: Customer, quote: Quote): Promise<string | null> {
   try {
-    const r = await call('/api/quotes', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ number, design: forSaving(design), lead, summary: summaryOf(quote) }) }, 12_000);
+    const r = await call('/api/quotes', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ number, design: forSaving(design), lead, summary: summaryOf(quote), about: aboutOf(design.profile) }) }, 12_000);
     return r.ok && typeof r.data.id === 'string' && ID.test(r.data.id) ? r.data.id : null;
   } catch { return null; }
 }
