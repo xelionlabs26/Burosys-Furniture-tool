@@ -27,6 +27,7 @@ const P: Record<string, string> = {
   pause: 'M8 5v14 M16 5v14',
   replay: 'M4 12a8 8 0 1 0 2.4-5.7 M4 4v4h4',
   ruler: 'M3 16 16 3l5 5L8 21z M7 12l2 2 M10 9l2 2 M13 6l2 2',
+  measure: 'M4 6v12 M20 6v12 M4 12h16 M8 9l-4 3 4 3 M16 9l4 3-4 3',
   plus: 'M12 5v14 M5 12h14',
   minus: 'M5 12h14',
   arrow: 'M5 12h14 M13 6l6 6-6 6',

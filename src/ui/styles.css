@@ -84,7 +84,7 @@ a { color: inherit; }
 .ed-side { border-right: 1px solid var(--line); background: #fff; padding: 14px; overflow: auto; display: flex; flex-direction: column; gap: 12px; }
 .note { display: flex; gap: 8px; padding: 10px 12px; border-radius: 10px; background: var(--acc-soft); font-size: 12.5px; line-height: 1.45; color: #7a2412; }
 .note svg { flex: none; margin-top: 1px; }
-.tools { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.tools { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .tool { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 9px 2px 7px; border-radius: 10px; font-size: 11px; color: var(--ink2); box-shadow: inset 0 0 0 1px var(--line); text-align: center; line-height: 1.15; }
 .tool:hover { background: var(--soft); }
 .tool.on { background: var(--ink); color: #fff; box-shadow: none; }
@@ -93,9 +93,13 @@ a { color: inherit; }
 .stat { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; color: var(--ink2); }
 .stat b { color: var(--ink); font-weight: 600; } .stat small { font-weight: 400; color: var(--ink3); }
 .ed-canvas { position: relative; min-width: 0; min-height: 0; overflow: hidden; touch-action: none; cursor: grab; }
-.ed-canvas.tool-room, .ed-canvas.tool-scale, .ed-canvas.tool-door, .ed-canvas.tool-glassdoor, .ed-canvas.tool-window, .ed-canvas.tool-glazing { cursor: crosshair; }
+.ed-canvas.tool-room, .ed-canvas.tool-scale, .ed-canvas.tool-measure, .ed-canvas.tool-door, .ed-canvas.tool-glassdoor, .ed-canvas.tool-window, .ed-canvas.tool-glazing { cursor: crosshair; }
 .ed-canvas svg { display: block; user-select: none; }
 .rlabel { font: 500 11.5px var(--sans); fill: var(--ink2); }
+.mlabel { font: 700 13px var(--sans); fill: #c23a16; stroke: #fff; stroke-width: 4px; paint-order: stroke; stroke-linejoin: round; }
+.furn polygon, .furn circle { fill: rgba(28, 27, 25, .1); stroke: rgba(28, 27, 25, .55); stroke-width: 1; }
+.furn .chair { fill: rgba(28, 27, 25, .05); stroke: rgba(28, 27, 25, .35); }
+.panel .reading { font: 700 22px var(--sans); color: var(--ink); }
 .rname { font-weight: 600; fill: var(--ink); font-size: 12.5px; }
 .ed-empty { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); text-align: center; display: grid; gap: 6px; max-width: 360px; padding: 18px 22px; background: rgba(255, 255, 255, .92); border-radius: 14px; box-shadow: 0 0 0 1px var(--line); pointer-events: none; }
 .ed-empty span { color: var(--ink2); font-size: 13px; }

@@ -11,7 +11,7 @@ Next demo: Tuesday 8 or Wednesday 9 Dec 2026. The client said "UX first, then UI
 ## Build order
 
 1. **Item 7**, CAD furniture blocks (the client's "key takeaway")
-2. **Items 1–4**, space-planning rules
+2. **Items 1–4**, space-planning rules: built 5 Dec 2026
 3. **Item 5**, partitions; **item 14**, 2D plan and QR code in the quotation; **item 6**, junction points
 4. Then **items 11–13** and **15**
 5. Items 16–17 are ideas, not commitments
