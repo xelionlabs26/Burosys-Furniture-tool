@@ -17,13 +17,15 @@ export interface DoorHint {
 export interface CadRooms {
   /** each room as rectangles in drawing units */
   rooms: Box[][];
+  /** true for a room nobody walks into: a shaft, ducts, a block of solid line work (same order as `rooms`) */
+  service: boolean[];
   openings: { x: number; y: number; w: number; hz: boolean; glass: boolean }[];
 }
 
 export function roomsFromCad(walls: Pt[][], doors: DoorHint[], area: Box, unit: number): CadRooms {
   const cell = 0.05 / unit, REACH = 16, pad = REACH + 4;
   const W = Math.ceil((area.x1 - area.x0) / cell) + pad * 2, H = Math.ceil((area.y1 - area.y0) / cell) + pad * 2;
-  if (W * H > 6e6 || W < 20 || H < 20) return { rooms: [], openings: [] };
+  if (W * H > 6e6 || W < 20 || H < 20) return { rooms: [], service: [], openings: [] };
   const g = new Uint8Array(W * H); // 1 wall
   const ci = (x: number) => Math.floor((x - area.x0) / cell) + pad, cj = (y: number) => Math.floor((y - area.y0) / cell) + pad;
   const line = (a: Pt, b: Pt) => {
@@ -179,8 +181,58 @@ export function roomsFromCad(walls: Pt[][], doors: DoorHint[], area: Box, unit: 
     }
   }
 
+  /*
+   * What is left inside the building is wall, or a space nobody walks into: a service shaft, a row of
+   * ducts, stairs drawn as a block of lines. Left out, it shows as a hole in the floor, so a solid
+   * mass more than about 0.8 m across and 1.5 m² or more, with rooms on about half of its sides or more,
+   * becomes a closed service room. A mass that mostly faces the outside (a lift core beside the
+   * office, a bay on the facade) is not part of the floor.
+   */
+  const service = new Set<number>();
+  {
+    const DEEP = 6, GROW = 3, FAR = 250;
+    // steps to the nearest cell that `from` picks, through any cell, counted up to 24
+    const reach = (from: (k: number) => boolean) => {
+      const d = new Uint8Array(W * H).fill(FAR), q = new Int32Array(W * H); let qh = 0, qt = 0;
+      for (let k = 0; k < W * H; k++) if (from(k)) { d[k] = 0; q[qt++] = k; }
+      while (qh < qt) {
+        const k = q[qh++], i = k % W, j = (k - i) / W, nd = d[k] + 1; if (nd > 24) continue;
+        for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const a = i + di, b = j + dj; if (a < 0 || b < 0 || a >= W || b >= H) continue; const n = b * W + a; if (d[n] > nd) { d[n] = nd; q[qt++] = n; } }
+      }
+      return d;
+    };
+    const toRoom = reach(k => lab[k] > 0), toOut = reach(k => lab[k] === -2);
+    // how far the rooms along the facade stand from the outside: a service room stops on the same line
+    const seen = new Int32Array(25);
+    for (let k = W; k < W * (H - 1); k++) if (lab[k] > 0 && toOut[k] <= 14 && (lab[k - 1] === -1 || lab[k + 1] === -1 || lab[k - W] === -1 || lab[k + W] === -1)) seen[toOut[k]]++;
+    let facade = 3; for (let v = 2; v <= 14; v++) if (seen[v] > seen[facade]) facade = v;
+    // the middle of each mass, then out again to one wall line short of the rooms round it
+    const hole = new Uint8Array(W * H), q = new Int32Array(W * H); let qh = 0, qt = 0;
+    for (let k = 0; k < W * H; k++) if (lab[k] === -1 && toRoom[k] >= DEEP && toOut[k] >= facade + GROW) { hole[k] = 1; q[qt++] = k; }
+    while (qh < qt) {
+      const k = q[qh++], i = k % W, j = (k - i) / W; if (hole[k] > GROW) continue;
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const a = i + di, b = j + dj; if (a < 0 || b < 0 || a >= W || b >= H) continue; const n = b * W + a; if (!hole[n] && lab[n] === -1 && toRoom[n] >= 3 && toOut[n] >= facade) { hole[n] = hole[k] + 1; q[qt++] = n; } }
+    }
+    for (let k0 = 0; k0 < W * H; k0++) {
+      if (!hole[k0] || lab[k0] !== -1) continue;
+      const id = regions.length + 1, cells: number[] = [k0], r = { id, n: 0, i0: W, j0: H, i1: 0, j1: 0 }; lab[k0] = id;
+      let byRoom = 0, byOut = 0;
+      for (let c = 0; c < cells.length; c++) {
+        const k = cells[c], i = k % W, j = (k - i) / W; let edge = false;
+        if (i < r.i0) r.i0 = i; if (i > r.i1) r.i1 = i; if (j < r.j0) r.j0 = j; if (j > r.j1) r.j1 = j;
+        for (const n of [i > 0 ? k - 1 : -1, i < W - 1 ? k + 1 : -1, j > 0 ? k - W : -1, j < H - 1 ? k + W : -1]) {
+          if (n >= 0 && hole[n]) { if (lab[n] === -1) { lab[n] = id; cells.push(n); } } else edge = true;
+        }
+        if (edge) { if (toRoom[k] <= 4) byRoom++; else if (toOut[k] <= facade + 1) byOut++; }
+      }
+      r.n = cells.length;
+      if (m2(r.n) >= 1.5 && r.i1 - r.i0 + 1 >= minSide && r.j1 - r.j0 + 1 >= minSide && byRoom * 5 >= byOut * 4) { regions.push(r); keep.push(r); service.add(id); }
+      else { for (const k of cells) { lab[k] = -1; hole[k] = 0; } }
+    }
+  }
+
   /* each region as a few rectangles: take the biggest rectangle that fits, again and again */
-  const rooms: Box[][] = [];
+  const rooms: Box[][] = [], kinds: boolean[] = [];
   for (const r of keep) {
     const w = r.i1 - r.i0 + 1, h = r.j1 - r.j0 + 1, mask = new Uint8Array(w * h);
     let left = 0;
@@ -210,7 +262,7 @@ export function roomsFromCad(walls: Pt[][], doors: DoorHint[], area: Box, unit: 
       // the thickened walls took one cell off every side: give it back
       rects.push({ x0: area.x0 + (bi0 + r.i0 - pad - 1) * cell, y0: area.y0 + (bj0 + r.j0 - pad - 1) * cell, x1: area.x0 + (bi1 + r.i0 - pad + 2) * cell, y1: area.y0 + (bj1 + r.j0 - pad + 2) * cell });
     }
-    if (rects.length) rooms.push(rects);
+    if (rects.length) { rooms.push(rects); kinds.push(service.has(r.id)); }
   }
-  return { rooms, openings };
+  return { rooms, service: kinds, openings };
 }

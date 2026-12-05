@@ -232,23 +232,35 @@ test('windows and entrances in the outer wall do not drain the floor', () => {
   near(area, 20 * 12 - 0.1 * 12, 6);
 });
 
-test('a small space with a door is a room (a toilet cubicle); the same space with no door is a shaft', () => {
+test('a small space with a door is a room (a toilet cubicle); the same space with no door is a closed service area', () => {
   const { cad, a, toPlan } = office([
     // a cubicle 1.1 m by 1.5 m in the top right corner, with a 0.7 m door in its lower wall
     line(W, 18.9, 10.5, 18.9, 12), line(W, 18.9, 10.5, 19.1, 10.5), line(W, 19.8, 10.5, 20, 10.5), arc('A-DOOR', 19.1, 10.5, 0.7, 0, 90),
-    // the same box in the bottom right corner, closed all round
-    line(W, 18.9, 0, 18.9, 1.5), line(W, 18.9, 1.5, 20, 1.5),
+    // a closed box with no door in the bottom right corner, 1.5 m by 2 m, crossed out as a shaft is drawn
+    line(W, 18.5, 0, 18.5, 2), line(W, 18.5, 2, 20, 2), line(W, 18.5, 0, 20, 2), line(W, 18.5, 2, 20, 0),
   ]);
   const plan = readRooms(cad, a, toPlan)!;
-  assert.equal(plan.rooms.length, 3);
+  assert.equal(plan.rooms.length, 4);
   const size = (r: typeof plan.rooms[number]) => r.rects.reduce((t, q) => t + (q[2] - q[0]) * (q[3] - q[1]), 0);
-  const cubicle = [...plan.rooms].sort((p, q) => size(p) - size(q))[0];
-  near(size(cubicle), 1.1 * 1.5, 0.2);
+  const at = (x: number, y: number) => { const [px, pz] = toPlan(x, y); return plan.rooms.find(r => r.rects.some(q => px > q[0] && px < q[2] && pz > q[1] && pz < q[3])); };
+  const cubicle = at(19.45, 11.25)!, shaft = at(19.25, 1)!;
+  near(size(cubicle), 1.1 * 1.5, 0.2); assert.match(cubicle.name, /^Room/);
   near(cubicle.rects[0][0], 19.1, 0.06); near(cubicle.rects[0][1], 0.2, 0.06);
+  assert.equal(shaft.name, 'Service area'); assert.equal(shaft.type, 'utility');
+  near(size(shaft), 1.5 * 2, 0.5);
   assert.equal(plan.openings.length, 2);
-  // nothing was traced inside the closed box: no room reaches into the bottom right corner
-  const [sx, sz] = toPlan(19.45, 0.75);
-  assert.ok(!plan.rooms.some(r => r.rects.some(q => sx > q[0] && sx < q[2] && sz > q[1] && sz < q[3])));
+});
+
+test('a solid block that stands outside the office (a stair core) is not made part of the floor', () => {
+  // stairs drawn as treads 0.25 m apart, in a 4 m by 3 m box against the outside of the bottom wall
+  const treads: string[] = []; for (let x = 8.25; x < 12; x += 0.25) treads.push(line(W, x, -3.2, x, -0.2));
+  const { cad, a, toPlan } = office([line(W, 8, -3.2, 8, -0.2), line(W, 12, -3.2, 12, -0.2), line(W, 8, -3.2, 12, -3.2), ...treads]);
+  const plan = readRooms(cad, a, toPlan)!;
+  assert.equal(plan.rooms.length, 2);
+  // the same block inside the office, with floor on three sides, is a service area
+  const inside = office([line(W, 4, 8, 4, 12), line(W, 8, 8, 8, 12), line(W, 4, 8, 8, 8), ...treads.map((_, n) => line(W, 4.25 + n * 0.25, 8, 4.25 + n * 0.25, 12))]);
+  const plan2 = readRooms(inside.cad, inside.a, inside.toPlan)!;
+  assert.deepEqual(plan2.rooms.map(r => r.name).sort(), ['Room 1', 'Room 2', 'Service area']);
 });
 
 test('a drawing whose walls do not enclose rooms is not trusted', () => {
