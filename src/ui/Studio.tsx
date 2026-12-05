@@ -71,7 +71,7 @@ function Dock({ onQuote }: { onQuote: () => void }) {
   const pics = useThumbs();
   const quote = useMemo(() => buildQuote(design), [design]);
   const catalogue = useCatalogue();
-  const shown = useMemo(() => { const s = q.trim().toLowerCase(); return PRODUCTS.filter(p => s ? p.name.toLowerCase().includes(s) : p.cat === cat); }, [q, cat, catalogue]);
+  const shown = useMemo(() => { const s = q.trim().toLowerCase(); return PRODUCTS.filter(p => !p.hidden && (s ? p.name.toLowerCase().includes(s) : p.cat === cat)); }, [q, cat, catalogue]);
   const room = design.plan.rooms.find(r => r.id === selRoom);
   useEffect(() => { if (selRoom) setTab('finishes'); }, [selRoom]);
 
@@ -104,7 +104,7 @@ function Dock({ onQuote }: { onQuote: () => void }) {
       <div className="dock-body">
         {tab === 'furnish' && <>
           <div className="search"><Icon name="search" size={16} /><input placeholder="Search furniture" value={q} onChange={e => setQ(e.target.value)} aria-label="Search furniture" />{q && <button onClick={() => setQ('')} aria-label="Clear search"><Icon name="close" size={14} /></button>}</div>
-          {!q && <div className="chips">{CATEGORIES.filter(c => PRODUCTS.some(p => p.cat === c.id)).map(c => <button key={c.id} className={cat === c.id ? 'on' : ''} onClick={() => setCat(c.id)}>{c.label}</button>)}</div>}
+          {!q && <div className="chips">{CATEGORIES.filter(c => PRODUCTS.some(p => p.cat === c.id && !p.hidden)).map(c => <button key={c.id} className={cat === c.id ? 'on' : ''} onClick={() => setCat(c.id)}>{c.label}</button>)}</div>}
           <p className="hint">{placing ? `Click in a room to place ${PRODUCT[placing].name}. R turns it, Esc finishes.` : 'Pick a piece, then click in a room to place it.'}</p>
           <div className="grid">
             {shown.map(p => (

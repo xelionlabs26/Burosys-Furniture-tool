@@ -152,7 +152,7 @@ export function PlanEditor() {
     const v = parseFloat(real.replace(',', '.')); if (!meas?.b || !(v > 0)) return;
     const dist = Math.hypot(meas.b[0] - meas.a[0], meas.b[1] - meas.a[1]); if (dist < 1e-3) return;
     const f = v / dist;
-    setPlan(scalePlan(plan, f), false); if (bg) setBg({ ...bg, mPerPx: bg.mPerPx * f, scaleKnown: true });
+    setPlan(scalePlan(plan, f), false); useStore.getState().scaleItems(f); if (bg) setBg({ ...bg, mPerPx: bg.mPerPx * f, scaleKnown: true });
     setView(vw => ({ ...vw, k: vw.k / f })); setMeas(null); setReal(''); setTool(plan.rooms.length ? 'select' : 'room'); say('Scale set');
   };
   const build = () => {

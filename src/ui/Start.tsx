@@ -1,11 +1,27 @@
 import { useRef, useState } from 'react';
-import { DetectError, detectPlan, readPlanFile, refineDetection } from '../ingest/files.ts';
+import { PRODUCT, PRODUCTS, cadProduct, defaultFinish } from '../catalog/products.ts';
+import { nameRooms } from '../ingest/cad/labels.ts';
+import { DetectError, detectPlan, readPlanFile, refineDetection, type PlanChoice, type PlanImage } from '../ingest/files.ts';
 import { detectedToPlan } from '../model/planTools.ts';
+import { uid, type Item } from '../model/types.ts';
 import { useStore } from '../state/store.ts';
 import { Icon } from './icons.tsx';
 import { Wordmark } from './Wordmark.tsx';
 
-type Phase = { k: 'idle' } | { k: 'busy'; text: string } | { k: 'error'; text: string };
+type Phase = { k: 'idle' } | { k: 'busy'; text: string } | { k: 'error'; text: string } | { k: 'choose'; plans: PlanChoice[]; pick: (i: number) => void };
+
+/** furniture read from a CAD layout, as pieces of the design */
+function itemsOf(img: PlanImage): Item[] {
+  return (img.furniture?.items ?? []).flatMap(f => { const p = PRODUCT[f.sku] ?? cadProduct(f.sku); return p ? [{ id: uid('f'), sku: f.sku, x: f.x, z: f.z, r: f.r, fin: defaultFinish(p) }] : []; });
+}
+/** one plain sentence about what was found in the drawing */
+function furnitureNote(img: PlanImage, items: Item[]): string {
+  const r = img.furniture?.report; if (!r || !items.length) return '';
+  const chairs = r.chairsPlaced, others = items.length - chairs, short = r.shortRows.reduce((a, s) => a + s.drawn - s.placed, 0);
+  return `We also read the furniture in your drawing: ${others} desk${others === 1 ? '' : 's'}, tables and storage pieces and ${chairs} chair${chairs === 1 ? '' : 's'} are placed for you in 3D.`
+    + (short ? ` Your drawing seats ${short} more ${short === 1 ? 'person' : 'people'} in its rows than our current workstation sizes fit.` : '')
+    + (r.planning ? ` ${r.planning} piece${r.planning === 1 ? ' is' : 's are'} shown at the drawn size; Burosys will suggest the closest model.` : '');
+}
 
 export function Start() {
   const { startPlan, loadSample } = useStore.getState();
@@ -16,29 +32,34 @@ export function Start() {
   async function handle(file: File) {
     try {
       setPhase({ k: 'busy', text: 'Opening your plan…' });
-      const img = await readPlanFile(file);
+      const img = await readPlanFile(file, {
+        catalog: PRODUCTS.filter(p => !p.hidden),
+        choosePlan: plans => new Promise<number>(pick => setPhase({ k: 'choose', plans, pick: i => { setPhase({ k: 'busy', text: 'Opening your plan…' }); pick(i); } })),
+      });
+      const items = itemsOf(img), about = furnitureNote(img, items);
       setPhase({ k: 'busy', text: 'Reading walls, rooms and doors…' });
       try {
         const det = await detectPlan(img);
         setPhase({ k: 'busy', text: 'Lining rooms up with your walls…' });
         const ref = await refineDetection(img, det);
-        const { plan, widthM } = detectedToPlan(ref.det, img.bg.wPx, img.bg.hPx, ref.widthM);
+        const read = detectedToPlan(ref.det, img.bg.wPx, img.bg.hPx, ref.widthM), widthM = read.widthM;
+        const plan = img.labels ? nameRooms(read.plan, img.labels) : read.plan;
         const known = ref.scaleFrom !== 'reader' || det.scale_confidence === 'high';
         const scale = ref.scaleFrom === 'cad' ? 'Scale taken from the CAD file.'
           : ref.scaleFrom === 'labels' ? 'Scale taken from the room sizes printed on your drawing.'
           : det.scale_confidence === 'high' ? `Scale read from the drawing (${det.scale_basis}).` : `Scale is an estimate (${det.scale_basis}) — check one dimension with the Set scale tool.`;
-        startPlan(plan, { ...img.bg, mPerPx: widthM / img.bg.wPx, scaleKnown: known }, `Found ${plan.rooms.length} room${plan.rooms.length === 1 ? '' : 's'} and ${plan.openings.length} opening${plan.openings.length === 1 ? '' : 's'}. ${scale} ${det.notes.length > 180 ? det.notes.slice(0, 177).trimEnd() + '…' : det.notes} Compare it with your drawing underneath and fix anything that differs.`.replace(/\s+/g, ' ').trim());
+        startPlan(plan, { ...img.bg, mPerPx: widthM / img.bg.wPx, scaleKnown: known }, `Found ${plan.rooms.length} room${plan.rooms.length === 1 ? '' : 's'} and ${plan.openings.length} opening${plan.openings.length === 1 ? '' : 's'}. ${scale} ${det.notes.length > 180 ? det.notes.slice(0, 177).trimEnd() + '…' : det.notes} ${about} Compare it with your drawing underneath and fix anything that differs.`.replace(/\s+/g, ' ').trim(), items);
       } catch (e) {
         if (e instanceof DetectError && e.code === 'not-a-plan') { setPhase({ k: 'error', text: e.message }); return; }
         const why = e instanceof DetectError ? e.message : 'The plan could not be read automatically.';
-        startPlan({ height: 2.9, rooms: [], openings: [] }, img.bg, `${why} Your plan is shown as a background: set the scale, then draw each room over it.`);
+        startPlan({ height: 2.9, rooms: [], openings: [] }, img.bg, `${why} Your plan is shown as a background: ${img.bg.scaleKnown ? '' : 'set the scale, then '}draw each room over it.${items.length ? ` The furniture in your drawing (${items.length} pieces) will appear in the rooms you draw.` : ''}`, items);
       }
     } catch (e) {
       setPhase({ k: 'error', text: e instanceof Error ? e.message : 'That file could not be opened.' });
     }
   }
 
-  const busy = phase.k === 'busy';
+  const busy = phase.k === 'busy' || phase.k === 'choose';
   return (
     <main className="start">
       <header className="start-top"><Wordmark /><span className="tag">Space Planner</span></header>
@@ -56,7 +77,12 @@ export function Start() {
           <div className={'drop' + (over ? ' over' : '') + (busy ? ' busy' : '')}
             onDragOver={e => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
             onDrop={e => { e.preventDefault(); setOver(false); const f = e.dataTransfer.files[0]; if (f && !busy) void handle(f); }}>
-            {busy ? (
+            {phase.k === 'choose' ? (
+              <>
+                <p className="drop-title">This file has {phase.plans.length} plans. Which one?</p>
+                <div className="plan-choices">{phase.plans.map((c, i) => <button key={i} className="plan-choice" onClick={() => phase.pick(i)}><img src={c.url} alt={`Plan ${i + 1}`} /><span>Plan {i + 1} · {c.label}</span></button>)}</div>
+              </>
+            ) : phase.k === 'busy' ? (
               <><div className="spinner" aria-hidden="true" /><p className="drop-title">{phase.text}</p><p className="drop-sub">This usually takes under a minute.</p></>
             ) : (
               <>
