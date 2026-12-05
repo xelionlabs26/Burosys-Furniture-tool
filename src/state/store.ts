@@ -1,9 +1,11 @@
 import { create } from 'zustand';
 import { PRODUCT, cadProduct, defaultFinish } from '../catalog/products.ts';
 import { blockedBy, freeSpotNear, type World } from '../model/placement.ts';
+import { explain, newRuleBreaks } from '../model/rules.ts';
 import { samplePlan } from '../model/planTools.ts';
-import { ROOM_TYPES, uid, type Design, type Item, type Plan, type WallMode } from '../model/types.ts';
-import { deriveWalls, roomAt, type WallSeg } from '../model/walls.ts';
+import { pointsInRooms, type PointSpot } from '../model/points.ts';
+import { ROOM_TYPES, uid, type Design, type GlassFilm, type Item, type Plan, type WallKind, type WallMode } from '../model/types.ts';
+import { deriveWalls, orphanPartitions, roomAt, withWallKind, type WallSeg } from '../model/walls.ts';
 
 export interface Background { url: string; wPx: number; hPx: number; mPerPx: number; name: string; scaleKnown: boolean }
 export type Stage = 'start' | 'plan' | 'studio';
@@ -14,7 +16,8 @@ const emptyDesign = (): Design => ({ plan: { height: 2.9, rooms: [], openings: [
 const wallCache = new WeakMap<Plan, WallSeg[]>();
 export function wallsOf(plan: Plan): WallSeg[] { let w = wallCache.get(plan); if (!w) { w = deriveWalls(plan); wallCache.set(plan, w); } return w; }
 export const fp = (sku: string) => PRODUCT[sku];
-export const worldOf = (d: Design): World => ({ plan: d.plan, walls: wallsOf(d.plan), items: d.items, fp });
+/** the design as the placement code sees it; `rules` says whether the planning rules apply (the setting, unless given) */
+export const worldOf = (d: Design, rules: boolean = useStore.getState().rules): World => ({ plan: d.plan, walls: wallsOf(d.plan), items: d.items, fp, rules });
 
 interface State {
   stage: Stage;
@@ -23,9 +26,16 @@ interface State {
   planNote: string | null;
   sel: string | null;
   selRoom: string | null;
+  /** the selected wall (a `WallSeg.id`) and cable point */
+  selWall: string | null;
+  selPoint: string | null;
   placing: string | null;
+  /** the cable-point tool is on: a click drops a point */
+  placingPoint: boolean;
   wallMode: WallMode;
   snap: boolean;
+  /** planning rules on: clearances behind seats, between back-to-back rows and at doors are kept */
+  rules: boolean;
   chairSku: string;
   toast: { text: string; n: number } | null;
   past: string[];
@@ -44,9 +54,20 @@ interface State {
 
   select(id: string | null): void;
   selectRoom(id: string | null): void;
+  selectWall(id: string | null): void;
+  selectPoint(id: string | null): void;
   setPlacing(sku: string | null): void;
+  setPlacingPoint(on: boolean): void;
+  /** build a wall as a glass or gypsum partition, or back as a plain wall (null) */
+  setWallKind(segId: string, kind: WallKind | null, film?: GlassFilm): void;
+  addPoint(p: PointSpot): string;
+  movePoint(id: string, p: PointSpot): void;
+  removePoint(id: string): void;
   setWallMode(m: WallMode): void;
   toggleSnap(): void;
+  toggleRules(): void;
+  /** hide one layout-check entry for good (or bring them all back) */
+  ignoreCheck(key: string | null): void;
 
   checkpoint(): void;
   addItem(sku: string, x: number, z: number, r: number): string;
@@ -84,6 +105,9 @@ function load(): { design: Design; stage: Stage } | null {
 }
 const saved = typeof localStorage !== 'undefined' ? load() : null;
 
+/** nothing selected and no tool in hand */
+const NONE = { sel: null, selRoom: null, selWall: null, selPoint: null, placing: null, placingPoint: false } as const;
+
 export const useStore = create<State>((set, get) => {
   const save = () => { try { const { design, stage } = get(); if (stage === 'studio') localStorage.setItem(KEY, JSON.stringify({ design })); } catch { /* storage full or blocked */ } };
   /** apply a change to the design; `history` records an undo step first */
@@ -97,32 +121,48 @@ export const useStore = create<State>((set, get) => {
   return {
     stage: saved ? saved.stage : 'start',
     design: saved ? saved.design : emptyDesign(),
-    bg: null, planNote: null, sel: null, selRoom: null, placing: null, wallMode: 'cut', snap: true, chairSku: 'echo', toast: null, past: [], future: [],
+    bg: null, planNote: null, sel: null, selRoom: null, selWall: null, selPoint: null, placing: null, placingPoint: false, wallMode: 'cut', snap: true, rules: true, chairSku: 'echo', toast: null, past: [], future: [],
 
-    setStage: stage => { set({ stage, sel: null, placing: null }); save(); },
+    setStage: stage => { set({ stage, ...NONE }); save(); },
     say: text => set(s => ({ toast: { text, n: (s.toast?.n ?? 0) + 1 } })),
-    startPlan: (plan, bg, note, items = []) => set({ design: { ...emptyDesign(), plan, items, floors: defaultsFor(plan, {}) }, bg, planNote: note, stage: 'plan', past: [], future: [], sel: null, selRoom: null, placing: null }),
-    scaleItems: f => set(s => ({ design: { ...s.design, items: s.design.items.map(i => ({ ...i, x: i.x * f, z: i.z * f })) } })),
-    loadSample: () => { const plan = samplePlan(); set({ design: { ...emptyDesign(), plan, floors: defaultsFor(plan, {}) }, bg: null, planNote: null, stage: 'studio', past: [], future: [], sel: null, selRoom: null }); save(); },
+    startPlan: (plan, bg, note, items = []) => set({ design: { ...emptyDesign(), plan, items, floors: defaultsFor(plan, {}) }, bg, planNote: note, stage: 'plan', past: [], future: [], ...NONE }),
+    scaleItems: f => set(s => ({ design: { ...s.design, items: s.design.items.map(i => ({ ...i, x: i.x * f, z: i.z * f })), ...(s.design.points ? { points: s.design.points.map(p => ({ ...p, x: p.x * f, z: p.z * f })) } : {}) } })),
+    loadSample: () => { const plan = samplePlan(); set({ design: { ...emptyDesign(), plan, floors: defaultsFor(plan, {}) }, bg: null, planNote: null, stage: 'studio', past: [], future: [], ...NONE }); save(); },
     setPlan: (plan, history = true) => edit(d => ({ ...d, plan, floors: defaultsFor(plan, d.floors) }), history),
     setBg: bg => set({ bg }),
     enterStudio: () => {
       // furniture left outside every room after the plan changed is removed
-      edit(d => ({ ...d, floors: defaultsFor(d.plan, d.floors), items: d.items.filter(i => roomAt(d.plan.rooms, i.x, i.z)) }), false);
-      set({ stage: 'studio', sel: null, selRoom: null, placing: null }); save();
+      // so are cable points, and partitions whose wall is gone
+      edit(d => {
+        const lost = new Set(orphanPartitions(d.plan).map(p => p.id)), plan = lost.size ? { ...d.plan, partitions: d.plan.partitions!.filter(p => !lost.has(p.id)) } : d.plan;
+        return { ...d, plan, floors: defaultsFor(plan, d.floors), items: d.items.filter(i => roomAt(plan.rooms, i.x, i.z)), ...(d.points ? { points: pointsInRooms(d.points, plan.rooms) } : {}) };
+      }, false);
+      set({ stage: 'studio', ...NONE }); save();
     },
     reset: () => {
       try { localStorage.removeItem(KEY); } catch { /* ignore */ }
-      set({ stage: 'start', design: emptyDesign(), bg: null, planNote: null, sel: null, selRoom: null, placing: null, past: [], future: [] });
+      set({ stage: 'start', design: emptyDesign(), bg: null, planNote: null, ...NONE, past: [], future: [] });
       // a tab left open keeps running the version it loaded; starting over is the moment to pick up the current one
       if (typeof location !== 'undefined') location.reload();
     },
 
-    select: id => set({ sel: id, selRoom: null, placing: id ? null : get().placing }),
-    selectRoom: id => set({ selRoom: id, sel: null }),
-    setPlacing: sku => { set({ placing: sku, sel: null }); if (sku && PRODUCT[sku].tuck) set({ chairSku: sku }); },
+    select: id => set({ ...NONE, sel: id, placing: id ? null : get().placing, placingPoint: id ? false : get().placingPoint }),
+    selectRoom: id => set({ ...NONE, selRoom: id, placing: get().placing, placingPoint: get().placingPoint }),
+    selectWall: id => set({ ...NONE, selWall: id }),
+    selectPoint: id => set({ ...NONE, selPoint: id }),
+    setPlacingPoint: on => { set({ ...NONE, placingPoint: on }); if (on) get().say('Click the floor for a floor box, or close to a wall for a wall point. Esc finishes.'); },
+    setWallKind: (segId, kind, film) => {
+      const seg = wallsOf(get().design.plan).find(w => w.id === segId); if (!seg) return;
+      edit(d => ({ ...d, plan: withWallKind(d.plan, seg, kind, film) }));
+    },
+    addPoint: p => { const id = uid('c'); edit(d => ({ ...d, points: [...(d.points ?? []), { id, ...p }] })); return id; },
+    movePoint: (id, p) => edit(d => ({ ...d, points: (d.points ?? []).map(q => q.id === id ? { id, ...p } : q) }), false),
+    removePoint: id => { edit(d => ({ ...d, points: (d.points ?? []).filter(q => q.id !== id) })); if (get().selPoint === id) set({ selPoint: null }); },
+    setPlacing: sku => { set({ ...NONE, placing: sku }); if (sku && PRODUCT[sku].tuck) set({ chairSku: sku }); },
     setWallMode: wallMode => set({ wallMode }),
     toggleSnap: () => set(s => ({ snap: !s.snap })),
+    toggleRules: () => { set(s => ({ rules: !s.rules })); get().say(get().rules ? 'Planning rules on' : 'Planning rules off: pieces can go anywhere'); },
+    ignoreCheck: key => edit(d => ({ ...d, ignoredChecks: key ? [...new Set([...(d.ignoredChecks ?? []), key])] : [] }), false),
 
     checkpoint: () => set(s => ({ past: [...s.past.slice(-79), JSON.stringify(s.design)], future: [] })),
     addItem: (sku, x, z, r) => { const id = uid('f'); edit(d => ({ ...d, items: [...d.items, { id, sku, x, z, r, fin: defaultFinish(PRODUCT[sku]) }] })); return id; },
@@ -130,7 +170,8 @@ export const useStore = create<State>((set, get) => {
     rotateItem: (id, dr) => {
       const d = get().design, it = d.items.find(i => i.id === id); if (!it) return;
       const r = Math.atan2(Math.sin(it.r + dr), Math.cos(it.r + dr));
-      if (blockedBy(worldOf(d), it, it.x, it.z, r)) { get().say('No room to turn it here'); return; }
+      const w = worldOf(d), why = blockedBy(w, it, it.x, it.z, r);
+      if (why) { const v = why === 'rule' ? newRuleBreaks(w, it, it.x, it.z, r)[0] : null; get().say(v ? `Turning it here breaks a planning rule. ${explain(v)}` : 'No room to turn it here'); return; }
       edit(dd => ({ ...dd, items: dd.items.map(i => i.id === id ? { ...i, r } : i) }));
     },
     removeItem: id => { edit(d => ({ ...d, items: d.items.filter(i => i.id !== id) })); if (get().sel === id) set({ sel: null }); },
@@ -162,7 +203,7 @@ export const useStore = create<State>((set, get) => {
     setWallFinish: wallFinish => edit(d => ({ ...d, wallFinish })),
     setLight: light => edit(d => ({ ...d, light }), false),
     clearItems: () => { edit(d => ({ ...d, items: [] })); set({ sel: null }); },
-    undo: () => { const { past, design, future } = get(); if (!past.length) return; set({ design: JSON.parse(past[past.length - 1]), past: past.slice(0, -1), future: [JSON.stringify(design), ...future], sel: null }); save(); },
-    redo: () => { const { past, design, future } = get(); if (!future.length) return; set({ design: JSON.parse(future[0]), future: future.slice(1), past: [...past, JSON.stringify(design)], sel: null }); save(); },
+    undo: () => { const { past, design, future } = get(); if (!past.length) return; set({ design: JSON.parse(past[past.length - 1]), past: past.slice(0, -1), future: [JSON.stringify(design), ...future], sel: null, selPoint: null }); save(); },
+    redo: () => { const { past, design, future } = get(); if (!future.length) return; set({ design: JSON.parse(future[0]), future: future.slice(1), past: [...past, JSON.stringify(design)], sel: null, selPoint: null }); save(); },
   };
 });

@@ -2,11 +2,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { scalePlan, snapTo } from '../model/planTools.ts';
 import { OPENING_KINDS, ROOM_TYPES, uid, type OpeningKind, type Plan, type Rect, type RoomType } from '../model/types.ts';
 import { deriveWalls, nearestWall, planArea, planBounds, rectArea } from '../model/walls.ts';
+import { PRODUCT } from '../catalog/products.ts';
+import { corners, obb } from '../model/obb.ts';
+import { RULES, fmtLen } from '../model/rules.ts';
 import { useStore } from '../state/store.ts';
 import { Icon } from './icons.tsx';
 import { Wordmark } from './Wordmark.tsx';
 
-type Tool = 'select' | 'room' | OpeningKind | 'scale';
+type Tool = 'select' | 'room' | OpeningKind | 'scale' | 'measure';
 type Sel = { k: 'room'; id: string; ri: number } | { k: 'op'; id: string } | null;
 type Gesture =
   | { k: 'pan'; sx: number; sy: number; ox: number; oy: number; moved: boolean }
@@ -25,10 +28,11 @@ const TOOLS: { id: Tool; label: string; icon: string; tip: string }[] = [
   { id: 'glazing', label: 'Glass wall', icon: 'glazing', tip: 'Click a wall to add a glass partition' },
   { id: 'open', label: 'No wall', icon: 'open', tip: 'Click a wall between two rooms to remove it (open-plan)' },
   { id: 'scale', label: 'Set scale', icon: 'ruler', tip: 'Click two points you know the distance between' },
+  { id: 'measure', label: 'Measure', icon: 'measure', tip: 'Click two points to measure the gap between them' },
 ];
 
 export function PlanEditor() {
-  const plan = useStore(s => s.design.plan), bg = useStore(s => s.bg), note = useStore(s => s.planNote);
+  const plan = useStore(s => s.design.plan), items = useStore(s => s.design.items), cablePoints = useStore(s => s.design.points), bg = useStore(s => s.bg), note = useStore(s => s.planNote);
   const canUndo = useStore(s => s.past.length > 0), canRedo = useStore(s => s.future.length > 0);
   const { setPlan, setBg, enterStudio, undo, redo, reset, say } = useStore.getState();
   const [draft, setDraft] = useState<Plan | null>(null);
@@ -44,6 +48,7 @@ export function PlanEditor() {
   const [box, setBox] = useState<Rect | null>(null);
   const [meas, setMeas] = useState<{ a: [number, number]; b?: [number, number] } | null>(null);
   const [real, setReal] = useState('');
+  const [showItems, setShowItems] = useState(true);
   const wrap = useRef<HTMLDivElement>(null), gest = useRef<Gesture | null>(null), fitted = useRef(false);
 
   // fit the drawing to the canvas once it has a size
@@ -61,6 +66,22 @@ export function PlanEditor() {
   const X = (x: number) => view.ox + x * view.k, Z = (z: number) => view.oy + z * view.k;
   const toM = (e: { clientX: number; clientY: number }): [number, number] => { const r = wrap.current!.getBoundingClientRect(); return [(e.clientX - r.left - view.ox) / view.k, (e.clientY - r.top - view.oy) / view.k]; };
 
+  /** the furniture as outlines on the plan: corners in metres, x right and z down */
+  const pieces = useMemo(() => items.flatMap(it => { const p = PRODUCT[it.sku]; return p ? [{ it, p, pts: corners(obb(it.x, it.z, it.r, p.w, p.d, 0)) }] : []; }), [items]);
+  /** a measuring point catches the nearest wall face or furniture edge, corners first, so gaps are measured edge to edge */
+  const catchPoint = (x: number, z: number, from?: [number, number]): [number, number] => {
+    const lim = 10 / view.k; let best: [number, number] | null = null, bd = lim;
+    const pt = (px: number, pz: number, k = 1) => { const d = Math.hypot(px - x, pz - z) * k; if (d < bd) { bd = d; best = [px, pz]; } };
+    const seg = (a: readonly number[], b: readonly number[]) => { const dx = b[0] - a[0], dz = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1))); pt(a[0] + dx * t, a[1] + dz * t); pt(a[0], a[1], 0.5); pt(b[0], b[1], 0.5); };
+    for (const w of walls) for (const side of [-1, 1]) { const c = w.c + (side * w.t) / 2; if (w.hz) seg([w.a0, c], [w.a1, c]); else seg([c, w.a0], [c, w.a1]); }
+    if (showItems) for (const q of pieces) q.pts.forEach((a, i) => seg(a, q.pts[(i + 1) % 4]));
+    if (!best) return [x, z];
+    // from an edge, the gap is measured straight across: keep the second point square to the first when it nearly is
+    const b = best as [number, number];
+    if (from) { const sq = 8 / view.k; if (Math.abs(b[0] - from[0]) < sq) b[0] = from[0]; if (Math.abs(b[1] - from[1]) < sq) b[1] = from[1]; }
+    return b;
+  };
+
   /** snap a coordinate to another room's edge when close, otherwise to the 5 cm grid */
   const edges = (skip?: { id: string; ri: number }) => { const xs: number[] = [], zs: number[] = []; for (const r of plan.rooms) r.rects.forEach((q, i) => { if (skip && r.id === skip.id && i === skip.ri) return; xs.push(q[0], q[2]); zs.push(q[1], q[3]); }); return { xs, zs }; };
   const near = (v: number, list: number[]) => { let best = snapTo(v), d = 0.16; for (const c of list) { const dd = Math.abs(c - v); if (dd < d) { d = dd; best = c; } } return best; };
@@ -72,6 +93,7 @@ export function PlanEditor() {
     if (e.button !== 0) { gest.current = pan(); return; }
     if (tool === 'room') { gest.current = { k: 'draw', x0: near(x, edges().xs), z0: near(z, edges().zs) }; return; }
     if (tool === 'scale') { setMeas(m => !m || m.b ? { a: [x, z] } : { ...m, b: [x, z] }); return; }
+    if (tool === 'measure') { setMeas(m => !m || m.b ? { a: catchPoint(x, z) } : { ...m, b: catchPoint(x, z, m.a) }); return; }
     if (tool !== 'select') {
       const hit = nearestWall(walls, x, z, 0.7);
       if (!hit) { say('Click on a wall to place it'); return; }
@@ -163,7 +185,7 @@ export function PlanEditor() {
 
   const area = planArea(cur), step = view.k >= 14 ? 1 : 5, b = planBounds(cur);
   const gx0 = Math.floor(-view.ox / view.k / step) * step, gz0 = Math.floor(-view.oy / view.k / step) * step;
-  const wallHover = tool !== 'select' && tool !== 'room' && tool !== 'scale' && hover ? nearestWall(walls, hover.x, hover.z, 0.7) : null;
+  const wallHover = tool !== 'select' && tool !== 'room' && tool !== 'scale' && tool !== 'measure' && hover ? nearestWall(walls, hover.x, hover.z, 0.7) : null;
   const HANDLES: [number, number][] = [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]];
 
   return (
@@ -186,6 +208,14 @@ export function PlanEditor() {
               <b>Set the scale</b>
               <p className="muted">{!meas ? 'Click the first point, for example one end of a wall you know the length of.' : !meas.b ? 'Now click the second point.' : 'Enter the real distance between the two points.'}</p>
               {meas?.b && <><label className="field">Real distance (metres)<input autoFocus inputMode="decimal" value={real} onChange={e => setReal(e.target.value)} onKeyDown={e => e.key === 'Enter' && applyScale()} placeholder="e.g. 12.5" /></label><button className="btn primary" onClick={applyScale}>Apply scale</button></>}
+            </div>
+          )}
+          {tool === 'measure' && (
+            <div className="panel">
+              <b>Measure a gap</b>
+              {meas?.b ? <p className="reading">{fmtLen(Math.hypot(meas.b[0] - meas.a[0], meas.b[1] - meas.a[1]))}</p> : <p className="muted">{!meas ? 'Click the first point. It catches wall faces and furniture edges.' : 'Now click the second point.'}</p>}
+              {meas?.b && <p className="muted">Click again to measure something else.</p>}
+              <p className="muted">Burosys planning guide: {fmtLen(RULES.seatToWall)} behind a seat, {fmtLen(RULES.backToBack)} between back-to-back rows, {fmtLen(RULES.doorDepth)} clear at doors, {fmtLen(RULES.minGap)} for a walkway.</p>
             </div>
           )}
           {selRoom && selRect && sel?.k === 'room' && (
@@ -214,6 +244,7 @@ export function PlanEditor() {
             <div className="stat"><span>Floor area</span><b>{area.toFixed(1)} m²<small> · {(area * 10.764).toFixed(0)} sq ft</small></b></div>
             {!b.empty && <div className="stat"><span>Overall</span><b>{(b.x1 - b.x0).toFixed(2)} × {(b.z1 - b.z0).toFixed(2)} m</b></div>}
             <label className="field inline">Ceiling height (m)<input type="number" step="0.1" min="2.2" max="6" value={plan.height} onChange={e => { const v = +e.target.value; if (v >= 2.2 && v <= 6) setPlan({ ...plan, height: v }, false); }} /></label>
+            {items.length > 0 && <label className="check"><input type="checkbox" checked={showItems} onChange={e => setShowItems(e.target.checked)} />Show furniture ({items.length} pieces). Move it in the 3D view.</label>}
             {bg && <label className="field inline">Drawing opacity<input type="range" min="0" max="1" step="0.05" value={bgOpacity} onChange={e => setBgOpacity(+e.target.value)} /></label>}
             <div className="row2"><button className="btn sm" disabled={!canUndo} onClick={undo}><Icon name="undo" size={14} />Undo</button><button className="btn sm" disabled={!canRedo} onClick={redo}><Icon name="redo" size={14} />Redo</button></div>
           </div>
@@ -231,10 +262,10 @@ export function PlanEditor() {
               return <rect key={r.id + i} data-room={r.id} data-ri={i} x={X(q[0])} y={Z(q[1])} width={(q[2] - q[0]) * view.k} height={(q[3] - q[1]) * view.k} fill={hue} fillOpacity={on ? 0.42 : 0.26} stroke={on && sel.ri === i ? '#1c1b19' : 'none'} strokeDasharray="5 4" style={{ cursor: tool === 'select' ? 'move' : undefined }} />;
             }))}
             {walls.map(w => {
-              const t = Math.max(3, w.t * view.k), p = (a: number) => w.hz ? [X(a), Z(w.c)] : [X(w.c), Z(a)];
+              const t = Math.max(3, (w.kind ? 0.05 : w.t) * view.k), p = (a: number) => w.hz ? [X(a), Z(w.c)] : [X(w.c), Z(a)];
               const [x1, y1] = p(w.a0), [x2, y2] = p(w.a1);
               return <g key={w.id} pointerEvents="none">
-                <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={wallHover?.seg === w ? '#ff5733' : '#1a1a1a'} strokeWidth={t} strokeLinecap="square" />
+                <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={wallHover?.seg === w ? '#ff5733' : w.kind === 'glass' ? '#2f9bb8' : w.kind === 'gypsum' ? '#8a8479' : '#1a1a1a'} strokeWidth={t} strokeLinecap="square" />
                 {w.ops.map(o => { const [a1, b1] = p(o.s), [a2, b2] = p(o.s + o.w); return <line key={o.id} x1={a1} y1={b1} x2={a2} y2={b2} stroke="#f5f5f5" strokeWidth={t + 2} />; })}
               </g>;
             })}
@@ -247,11 +278,25 @@ export function PlanEditor() {
                 <line data-op={o.id} x1={a1} y1={b1} x2={a2} y2={b2} stroke="transparent" strokeWidth="18" />
               </g>;
             }))}
+            {showItems && <g pointerEvents="none" className="furn">
+              {pieces.map(({ it, p, pts }) => p.round
+                ? <circle key={it.id} cx={X(it.x)} cy={Z(it.z)} r={(p.w / 2) * view.k} className={p.tuck ? 'chair' : undefined} />
+                : <polygon key={it.id} points={pts.map(q => `${X(q[0]).toFixed(1)},${Z(q[1]).toFixed(1)}`).join(' ')} className={p.tuck ? 'chair' : undefined} />)}
+            </g>}
+            {cablePoints?.map(c => <circle key={c.id} cx={X(c.x)} cy={Z(c.z)} r="5" fill="#e5261c" stroke="#fff" strokeWidth="1.5" pointerEvents="none"><title>Cable point</title></circle>)}
             {cur.rooms.map(r => { const q = r.rects.reduce((a, c) => rectArea(c) > rectArea(a) ? c : a), w = (q[2] - q[0]) * view.k, h = (q[3] - q[1]) * view.k; if (w < 54 || h < 30) return null;
               return <text key={'t' + r.id} x={X((q[0] + q[2]) / 2)} y={Z((q[1] + q[3]) / 2)} textAnchor="middle" pointerEvents="none" className="rlabel"><tspan x={X((q[0] + q[2]) / 2)} dy="-0.2em" className="rname">{w < r.name.length * 6.6 ? r.name.slice(0, Math.max(3, Math.floor(w / 7))) + '…' : r.name}</tspan>{h > 46 && <tspan x={X((q[0] + q[2]) / 2)} dy="1.35em">{(q[2] - q[0]).toFixed(2)} × {(q[3] - q[1]).toFixed(2)} m</tspan>}</text>; })}
             {tool === 'select' && selRect && HANDLES.map(([hx, hz]) => <rect key={hx + ',' + hz} data-handle={hx + ',' + hz} x={X(hx < 0 ? selRect[0] : hx > 0 ? selRect[2] : (selRect[0] + selRect[2]) / 2) - 6} y={Z(hz < 0 ? selRect[1] : hz > 0 ? selRect[3] : (selRect[1] + selRect[3]) / 2) - 6} width="12" height="12" rx="3" fill="#fff" stroke="#1c1b19" strokeWidth="1.5" style={{ cursor: hx && hz ? (hx * hz > 0 ? 'nwse-resize' : 'nesw-resize') : hx ? 'ew-resize' : 'ns-resize' }} />)}
             {box && <><rect x={X(box[0])} y={Z(box[1])} width={(box[2] - box[0]) * view.k} height={(box[3] - box[1]) * view.k} fill={ROOM_TYPES[newType].hue} fillOpacity=".3" stroke="#1c1b19" strokeDasharray="5 4" pointerEvents="none" /><text x={X(box[2]) + 8} y={Z(box[3]) + 16} className="rlabel">{(box[2] - box[0]).toFixed(2)} × {(box[3] - box[1]).toFixed(2)} m</text></>}
-            {meas && <g pointerEvents="none" stroke="#ff5733" fill="#ff5733"><circle cx={X(meas.a[0])} cy={Z(meas.a[1])} r="5" />{(meas.b ?? (hover ? [hover.x, hover.z] as [number, number] : null)) && (() => { const e = meas.b ?? [hover!.x, hover!.z]; return <><line x1={X(meas.a[0])} y1={Z(meas.a[1])} x2={X(e[0])} y2={Z(e[1])} strokeWidth="2" strokeDasharray={meas.b ? undefined : '5 4'} /><circle cx={X(e[0])} cy={Z(e[1])} r="5" /><text x={(X(meas.a[0]) + X(e[0])) / 2 + 8} y={(Z(meas.a[1]) + Z(e[1])) / 2 - 8} stroke="none" className="rlabel">{Math.hypot(e[0] - meas.a[0], e[1] - meas.a[1]).toFixed(2)} m now</text></>; })()}</g>}
+            {meas && (() => {
+              const live = tool === 'measure' && hover ? catchPoint(hover.x, hover.z, meas.a) : hover ? [hover.x, hover.z] as [number, number] : null, e = meas.b ?? live;
+              const len = e ? Math.hypot(e[0] - meas.a[0], e[1] - meas.a[1]) : 0, mx = e ? (X(meas.a[0]) + X(e[0])) / 2 : 0, my = e ? (Z(meas.a[1]) + Z(e[1])) / 2 : 0;
+              return <g pointerEvents="none" stroke="#ff5733" fill="#ff5733">
+                <circle cx={X(meas.a[0])} cy={Z(meas.a[1])} r="5" />
+                {e && <><line x1={X(meas.a[0])} y1={Z(meas.a[1])} x2={X(e[0])} y2={Z(e[1])} strokeWidth="2" strokeDasharray={meas.b ? undefined : '5 4'} /><circle cx={X(e[0])} cy={Z(e[1])} r="5" />
+                  {tool === 'measure' ? <text x={mx} y={my - 10} textAnchor="middle" className="mlabel">{fmtLen(len)}</text> : <text x={mx + 8} y={my - 8} stroke="none" className="rlabel">{len.toFixed(2)} m now</text>}</>}
+              </g>;
+            })()}
           </svg>
           {!cur.rooms.length && tool !== 'scale' && <div className="ed-empty"><b>{bg ? 'Trace your rooms over the drawing' : 'Draw your first room'}</b><span>Pick “Room”, then drag from one corner to the opposite corner. Rooms snap to each other, and shared edges become walls.</span></div>}
           <div className="zoomer"><button onClick={() => setView(v => ({ ...v, k: Math.min(400, v.k * 1.25) }))} aria-label="Zoom in"><Icon name="plus" size={16} /></button><button onClick={() => setView(v => ({ ...v, k: Math.max(4, v.k / 1.25) }))} aria-label="Zoom out"><Icon name="minus" size={16} /></button></div>

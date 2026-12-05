@@ -27,11 +27,38 @@ export interface Opening {
   w: number;
 }
 
+/** what a wall is built as when it is not a plain wall */
+export type WallKind = 'glass' | 'gypsum';
+/** the film on a glass partition: a frosted band with clear stripes above and below it, all frosted, or none */
+export type GlassFilm = 'band' | 'frost' | 'clear';
+/**
+ * A wall built as a partition. Walls are derived from the rooms and have no identity of their own,
+ * so a partition is pinned to its wall by a point on it: the wall along x at z = c (or along z at x = c) that passes u.
+ */
+export interface Partition {
+  id: string;
+  hz: boolean;
+  c: number;
+  u: number;
+  kind: WallKind;
+  film?: GlassFilm;
+}
+
 export interface Plan {
   /** ceiling height */
   height: number;
   rooms: Room[];
   openings: Opening[];
+  partitions?: Partition[];
+}
+
+/** Where power and data come in: a floor box, or a riser on a wall (`wall` set, `r` the way it faces). */
+export interface CablePoint {
+  id: string;
+  x: number;
+  z: number;
+  wall?: boolean;
+  r?: number;
 }
 
 export interface Item {
@@ -54,6 +81,10 @@ export interface Design {
   floors: Record<string, string>;
   wallFinish: string;
   light: 'morning' | 'noon' | 'evening' | 'night';
+  /** layout-check entries the user chose to ignore (`Violation.key`) */
+  ignoredChecks?: string[];
+  /** cable junction points: where power and data reach the floor */
+  points?: CablePoint[];
 }
 
 export const ROOM_TYPES: Record<RoomType, { label: string; floor: string; hue: string }> = {
@@ -67,6 +98,12 @@ export const ROOM_TYPES: Record<RoomType, { label: string; floor: string; hue: s
   utility: { label: 'Utility / store', floor: 'concrete', hue: '#8c8f94' },
   corridor: { label: 'Corridor', floor: 'vinyl-light', hue: '#a8a39a' },
 };
+
+export const WALL_KINDS: Record<WallKind, { label: string; note: string }> = {
+  glass: { label: 'Glass partition', note: 'Full-height glass in a slim black aluminium frame' },
+  gypsum: { label: 'Gypsum partition', note: 'Gypsum board on a metal frame, painted' },
+};
+export const GLASS_FILMS: Record<GlassFilm, string> = { band: 'Frosted band', frost: 'Fully frosted', clear: 'Clear' };
 
 export const OPENING_KINDS: Record<OpeningKind, { label: string; width: number }> = {
   door: { label: 'Door', width: 0.9 },

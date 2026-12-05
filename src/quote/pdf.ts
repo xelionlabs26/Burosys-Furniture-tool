@@ -28,7 +28,7 @@ export function makeQuotePdf(q: Quote, c: Customer, number: string, shot: { url:
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8); doc.setTextColor(120); doc.text('LAYOUT', 130, 41);
   doc.setFontSize(9.5); doc.setTextColor(70);
-  doc.text([`Floor area  ${q.area.toFixed(0)} sq m (${(q.area * 10.764).toFixed(0)} sq ft)`, `Seats  ${q.seats}`, `Pieces  ${q.pieces}`], 130, 46.5);
+  doc.text([`Floor area  ${q.area.toFixed(0)} sq m (${(q.area * 10.764).toFixed(0)} sq ft)`, `Seats  ${q.seats}`, `Pieces  ${q.pieces}`, ...(q.points ? [`Cable points  ${q.points}`] : [])], 130, 46.5);
 
   let y = 68;
   if (shot) { const h = Math.min(92, (W * shot.h) / shot.w), w = (h * shot.w) / shot.h; doc.addImage(shot.url, 'JPEG', M + (W - w) / 2, y, w, h, undefined, 'FAST'); y += h + 6; }
@@ -36,7 +36,8 @@ export function makeQuotePdf(q: Quote, c: Customer, number: string, shot: { url:
   autoTable(doc, {
     startY: y, margin: { left: M, right: M }, theme: 'plain',
     head: [['#', '', 'Item', 'Finish', 'Qty', 'Unit price (INR)', 'Amount (INR)']],
-    body: q.lines.map((l, i) => [String(i + 1), '', l.name + (l.note ? `\n${l.note}` : '') + (l.lead ? `\nLead time: ${l.lead}` : ''), l.finish || '—', String(l.qty), l.unit == null ? 'On request' : inrPlain(l.unit), l.amount == null ? '—' : inrPlain(l.amount)]),
+    body: q.lines.map((l, i) => [String(i + 1), '', l.name + (l.note ? `\n${l.note}` : '') + (l.lead ? `\nLead time: ${l.lead}` : ''), l.finish || '—', String(l.qty), l.unit == null ? 'On request' : inrPlain(l.unit), l.amount == null ? '—' : inrPlain(l.amount)])
+      .concat(q.extras.map((x, i) => [String(q.lines.length + i + 1), '', `${x.name}\n${x.note}`, x.finish, x.qtyText, 'On request', '—'])),
     styles: { font: 'helvetica', fontSize: 8.5, cellPadding: { top: 2.2, bottom: 2.2, left: 1.5, right: 1.5 }, textColor: 40, lineColor: 225, lineWidth: { bottom: 0.2 }, valign: 'top' },
     headStyles: { fontStyle: 'bold', fontSize: 7.5, textColor: 110, lineColor: 150, lineWidth: { bottom: 0.3 } },
     columnStyles: { 0: { cellWidth: 7 }, 1: { cellWidth: 24, minCellHeight: 17 }, 2: { cellWidth: 51 }, 3: { cellWidth: 42, textColor: 100, fontSize: 7.5 }, 4: { cellWidth: 11, halign: 'right' }, 5: { cellWidth: 24, halign: 'right' }, 6: { cellWidth: 23, halign: 'right' } },
@@ -58,6 +59,7 @@ export function makeQuotePdf(q: Quote, c: Customer, number: string, shot: { url:
   const notes = [
     'Prices are indicative, before delivery and installation. A confirmed quotation follows a site review by the Burosys team.',
     q.onRequest ? `${q.onRequest} piece${q.onRequest > 1 ? 's are' : ' is'} priced on request and ${q.onRequest > 1 ? 'are' : 'is'} not included in the totals above.` : '',
+    q.extras.length ? 'Partitions are priced on request after a site measure and are not included in the totals above.' : '',
     'The 3D view is a planning aid: models are representative and sizes are typical. Finishes and dimensions are confirmed with the final quotation.',
     'Quick Office pieces are made to order; lead times are from order confirmation.',
     c.notes ? `Customer note: ${c.notes}` : '',

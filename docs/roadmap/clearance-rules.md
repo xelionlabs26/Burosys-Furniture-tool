@@ -1,6 +1,6 @@
 # Build plan: space-planning rules (items 1–4)
 
-Status: planned. Owner: Claude Code, following the steps at the end.
+Status: **built on 5 Dec 2026** (rules, 3D feedback, Layout check, 2D furniture and Measure tool). What was built and where it differs from this plan is in §12. Still open: the route check and the other points in §11.
 Read first: `CLAUDE.md` (conventions), `src/model/placement.ts`, `src/model/walls.ts`, `src/catalog/products.ts` (slots), `src/three/engine.ts` (`updateGhost`, `move`, `up`, rotate at `blockedBy(... r)`), `src/state/store.ts`.
 
 ## 1. What the client asked for
@@ -30,7 +30,7 @@ All values live in one place, `src/model/rules.ts` → `RULES`, in metres. The U
 | `touching` | 0.05 | — | Pieces closer than this are one cluster (modular pieces snapped together) | Existing snap tolerance |
 | `appliesTo` | `['workstations', 'desks', 'tables']` | — | Categories whose seats get rules 1–2 | Decided (Q4): all three |
 
-The door zone's depth is `max(doorDepth, leaf)`. The leaf is the opening width `w` when `w ≤ 1.2 m`, and `w / 2` for a wider opening (taken as a double door).
+The door zone's depth is `max(doorDepth, leaf)`. The leaf is the opening width `w` when `w ≤ 1.5 m`, and `w / 2` for a wider opening (taken as a double door).
 
 Severity per rule, `RULES.severity`: `'block' | 'warn'` (decided, Q3):
 - `back-to-back`: **block**. The client asked for this explicitly.
@@ -300,3 +300,26 @@ Work on a feature branch. After each step: `npm test`, `npx tsc --noEmit`, commi
 - Round tables' radial clearances.
 - Storage door and drawer clearance: about 0.9–1.0 m in front of storage is common. Add it if the client asks.
 - Fire-code compliance. These rules are planning guidance; the UI must not claim code compliance (§9).
+
+## 12. What was built (5 Dec 2026)
+
+Where things are:
+
+- `src/model/rules.ts`: `RULES`, `seatSidesOf`, `checkDesign`, `checkPlacement`, `newRuleBreaks`, `openChecks`, `zonesFor`, `explain`, `fmtLen`. `src/model/obb.ts` holds the shared geometry (`obb`, `corners`, `overlap`, `polyDistance`).
+- `src/model/placement.ts`: `blockedBy` returns `'rule'` when the world has `rules: true` and the move would break a blocking rule; `ruleNudge` moves a piece up to 0.3 m so it sits exactly on the limit.
+- `src/three/engine.ts` and `src/three/zones.ts`: the piece in hand turns red with the measurement beside it ("0.85 m · needs 1.07 m (3′6″)"), the seat zone and nearby door zones are drawn on the floor, dragging stops at the limit, and holding **Alt** sets the rules aside for that one move. A standing piece that breaks a blocking rule gets a red outline when selected.
+- `src/ui/Studio.tsx`: toolbar button "Rules on / off", the same switch in the View tab, the **Layout check** at the top of the Furnish tab (grouped by rule, worst first, click to look at the piece, Ignore and bring back), and the reason on the selected piece's card.
+- `src/ui/PlanEditor.tsx`: the furniture is drawn in the 2D plan (read-only, with a switch), and a **Measure** tool gives the distance between two clicked points in metres and feet. Points catch wall faces and furniture edges, corners first, and the second point squares up to the first.
+- Tests: `tests/rules.test.ts` (19 tests).
+
+Differences from the plan above, and why:
+
+- **`noWalk` 0.40 m.** A gap under 0.40 m is not a walkway anyone would use (a desk beside a cabinet), so it is not flagged as a narrow walkway. Only gaps from 0.40 m to 0.90 m are.
+- **Door leaf.** An opening up to 1.5 m wide is one leaf; wider is a pair of doors, each half the width.
+- **Feet.** Whole feet print as "6′", not "6′0″".
+- **A wall beside a desk is not a wall behind the seat.** The wall must stand in the space straight out from the seat edge. A wall that runs past the end of the desk, or that the desk slightly overlaps after a CAD import, is ignored. Found on the client's sample layout, where it raised false alarms.
+- **Chairs and doors.** A chair counts as blocking a door only where the door itself swings (door width × one leaf deep), not in the whole 1.22 m space: chairs move.
+- **A piece that already breaks a rule** (an imported layout, or one placed with Alt) can still be moved, as long as the move does not make it worse.
+- **2D drawing.** The furniture is drawn straight in the editor's SVG, not yet as a separate `drawFurniture` module. Item 14 (2D plan in the quotation) should pull it out then. The seat and door zones and the automatic dimension lines of §7 step 3 are not in 2D yet.
+
+How the client's sample layout scores (for reference, not a target): main floor about 40 entries (22 at doors, 8 narrow walkways, 3 seat to wall, 3 back to back, 3 seat to the next piece, 2 seats beside a door), mezzanine about 26. Most door entries are storage units 1.0–1.2 m from a door, just inside the 1.22 m limit. The Layout check shows them grouped, and nothing is moved or removed on import.

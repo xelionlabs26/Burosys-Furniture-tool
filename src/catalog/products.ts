@@ -40,6 +40,8 @@ export interface Product {
   /** people this piece seats (chairs: 1; tables: places around it) */
   seats?: number;
   slots?: Slot[];
+  /** where people sit, when the chair places cannot say (a chair inside the outline of an L-shaped piece): see `seatSidesOf` in model/rules.ts */
+  seatSides?: { a: [x: number, z: number]; b: [x: number, z: number]; n: [x: number, z: number] }[];
   wall?: boolean;      // backs onto walls
   tuck?: boolean;      // a chair: may slide under a surface
   surface?: boolean;   // a desk or table: chairs may slide under it
@@ -88,6 +90,8 @@ add({ sku: 'flexi-linear-2', name: 'FLEXI non-sharing workstation, 2 users', cat
 add({ sku: 'loop-cabin', name: 'LOOP cabin table with side unit', cat: 'desks', price: 81100,
   note: code('CBLP-RST-PB-1800x750+1800', '1800 × 750 table with an 1800 side unit'),
   w: 1.8, d: 1.82, h: 0.776, seats: 1, surface: true, slots: [[0.2, 0.36, Math.PI]], topAt: [0, -0.515],
+  // the person sits at the front edge of the 750-deep top, beside the side unit
+  seatSides: [{ a: [-0.47, -0.14], b: [0.9, -0.14], n: [0, 1] }],
   roles: { top: TOP('lam-grey'), frame: FRAME('met-black') }, build: b => {
     // the table at the back, the user's side at the front, the side unit along its left end
     B.desk(new B.Builder(b.group(0, 0, -0.515), b.m), { w: 1.8, d: 0.75 });

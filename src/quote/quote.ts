@@ -1,13 +1,28 @@
 import { FINISHES } from '../catalog/finishes.ts';
 import { PRODUCT } from '../catalog/products.ts';
-import type { Design } from '../model/types.ts';
-import { planArea } from '../model/walls.ts';
+import { GLASS_FILMS, WALL_KINDS, type Design } from '../model/types.ts';
+import { deriveWalls, planArea } from '../model/walls.ts';
 
 export const GST_RATE = 0.18;
 export const SALES_EMAIL = 'hello@burosys.com';
 
 export interface QuoteLine { key: string; sku: string; name: string; finish: string; fin: Record<string, string>; qty: number; unit: number | null; amount: number | null; note?: string; lead?: string; generic?: boolean }
-export interface Quote { lines: QuoteLine[]; subtotal: number; gst: number; total: number; onRequest: number; pieces: number; seats: number; area: number }
+/** work that is measured, not counted: partitions, by the running metre. Always priced on request. */
+export interface ExtraLine { key: string; name: string; finish: string; qtyText: string; note: string }
+export interface Quote { lines: QuoteLine[]; extras: ExtraLine[]; subtotal: number; gst: number; total: number; onRequest: number; pieces: number; seats: number; area: number; points: number }
+
+/** partitions on the plan, added up by kind: running length along the wall, doors included */
+export function partitionLines(d: Design): ExtraLine[] {
+  const runs = new Map<string, { name: string; finish: string; run: number }>();
+  for (const s of deriveWalls(d.plan)) {
+    if (!s.kind) continue;
+    const film = s.film ?? 'band', finish = s.kind === 'glass' ? `Black aluminium frame · ${film === 'clear' ? 'Clear glass' : `${GLASS_FILMS[film]} film`}` : 'Painted';
+    const key = `${s.kind}|${finish}`, l = runs.get(key) ?? { name: WALL_KINDS[s.kind].label, finish, run: 0 };
+    l.run += s.a1 - s.a0; runs.set(key, l);
+  }
+  const H = d.plan.height;
+  return [...runs].sort((a, b) => a[0].localeCompare(b[0])).map(([key, l]) => ({ key, name: l.name, finish: l.finish, qtyText: `${l.run.toFixed(1)} m`, note: `${l.run.toFixed(1)} m run × ${H.toFixed(1)} m high = ${(l.run * H).toFixed(1)} sq m (${(l.run * H * 10.764).toFixed(0)} sq ft), doors included` }));
+}
 
 export function buildQuote(d: Design): Quote {
   const map = new Map<string, QuoteLine>();
@@ -23,7 +38,7 @@ export function buildQuote(d: Design): Quote {
   const order = Object.keys(PRODUCT);
   const lines = [...map.values()].sort((a, b) => order.indexOf(a.sku) - order.indexOf(b.sku));
   const subtotal = lines.reduce((s, l) => s + (l.amount ?? 0), 0), gst = Math.round(subtotal * GST_RATE);
-  return { lines, subtotal, gst, total: subtotal + gst, onRequest: lines.filter(l => l.unit == null).reduce((s, l) => s + l.qty, 0), pieces: d.items.length, seats, area: planArea(d.plan) };
+  return { lines, extras: partitionLines(d), points: d.points?.length ?? 0, subtotal, gst, total: subtotal + gst, onRequest: lines.filter(l => l.unit == null).reduce((s, l) => s + l.qty, 0), pieces: d.items.length, seats, area: planArea(d.plan) };
 }
 
 const grouped = (n: number) => Math.round(n).toLocaleString('en-IN');

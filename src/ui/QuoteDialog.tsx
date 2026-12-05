@@ -68,7 +68,7 @@ export function QuoteDialog({ onClose }: { onClose: () => void }) {
               {shot && <figure className="overview"><img src={shot.url} alt="Your office layout in 3D" /></figure>}
               <table>
                 <thead><tr><th colSpan={2}>Item</th><th className="n">Qty</th><th className="n">Unit</th><th className="n">Amount</th></tr></thead>
-                <tbody>{quote.lines.map(l => <tr key={l.key}><td className="pic">{pics[l.key] ? <img src={pics[l.key]} alt="" /> : <span className="ph" />}</td><td><b>{l.name}</b><span>{l.finish}</span></td><td className="n">{l.qty}</td><td className="n">{l.unit == null ? <em>On request</em> : inr(l.unit)}</td><td className="n">{l.amount == null ? '—' : inr(l.amount)}</td></tr>)}</tbody>
+                <tbody>{quote.lines.map(l => <tr key={l.key}><td className="pic">{pics[l.key] ? <img src={pics[l.key]} alt="" /> : <span className="ph" />}</td><td><b>{l.name}</b><span>{l.finish}</span></td><td className="n">{l.qty}</td><td className="n">{l.unit == null ? <em>On request</em> : inr(l.unit)}</td><td className="n">{l.amount == null ? '—' : inr(l.amount)}</td></tr>)}{quote.extras.map(x => <tr key={x.key}><td className="pic"><span className="ph" /></td><td><b>{x.name}</b><span>{x.finish}</span></td><td className="n">{x.qtyText}</td><td className="n"><em>On request</em></td><td className="n">—</td></tr>)}</tbody>
               </table>
               <dl className="sums">
                 <div><dt>Subtotal</dt><dd>{inr(quote.subtotal)}</dd></div>
