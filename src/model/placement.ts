@@ -1,45 +1,33 @@
+import { corners, obb, overlap, wallBox } from './obb.ts';
+import { newRuleBreaks, type SeatSide } from './rules.ts';
 import type { Item, Plan } from './types.ts';
-import { roomAt, type WallSeg } from './walls.ts';
+import { roomAt, solidRuns, type WallSeg } from './walls.ts';
 
-export interface Footprint { w: number; d: number; wall?: boolean; tuck?: boolean; surface?: boolean; flat?: boolean }
+export interface Footprint {
+  w: number; d: number; wall?: boolean; tuck?: boolean; surface?: boolean; flat?: boolean;
+  /** what the planning rules need to know about a piece: where people sit at it */
+  cat?: string; round?: boolean; slots?: [x: number, z: number, r: number][]; seatSides?: SeatSide[];
+}
 export type FootprintOf = (sku: string) => Footprint | undefined;
 
-interface OBB { x: number; z: number; hw: number; hd: number; c: number; s: number }
-
-const obb = (x: number, z: number, r: number, w: number, d: number, pad = 0.02): OBB =>
-  ({ x, z, hw: Math.max(0.01, w / 2 - pad), hd: Math.max(0.01, d / 2 - pad), c: Math.cos(r), s: Math.sin(r) });
-
-const corners = (o: OBB): [number, number][] =>
-  ([[1, 1], [1, -1], [-1, -1], [-1, 1]] as const).map(([i, j]) => [o.x + o.c * o.hw * i + o.s * o.hd * j, o.z - o.s * o.hw * i + o.c * o.hd * j]);
-
-/** separating-axis test for two oriented rectangles */
-function overlap(a: OBB, b: OBB): boolean {
-  const ca = corners(a), cb = corners(b);
-  for (const o of [a, b]) for (const ax of [[o.c, -o.s], [o.s, o.c]]) {
-    let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
-    for (const p of ca) { const d = p[0] * ax[0] + p[1] * ax[1]; a0 = Math.min(a0, d); a1 = Math.max(a1, d); }
-    for (const p of cb) { const d = p[0] * ax[0] + p[1] * ax[1]; b0 = Math.min(b0, d); b1 = Math.max(b1, d); }
-    if (a1 <= b0 || b1 <= a0) return false;
-  }
-  return true;
+export interface World {
+  plan: Plan; walls: WallSeg[]; items: Item[]; fp: FootprintOf;
+  /** apply the planning rules (clearances behind seats, at doors) when placing and moving */
+  rules?: boolean;
 }
-
-export interface World { plan: Plan; walls: WallSeg[]; items: Item[]; fp: FootprintOf }
 
 /** Chairs may slide under desks and tables; rugs and other flat pieces block nothing. */
 const passes = (a: Footprint, b: Footprint) => a.flat || b.flat || (a.tuck && b.surface) || (a.surface && b.tuck);
 
 /** Why a piece cannot stand at (x, z, r), or null when it can. */
-export function blockedBy(w: World, it: Pick<Item, 'id' | 'sku'>, x: number, z: number, r: number): 'outside' | 'wall' | 'item' | null {
+export function blockedBy(w: World, it: Pick<Item, 'id' | 'sku'>, x: number, z: number, r: number): 'outside' | 'wall' | 'item' | 'rule' | null {
   const f = w.fp(it.sku);
   if (!f) return null;
   const o = obb(x, z, r, f.w, f.d);
   if (!roomAt(w.plan.rooms, x, z) && !onSharedEdge(w.plan, x, z)) return 'outside';
   for (const p of corners(obb(x, z, r, f.w, f.d, 0.06))) if (!roomAt(w.plan.rooms, p[0], p[1]) && !onSharedEdge(w.plan, p[0], p[1])) return 'outside';
   if (!f.flat) for (const s of w.walls) for (const [a0, a1] of solidRuns(s)) {
-    const len = a1 - a0, mid = (a0 + a1) / 2;
-    const wb: OBB = s.hz ? { x: mid, z: s.c, hw: len / 2, hd: s.t / 2, c: 1, s: 0 } : { x: s.c, z: mid, hw: s.t / 2, hd: len / 2, c: 1, s: 0 };
-    if (overlap(o, wb)) return 'wall';
+    if (overlap(o, wallBox(s, a0, a1))) return 'wall';
   }
   for (const other of w.items) {
     if (other.id === it.id) continue;
@@ -47,15 +35,8 @@ export function blockedBy(w: World, it: Pick<Item, 'id' | 'sku'>, x: number, z: 
     if (!g || passes(f, g)) continue;
     if (overlap(o, obb(other.x, other.z, other.r, g.w, g.d))) return 'item';
   }
+  if (w.rules && newRuleBreaks(w, it, x, z, r).length) return 'rule';
   return null;
-}
-
-/** the stretches of a wall that are built, i.e. without its open sides */
-function solidRuns(s: WallSeg): [number, number][] {
-  const out: [number, number][] = []; let cur = s.a0;
-  for (const o of s.ops) if (o.kind === 'open') { if (o.s - cur > 0.01) out.push([cur, o.s]); cur = o.s + o.w; }
-  if (s.a1 - cur > 0.01) out.push([cur, s.a1]);
-  return out;
 }
 
 // a corner exactly on the line between two rects of the plan is still "inside"
@@ -113,7 +94,10 @@ export function snapTarget(w: World, it: Pick<Item, 'id' | 'sku'>, x: number, z:
 
 /** Try the target, then sliding along one axis only, so a dragged piece glides along obstacles. */
 export function resolveMove(w: World, it: Item, t: Snap): { x: number; z: number; r: number } | null {
-  if (!blockedBy(w, it, t.x, t.z, t.r)) return t;
+  const why = blockedBy(w, it, t.x, t.z, t.r);
+  if (!why) return t;
+  // stopped by a planning rule a little short of the limit: settle exactly on the limit
+  if (why === 'rule') { const n = ruleNudge(w, it, t.x, t.z, t.r); if (n) return { ...n, r: t.r }; }
   if (!blockedBy(w, it, t.x, it.z, it.r)) return { x: t.x, z: it.z, r: it.r };
   if (!blockedBy(w, it, it.x, t.z, it.r)) return { x: it.x, z: t.z, r: it.r };
   return null;
@@ -127,4 +111,21 @@ export function freeSpotNear(w: World, it: Pick<Item, 'id' | 'sku'>, x: number, 
     if (!blockedBy(w, it, px, pz, r)) return { x: Math.round(px / 0.05) * 0.05, z: Math.round(pz / 0.05) * 0.05 };
   }
   return null;
+}
+
+/**
+ * A spot that breaks a planning rule by a little (under 0.3 m): the nearest spot that keeps it, so a
+ * piece "clicks" to the right distance from a wall, a door or the row behind it. Null when there is none.
+ */
+export function ruleNudge(w: World, it: Pick<Item, 'id' | 'sku'>, x: number, z: number, r: number): { x: number; z: number } | null {
+  let px = x, pz = z;
+  for (let pass = 0; pass < 2; pass++) {
+    const breaks = newRuleBreaks(w, it, px, pz, r);
+    if (!breaks.length) break;
+    let dx = 0, dz = 0;
+    for (const v of breaks) { if (!v.push) return null; if (Math.abs(v.push[0]) > Math.abs(dx)) dx = v.push[0]; if (Math.abs(v.push[1]) > Math.abs(dz)) dz = v.push[1]; }
+    px += dx; pz += dz;
+    if (Math.hypot(px - x, pz - z) > 0.3) return null;
+  }
+  return blockedBy(w, it, px, pz, r) ? null : { x: px, z: pz };
 }

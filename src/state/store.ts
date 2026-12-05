@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { PRODUCT, cadProduct, defaultFinish } from '../catalog/products.ts';
 import { blockedBy, freeSpotNear, type World } from '../model/placement.ts';
+import { explain, newRuleBreaks } from '../model/rules.ts';
 import { samplePlan } from '../model/planTools.ts';
 import { ROOM_TYPES, uid, type Design, type Item, type Plan, type WallMode } from '../model/types.ts';
 import { deriveWalls, roomAt, type WallSeg } from '../model/walls.ts';
@@ -14,7 +15,8 @@ const emptyDesign = (): Design => ({ plan: { height: 2.9, rooms: [], openings: [
 const wallCache = new WeakMap<Plan, WallSeg[]>();
 export function wallsOf(plan: Plan): WallSeg[] { let w = wallCache.get(plan); if (!w) { w = deriveWalls(plan); wallCache.set(plan, w); } return w; }
 export const fp = (sku: string) => PRODUCT[sku];
-export const worldOf = (d: Design): World => ({ plan: d.plan, walls: wallsOf(d.plan), items: d.items, fp });
+/** the design as the placement code sees it; `rules` says whether the planning rules apply (the setting, unless given) */
+export const worldOf = (d: Design, rules: boolean = useStore.getState().rules): World => ({ plan: d.plan, walls: wallsOf(d.plan), items: d.items, fp, rules });
 
 interface State {
   stage: Stage;
@@ -26,6 +28,8 @@ interface State {
   placing: string | null;
   wallMode: WallMode;
   snap: boolean;
+  /** planning rules on: clearances behind seats, between back-to-back rows and at doors are kept */
+  rules: boolean;
   chairSku: string;
   toast: { text: string; n: number } | null;
   past: string[];
@@ -47,6 +51,9 @@ interface State {
   setPlacing(sku: string | null): void;
   setWallMode(m: WallMode): void;
   toggleSnap(): void;
+  toggleRules(): void;
+  /** hide one layout-check entry for good (or bring them all back) */
+  ignoreCheck(key: string | null): void;
 
   checkpoint(): void;
   addItem(sku: string, x: number, z: number, r: number): string;
@@ -97,7 +104,7 @@ export const useStore = create<State>((set, get) => {
   return {
     stage: saved ? saved.stage : 'start',
     design: saved ? saved.design : emptyDesign(),
-    bg: null, planNote: null, sel: null, selRoom: null, placing: null, wallMode: 'cut', snap: true, chairSku: 'echo', toast: null, past: [], future: [],
+    bg: null, planNote: null, sel: null, selRoom: null, placing: null, wallMode: 'cut', snap: true, rules: true, chairSku: 'echo', toast: null, past: [], future: [],
 
     setStage: stage => { set({ stage, sel: null, placing: null }); save(); },
     say: text => set(s => ({ toast: { text, n: (s.toast?.n ?? 0) + 1 } })),
@@ -123,6 +130,8 @@ export const useStore = create<State>((set, get) => {
     setPlacing: sku => { set({ placing: sku, sel: null }); if (sku && PRODUCT[sku].tuck) set({ chairSku: sku }); },
     setWallMode: wallMode => set({ wallMode }),
     toggleSnap: () => set(s => ({ snap: !s.snap })),
+    toggleRules: () => { set(s => ({ rules: !s.rules })); get().say(get().rules ? 'Planning rules on' : 'Planning rules off: pieces can go anywhere'); },
+    ignoreCheck: key => edit(d => ({ ...d, ignoredChecks: key ? [...new Set([...(d.ignoredChecks ?? []), key])] : [] }), false),
 
     checkpoint: () => set(s => ({ past: [...s.past.slice(-79), JSON.stringify(s.design)], future: [] })),
     addItem: (sku, x, z, r) => { const id = uid('f'); edit(d => ({ ...d, items: [...d.items, { id, sku, x, z, r, fin: defaultFinish(PRODUCT[sku]) }] })); return id; },
@@ -130,7 +139,8 @@ export const useStore = create<State>((set, get) => {
     rotateItem: (id, dr) => {
       const d = get().design, it = d.items.find(i => i.id === id); if (!it) return;
       const r = Math.atan2(Math.sin(it.r + dr), Math.cos(it.r + dr));
-      if (blockedBy(worldOf(d), it, it.x, it.z, r)) { get().say('No room to turn it here'); return; }
+      const w = worldOf(d), why = blockedBy(w, it, it.x, it.z, r);
+      if (why) { const v = why === 'rule' ? newRuleBreaks(w, it, it.x, it.z, r)[0] : null; get().say(v ? `Turning it here breaks a planning rule. ${explain(v)}` : 'No room to turn it here'); return; }
       edit(dd => ({ ...dd, items: dd.items.map(i => i.id === id ? { ...i, r } : i) }));
     },
     removeItem: id => { edit(d => ({ ...d, items: d.items.filter(i => i.id !== id) })); if (get().sel === id) set({ sel: null }); },

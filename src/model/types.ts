@@ -54,6 +54,8 @@ export interface Design {
   floors: Record<string, string>;
   wallFinish: string;
   light: 'morning' | 'noon' | 'evening' | 'night';
+  /** layout-check entries the user chose to ignore (`Violation.key`) */
+  ignoredChecks?: string[];
 }
 
 export const ROOM_TYPES: Record<RoomType, { label: string; floor: string; hue: string }> = {

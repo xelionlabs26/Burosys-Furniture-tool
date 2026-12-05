@@ -113,3 +113,11 @@ export function nearestWall(segs: WallSeg[], x: number, z: number, maxDist = 0.6
   }
   return best;
 }
+
+/** the stretches of a wall that are built, i.e. without its open sides */
+export function solidRuns(s: WallSeg): [number, number][] {
+  const out: [number, number][] = []; let cur = s.a0;
+  for (const o of s.ops) if (o.kind === 'open') { if (o.s - cur > 0.01) out.push([cur, o.s]); cur = o.s + o.w; }
+  if (s.a1 - cur > 0.01) out.push([cur, s.a1]);
+  return out;
+}

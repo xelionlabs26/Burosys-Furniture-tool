@@ -30,7 +30,7 @@ All values live in one place, `src/model/rules.ts` → `RULES`, in metres. The U
 | `touching` | 0.05 | — | Pieces closer than this are one cluster (modular pieces snapped together) | Existing snap tolerance |
 | `appliesTo` | `['workstations', 'desks', 'tables']` | — | Categories whose seats get rules 1–2 | Decided (Q4): all three |
 
-The door zone's depth is `max(doorDepth, leaf)`. The leaf is the opening width `w` when `w ≤ 1.2 m`, and `w / 2` for a wider opening (taken as a double door).
+The door zone's depth is `max(doorDepth, leaf)`. The leaf is the opening width `w` when `w ≤ 1.5 m`, and `w / 2` for a wider opening (taken as a double door).
 
 Severity per rule, `RULES.severity`: `'block' | 'warn'` (decided, Q3):
 - `back-to-back`: **block**. The client asked for this explicitly.
