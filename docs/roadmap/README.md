@@ -64,12 +64,13 @@ Sample office and "draw my own plan" on the home screen; lighting (not needed, f
 
 | # | Question | Needed for |
 |---|---|---|
-| Q1 | The client's CAD layout saved as **DXF** (the DWG is received). Burosys's own CAD blocks are **not needed**: architects draw with their own blocks, so matching is by size against the catalogue. Send them only if Burosys's team draws layouts with them | Item 7 |
+| Q1 | **Answered 5 Dec:** the layout arrived as DXF. Findings in `cad-furniture-import.md` §2. Burosys's own CAD blocks are not needed | Item 7 |
 | Q2 | Ask the client to run `BCOUNT` in AutoCAD on that layout and send the result: it is the ground truth for testing block counts | Items 7, 9 |
-| Q3 | Seat-to-wall: 3 ft or 3.5 ft? Minimum aisle width? Should the rules **block** a placement or **warn** in red? Research (`clearance-rules.md` §9) suggests: 3′6″ for the chair alone; about 5′ where people also walk behind (4 ft is too tight for that); 6 ft back to back is the minimum, 6′6″ comfortable; aisles 3′–3′4″, main aisles 4′–5′. Block back-to-back, doors and seat-to-wall (Alt overrides); warn for the rest | Items 1–4 |
-| Q4 | Do the rules apply to cabin tables and meeting tables, or workstations only? | Items 1–3 |
+| Q3 | **Decided 5 Dec (Nitish):** use the client's values where given: 3′6″ seat to wall, 6′ back to back, 4′ at doors. Where the client gave none, use the researched defaults: 3′ walkways, about 4′ main aisles; block back-to-back, doors and seat-to-wall (Alt overrides), warn for the rest | Items 1–4 |
+| Q4 | **Decided 5 Dec (Nitish):** the rules apply to workstations, cabin tables and meeting tables | Items 1–3 |
 | Q5 | "Which glass? Not glass like that": which partition types? | Item 5 |
 | Q6 | The two websites the client shared in the Google Meet chat (a BOQ-from-drawings tool and a CAD API) | Items 7–9 |
 | Q7 | Will Burosys add Tier (A–D) and Family columns to their product sheet? | Item 13 |
 | Q8 | Login for the profile page: phone OTP, email, or both? Is a saved link without login enough at first? | Item 15 |
 | Q9 | Images of past projects and office styles for the waiting-time screen | Item 11 |
+| Q10 | Which seat widths does FLEXI come in? The client's layout seats people 0.81–0.91 m apart; the catalogue has 1.2 m per seat, so fewer seats fit than drawn | Item 7 |

@@ -16,26 +16,26 @@ Goal: the planner behaves like an experienced space planner. It stops or flags l
 
 ## 2. Rule values
 
-All values live in one place, `src/model/rules.ts` → `RULES`, in metres. The UI always shows metres with feet: "1.07 m (3′6″)". Values marked *confirm* wait for open question Q3/Q4 in `README.md`; until answered, build with the defaults below.
+All values live in one place, `src/model/rules.ts` → `RULES`, in metres. The UI always shows metres with feet: "1.07 m (3′6″)". **Decided on 5 Dec 2026 (Q3, Q4 in `README.md`):** the client's values are used where the client gave one; the researched defaults are used where the client gave none.
 
 | Key | Default | Feet | Meaning | Source / note |
 |---|---|---|---|---|
-| `seatToWall` | 1.07 | 3′6″ | Seat-side desk edge to any wall, or to the body of another piece (storage, a desk's back) | Client: 3–3.5 ft. Research: 0.90–1.07 m for the chair alone; never below 0.76 m (§9). *Confirm.* |
-| `backToBack` | 1.83 | 6′0″ | Seat-side edge to seat-side edge when two people sit back to back | Client: 6 ft. Research: 1.80 m minimum, 2.0 m comfortable (§9) |
-| `doorDepth` | 1.22 | 4′0″ | Clear depth in front of a door, on every side that has a room. Never less than the door leaf's width, so the swing is always clear | Client: 4 ft. Matches the push side of a door; the pull side ideally gets 1.52 m (§9) |
+| `seatToWall` | 1.07 | 3′6″ | Seat-side desk edge to any wall, or to the body of another piece (storage, a desk's back) | Client's value ("3½ ft"). Research agrees: 0.90–1.07 m for the chair alone (§9) |
+| `backToBack` | 1.83 | 6′0″ | Seat-side edge to seat-side edge when two people sit back to back | Client's value. Research: 1.80 m is the minimum, 2.0 m comfortable (§9) |
+| `doorDepth` | 1.22 | 4′0″ | Clear depth in front of a door, on every side that has a room. Never less than the door leaf's width, so the swing is always clear | Client's value. Matches the push side of a door; the pull side ideally gets 1.52 m (§9) |
 | `doorSide` | 0.30 | 1′0″ | Extra clear width beyond each side of the door leaf | Push-side value. The pull side wants 0.45–0.65 m once the swing is known (§9) |
 | `seatBesideDoor` | 0.60 | 2′0″ | A seat zone must stay this far (along the wall) from a door zone | Client: "not seated right next to the door". Comfort only: no code sets it |
-| `minGap` | 0.90 | 3′0″ | Narrowest gap between two pieces that still counts as a walkway. Smaller gaps are flagged, except pieces touching | Research: 0.90 m minimum, 1.0 m usual. The client's own drawing uses a 1.12 m (3′8″) passage. *Confirm* |
-| `mainAisle` | 1.20 | 3′11″ | Width of the main route from the entrance to every room door (route check, §11) | Research: 1.20 m minimum, 1.50 m preferred (§9). Phase 2 |
+| `minGap` | 0.90 | 3′0″ | Narrowest gap between two pieces that still counts as a walkway. Smaller gaps are flagged, except pieces touching | Research: 0.90 m minimum, 1.0 m usual. Researched default (client gave none). The client's sample layout labels its passages 3′ and 3′8″ wide |
+| `mainAisle` | 1.20 | 3′11″ | Width of the main route from the entrance to every room door (route check, §11) | Researched default (client gave none): 1.20 m minimum, 1.50 m preferred (§9). Phase 2 |
 | `touching` | 0.05 | — | Pieces closer than this are one cluster (modular pieces snapped together) | Existing snap tolerance |
-| `appliesTo` | `['workstations', 'desks', 'tables']` | — | Categories whose seats get rules 1–2 | *Confirm* (Q4) |
+| `appliesTo` | `['workstations', 'desks', 'tables']` | — | Categories whose seats get rules 1–2 | Decided (Q4): all three |
 
 The door zone's depth is `max(doorDepth, leaf)`. The leaf is the opening width `w` when `w ≤ 1.2 m`, and `w / 2` for a wider opening (taken as a double door).
 
-Severity per rule, `RULES.severity`: `'block' | 'warn'`. Defaults until Q3 is answered:
+Severity per rule, `RULES.severity`: `'block' | 'warn'` (decided, Q3):
 - `back-to-back`: **block**. The client asked for this explicitly.
 - `door`: **block**. The swing and the space in front of a door are the one rule real codes require (§9).
-- `seat-wall`, `seat-piece`: **block**. These are comfort values, so they switch to `warn` if the client prefers.
+- `seat-wall`, `seat-piece`: **block**. These are comfort values, so one setting switches them to `warn` if the client later prefers.
 - `seat-door`, `aisle`: **warn**.
 
 Two ways out, as in professional planning tools (§9):
@@ -272,7 +272,7 @@ What we take from this, already in §5–6:
 
 Work on a feature branch. After each step: `npm test`, `npx tsc --noEmit`, commit with a clear message.
 
-1. **Read** `CLAUDE.md`, this file, and the answers to Q3/Q4 in `README.md`. If they are still unanswered, use the defaults in §2 and say so in the commit message.
+1. **Read** `CLAUDE.md` and this file. The values in §2 are decided.
 2. **Export geometry** from `placement.ts` (`obb`, `corners`, `overlap`, `solidRuns`, `OBB`). No behaviour change; existing tests pass.
 3. **Create `src/model/rules.ts`** with `RULES`, `fmtLen`, `seatSidesOf` (plus the `seatSides` field in `Product` and its value for `loop-cabin`), the zone builders and the distance helpers. Write tests 1, 2, 12 and 13 first, then make them pass.
 4. **Implement the checks** in this order: `seat-wall`, `back-to-back`, `seat-piece`, `door`, `seat-door`, `aisle`. Add the matching tests (3–11) as you go. Then `checkDesign` (cached) and the symmetric `checkPlacement`.

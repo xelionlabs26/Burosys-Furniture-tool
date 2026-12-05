@@ -49,8 +49,8 @@ Full list, decisions and open questions: [`docs/roadmap/README.md`](docs/roadmap
 
 | # | Item | Plan | Status |
 |---|---|---|---|
-| 7 | Read furniture blocks from the customer's CAD layout and place the closest Burosys products | [cad-furniture-import.md](docs/roadmap/cad-furniture-import.md) | Planned, waiting for the client's layout saved as DXF |
-| 1–4 | Space-planning rules: seat-to-wall, back-to-back, door clearance, aisles | [clearance-rules.md](docs/roadmap/clearance-rules.md) | Planned; defaults researched, client to confirm (Q3) |
+| 7 | Read furniture blocks from the customer's CAD layout and place the closest Burosys products | [cad-furniture-import.md](docs/roadmap/cad-furniture-import.md) | Planned and unblocked: the client's DXF is analysed (desks are loose rectangles, only chairs are blocks) |
+| 1–4 | Space-planning rules: seat-to-wall, back-to-back, door clearance, aisles | [clearance-rules.md](docs/roadmap/clearance-rules.md) | Planned; values decided 5 Dec |
 | 5 | Turn a wall into a glass or gypsum partition | — | Next |
 | 14 | 2D layout and QR code in the quotation PDF | — | Next (shares the 2D furniture layer with item 4) |
 | 6 | Cable junction points (red dots), later wire animation | — | Next |
