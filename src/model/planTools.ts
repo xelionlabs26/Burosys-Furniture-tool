@@ -195,3 +195,22 @@ export function samplePlan(): Plan {
   ];
   return { height: 2.9, rooms, openings };
 }
+
+/**
+ * A piece drawn hard against a wall can have its centre just outside the room's outline (the outline
+ * is rectangles; the drawing is not). Move such a piece the little way in; leave the rest alone.
+ */
+export function keepInRooms<T extends { x: number; z: number }>(items: T[], plan: Plan, reach = 0.6): T[] {
+  const rects = plan.rooms.flatMap(r => r.rects);
+  if (!rects.length) return items;
+  return items.map(it => {
+    let best: Rect | null = null, bd = Infinity;
+    for (const q of rects) {
+      const dx = Math.max(q[0] - it.x, 0, it.x - q[2]), dz = Math.max(q[1] - it.z, 0, it.z - q[3]), d = Math.hypot(dx, dz);
+      if (d < bd) { bd = d; best = q; }
+    }
+    if (!best || bd === 0 || bd > reach) return it;
+    const m = 0.03, cl = (v: number, a: number, b: number) => (b - a > m * 2 ? Math.min(b - m, Math.max(a + m, v)) : (a + b) / 2);
+    return { ...it, x: cl(it.x, best[0], best[2]), z: cl(it.z, best[1], best[3]) };
+  });
+}

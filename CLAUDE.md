@@ -40,7 +40,10 @@ npm run thumbs            # catalogue pictures for every model (needs Playwright
 - Collision and snapping: `src/model/placement.ts` (`blockedBy`, `snapTarget`, `resolveMove`, `freeSpotNear`), oriented-rectangle SAT tests.
 - **The catalogue is one file**: `src/catalog/products.ts` (sizes, prices, slots, finish roles). Finish roles must match material names in the GLB.
 - 3D models: `public/models/<sku>.glb` (+ optional `<sku>.json` sidecar, e.g. `rotate_deg`). They are compressed, and loaded **only when a piece is picked, hovered, placed or quoted** (`src/three/models.ts`: `ensureModel`, `buildItem`). The catalogue uses ready-made pictures from `public/models/thumbs`, named `<sku>.<hash>.webp`. A model should stay under 1.5 MB after compression; the build warns otherwise.
-- Plan reading: file → `src/ingest/files.ts` (DXF is drawn to an image, scale from `$INSUNITS`) → `api/parse-plan.ts` (Claude) → `refine.ts` → `detectedToPlan` + `regularize` (`src/model/planTools.ts`) → 2D editor (`src/ui/PlanEditor.tsx`, which does **not** show furniture yet) → 3D studio (`src/ui/Studio.tsx`, `src/three/engine.ts`).
+- Plan reading (image, PDF): file → `src/ingest/files.ts` → `api/parse-plan.ts` (Claude) → `refine.ts` → `detectedToPlan` + `regularize` (`src/model/planTools.ts`) → 2D editor (`src/ui/PlanEditor.tsx`, which does **not** show furniture yet) → 3D studio (`src/ui/Studio.tsx`, `src/three/engine.ts`).
+- **CAD reading (DXF) is all in the browser, no AI**: `src/ingest/cad/` — `dxf.ts` (our own reader), `geom.ts` (block transforms, `flatten`), `plans.ts` (several plans in one file; the user picks one), `furniture.ts` (chairs and loose rectangles → catalogue products), `rooms.ts` (rooms and doors from the wall lines), `labels.ts` (room names). `Start.tsx` uses the CAD rooms when they pass a sanity check and falls back to the AI reader otherwise. The furniture is put into `design.items` before the 2D editor opens, so the first 3D view is furnished.
+- CAD matching is by size and seats against whatever is in the catalogue, so **new products are picked up with no code change**. A shape nothing is close to becomes a hidden "planning piece" at the drawn size (`cad-desk-…`, `cad-table-…`, `cad-round-…`, `cad-store-…`; see `cadProduct` in `products.ts`), priced on request.
+- Drawing labels (room names can be people's names) never leave the browser: only a walls-only picture goes to the AI reader.
 - Designs live in the browser only (localStorage). No accounts, no server storage yet.
 
 ## Roadmap (from the client review of 4 Dec 2026)
@@ -49,7 +52,7 @@ Full list, decisions and open questions: [`docs/roadmap/README.md`](docs/roadmap
 
 | # | Item | Plan | Status |
 |---|---|---|---|
-| 7 | Read furniture blocks from the customer's CAD layout and place the closest Burosys products | [cad-furniture-import.md](docs/roadmap/cad-furniture-import.md) | Planned and unblocked: the client's DXF is analysed (desks are loose rectangles, only chairs are blocks) |
+| 7 | Read furniture blocks from the customer's CAD layout and place the closest Burosys products | [cad-furniture-import.md](docs/roadmap/cad-furniture-import.md) | **Phase 1 built** (on the feature branch): a DXF opens with rooms, doors and furniture already placed. Left to do: review panel, 2D furniture, DWG |
 | 1–4 | Space-planning rules: seat-to-wall, back-to-back, door clearance, aisles | [clearance-rules.md](docs/roadmap/clearance-rules.md) | Planned; values decided 5 Dec |
 | 5 | Turn a wall into a glass or gypsum partition | — | Next |
 | 14 | 2D layout and QR code in the quotation PDF | — | Next (shares the 2D furniture layer with item 4) |

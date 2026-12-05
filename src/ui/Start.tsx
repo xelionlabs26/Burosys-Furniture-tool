@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { PRODUCT, PRODUCTS, cadProduct, defaultFinish } from '../catalog/products.ts';
 import { nameRooms } from '../ingest/cad/labels.ts';
 import { DetectError, detectPlan, readPlanFile, refineDetection, type PlanChoice, type PlanImage } from '../ingest/files.ts';
-import { detectedToPlan } from '../model/planTools.ts';
+import { detectedToPlan, keepInRooms, regularize } from '../model/planTools.ts';
 import { uid, type Item } from '../model/types.ts';
 import { useStore } from '../state/store.ts';
 import { Icon } from './icons.tsx';
@@ -18,8 +18,8 @@ function itemsOf(img: PlanImage): Item[] {
 function furnitureNote(img: PlanImage, items: Item[]): string {
   const r = img.furniture?.report; if (!r || !items.length) return '';
   const chairs = r.chairsPlaced, others = items.length - chairs, short = r.shortRows.reduce((a, s) => a + s.drawn - s.placed, 0);
-  return `We also read the furniture in your drawing: ${others} desk${others === 1 ? '' : 's'}, tables and storage pieces and ${chairs} chair${chairs === 1 ? '' : 's'} are placed for you in 3D.`
-    + (short ? ` Your drawing seats ${short} more ${short === 1 ? 'person' : 'people'} in its rows than our current workstation sizes fit.` : '')
+  return `Your furniture is placed too: ${others} desk${others === 1 ? '' : 's'}, tables and storage pieces and ${chairs} chair${chairs === 1 ? '' : 's'}, matched to Burosys products.`
+    + (short ? ` Your rows seat ${short} more ${short === 1 ? 'person' : 'people'} than our current workstation sizes fit.` : '')
     + (r.planning ? ` ${r.planning} piece${r.planning === 1 ? ' is' : 's are'} shown at the drawn size; Burosys will suggest the closest model.` : '');
 }
 
@@ -38,6 +38,12 @@ export function Start() {
       });
       const items = itemsOf(img), about = furnitureNote(img, items);
       setPhase({ k: 'busy', text: 'Reading walls, rooms and doors…' });
+      if (img.cadPlan) {
+        // a CAD file whose walls close: rooms, doors and scale come straight from the drawing
+        const plan = nameRooms(regularize(img.cadPlan, 0.18, false), img.labels ?? []);
+        startPlan(plan, img.bg, `Found ${plan.rooms.length} room${plan.rooms.length === 1 ? '' : 's'} and ${plan.openings.length} door${plan.openings.length === 1 ? '' : 's'} in your CAD file, to scale. ${about} Compare it with your drawing underneath and fix anything that differs.`.replace(/\s+/g, ' ').trim(), keepInRooms(items, plan));
+        return;
+      }
       try {
         const det = await detectPlan(img);
         setPhase({ k: 'busy', text: 'Lining rooms up with your walls…' });
@@ -48,7 +54,7 @@ export function Start() {
         const scale = ref.scaleFrom === 'cad' ? 'Scale taken from the CAD file.'
           : ref.scaleFrom === 'labels' ? 'Scale taken from the room sizes printed on your drawing.'
           : det.scale_confidence === 'high' ? `Scale read from the drawing (${det.scale_basis}).` : `Scale is an estimate (${det.scale_basis}) — check one dimension with the Set scale tool.`;
-        startPlan(plan, { ...img.bg, mPerPx: widthM / img.bg.wPx, scaleKnown: known }, `Found ${plan.rooms.length} room${plan.rooms.length === 1 ? '' : 's'} and ${plan.openings.length} opening${plan.openings.length === 1 ? '' : 's'}. ${scale} ${det.notes.length > 180 ? det.notes.slice(0, 177).trimEnd() + '…' : det.notes} ${about} Compare it with your drawing underneath and fix anything that differs.`.replace(/\s+/g, ' ').trim(), items);
+        startPlan(plan, { ...img.bg, mPerPx: widthM / img.bg.wPx, scaleKnown: known }, `Found ${plan.rooms.length} room${plan.rooms.length === 1 ? '' : 's'} and ${plan.openings.length} opening${plan.openings.length === 1 ? '' : 's'}. ${scale} ${det.notes.length > 180 ? det.notes.slice(0, 177).trimEnd() + '…' : det.notes} ${about} Compare it with your drawing underneath and fix anything that differs.`.replace(/\s+/g, ' ').trim(), keepInRooms(items, plan));
       } catch (e) {
         if (e instanceof DetectError && e.code === 'not-a-plan') { setPhase({ k: 'error', text: e.message }); return; }
         const why = e instanceof DetectError ? e.message : 'The plan could not be read automatically.';

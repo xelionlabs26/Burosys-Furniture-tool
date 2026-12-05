@@ -110,12 +110,29 @@ export function roomsFromCad(walls: Pt[][], doors: DoorHint[], area: Box, unit: 
     }
   }
 
-  /* regions of floor */
-  const regions: { id: number; n: number; i0: number; j0: number; i1: number; j1: number }[] = [];
-  for (let k = 0; k < W * H; k++) {
-    if (lab[k] !== 0) continue;
-    const id = regions.length + 1, n = flood(k, id);
-    regions.push({ id, n, i0: W, j0: H, i1: 0, j1: 0 });
+  /*
+   * Regions of floor. Two rooms joined only by a slit (the hollow of a wall drawn as two lines, a crack
+   * between panels) are two rooms: floor within 0.15 m of a wall is set aside, the rest is labelled,
+   * and each label then grows back out to its own walls.
+   */
+  const SLIT = 3, regions: { id: number; n: number; i0: number; j0: number; i1: number; j1: number }[] = [];
+  {
+    const d = new Uint8Array(W * H).fill(255), q = new Int32Array(W * H); let qh = 0, qt = 0;
+    const spread = (k: number, nd: number, ok: (n: number) => boolean, take: (n: number, from: number) => void) => {
+      const i = k % W, j = (k - i) / W;
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const a = i + di, c = j + dj; if (a < 0 || c < 0 || a >= W || c >= H) continue; const n = c * W + a; if (d[n] > nd && ok(n)) { d[n] = nd; take(n, k); q[qt++] = n; } }
+    };
+    for (let k = 0; k < W * H; k++) if (lab[k] !== 0) { d[k] = 0; q[qt++] = k; }
+    while (qh < qt) { const k = q[qh++]; if (d[k] < SLIT) spread(k, d[k] + 1, n => lab[n] === 0, n => { lab[n] = -3; }); }
+    for (let k = 0; k < W * H; k++) {
+      if (lab[k] !== 0) continue;
+      const id = regions.length + 1, n = flood(k, id);
+      regions.push({ id, n, i0: W, j0: H, i1: 0, j1: 0 });
+    }
+    d.fill(255); qh = qt = 0;
+    for (let k = 0; k < W * H; k++) if (lab[k] > 0) { d[k] = 0; q[qt++] = k; }
+    while (qh < qt) { const k = q[qh++]; if (d[k] < SLIT) spread(k, d[k] + 1, n => lab[n] === -3, (n, from) => { lab[n] = lab[from]; regions[lab[from] - 1].n++; }); }
+    for (let k = 0; k < W * H; k++) if (lab[k] === -3) lab[k] = -1;
   }
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const v = lab[j * W + i]; if (v > 0) { const r = regions[v - 1]; if (i < r.i0) r.i0 = i; if (i > r.i1) r.i1 = i; if (j < r.j0) r.j0 = j; if (j > r.j1) r.j1 = j; } }
   const m2 = (cells: number) => cells * 0.05 * 0.05, minSide = Math.round(0.6 / 0.05);

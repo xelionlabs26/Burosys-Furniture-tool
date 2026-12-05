@@ -1,6 +1,16 @@
 # Build plan: furniture from the customer's CAD layout (item 7, with 8 and 9)
 
-Status: planned and **unblocked**. The client's layout arrived as DXF on 5 Dec 2026; §2 holds what it shows. The `BCOUNT` list (Q2) would still help to check counts.
+Status: **phase 1 built on 5 Dec 2026** (feature branch, not yet on `main`). The client's layout arrived as DXF on 5 Dec 2026; §2 holds what it shows.
+
+**What is built.** Uploading a DXF opens the plan with rooms, doors, room names and furniture read from the drawing, with no AI call; "Build 3D view" shows the office already furnished. On the client's reference layout: main floor 16 rooms, 23 doors, 111 pieces (71 of 84 drawn chairs; the rest are the seat-width gap in Q10); mezzanine 6 rooms, 4 doors, 82 pieces (53 of 55 chairs). Code: `src/ingest/cad/`; tests: `tests/cad.test.ts` (synthetic drawings written by `tests/helpers/dxf.ts`, plus real files from `samples/` when present).
+
+**How it differs from the plan below.**
+- Rooms and doors are read from the wall lines (`rooms.ts`) rather than by the AI reader, which stays as the fallback. The outside is "what a 1.6 m wide probe can reach from the edge of the drawing", so windows and entrances do not drain the floor.
+- There is no review panel yet (§7): pieces are placed straight away and a note above the 2D editor says what was found, how many seats did not fit, and how many pieces are at the drawn size.
+- No Web Worker: the client's 5.4 MB file reads in about a second.
+- `cad-blocks.ts` (block-name synonyms) was not needed: chairs are recognised by size and by the desks they face.
+
+**Still to do.** The review panel with "use instead" swaps (§7); furniture in the 2D editor (shared with items 4 and 14); zigzag-hatched storage with no note; a void or double-height area on a mezzanine reads as a room (delete it in the 2D editor); DWG (phase 2); removing the unused `dxf-parser` dependency (ask first).
 
 Burosys's own CAD blocks are **not needed**. Architects draw with their own block libraries, so a layout rarely contains a Burosys block. Matching works on the size and shape of whatever block the architect used, against the sizes already in `products.ts`.
 

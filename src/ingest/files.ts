@@ -1,4 +1,5 @@
 import type { DetectedPlan } from '../model/planTools.ts';
+import type { Plan } from '../model/types.ts';
 import { scaleFromLabels, snapToWalls, type Gray } from './refine.ts';
 import type { Background } from '../state/store.ts';
 import type { CadFurniture, CatalogItem, PlanLabel, Stroke } from './cad/index.ts';
@@ -8,6 +9,8 @@ export interface PlanImage {
   bg: Background; b64: string; mediaType: 'image/jpeg'; widthM?: number;
   /** from a CAD file: the furniture drawn in it, matched to the catalogue, and its room labels */
   furniture?: CadFurniture; labels?: PlanLabel[];
+  /** from a CAD file whose walls close into rooms: the rooms and doors, read from the line work itself */
+  cadPlan?: Plan;
 }
 const MAX_SIDE = 1800;
 
@@ -70,13 +73,15 @@ function drawStrokes(strokes: Stroke[], area: Box, side: number, pad: number, wa
 }
 
 async function fromDxf(file: File, opts: ReadOptions): Promise<PlanImage> {
-  const { decodeDxf } = await import('./cad/dxf.ts'), { openCad, readPlanContents, strokesOf } = await import('./cad/index.ts');
+  const { decodeDxf } = await import('./cad/dxf.ts'), { openCad, readPlanContents, readRooms, strokesOf } = await import('./cad/index.ts');
   const cad = openCad(decodeDxf(new Uint8Array(await file.arrayBuffer())));
   if (!cad.plans.length) throw new Error('This DXF has no line work we can read. Export the plan as PDF or an image instead.');
   let pick = 0;
+  // offered in reading order: top row first, left to right
+  cad.plans = cad.plans.slice(0, 6).sort((a, b) => { const ay = (a.y0 + a.y1) / 2, by = (b.y0 + b.y1) / 2; return Math.abs(ay - by) > Math.min(a.y1 - a.y0, b.y1 - b.y0) / 2 ? by - ay : a.x0 - b.x0; });
   if (cad.plans.length > 1 && opts.choosePlan) {
     const m = (v: number) => (v * cad.unit).toFixed(0);
-    pick = await opts.choosePlan(cad.plans.slice(0, 6).map(a => ({ url: drawStrokes(strokesOf(cad, a), a, 420, 10, false, '#333', 0.8).c.toDataURL('image/png'), label: `${m(a.x1 - a.x0)} × ${m(a.y1 - a.y0)} m` })));
+    pick = await opts.choosePlan(cad.plans.map(a => ({ url: drawStrokes(strokesOf(cad, a), a, 420, 10, false, '#333', 0.8).c.toDataURL('image/png'), label: `${m(a.x1 - a.x0)} × ${m(a.y1 - a.y0)} m` })));
   }
   const area = cad.plans[Math.min(Math.max(0, pick), cad.plans.length - 1)], strokes = strokesOf(cad, area), pad = 40;
   // the customer sees the whole drawing under the plan; the reader gets walls and doors only
@@ -89,6 +94,10 @@ async function fromDxf(file: File, opts: ReadOptions): Promise<PlanImage> {
     const r = readPlanContents(cad, area, opts.catalog ?? [], toPlan);
     out.labels = r.labels; if (r.furniture.items.length) out.furniture = r.furniture;
   } catch (e) { console.warn('Furniture in the CAD file could not be read:', e); }
+  try {
+    // only trusted when the drawing says its units: a guessed scale makes every wall and door size a guess
+    if (known) out.cadPlan = readRooms(cad, area, toPlan, out.furniture?.items) ?? undefined;
+  } catch (e) { console.warn('Rooms in the CAD file could not be read:', e); }
   return out;
 }
 

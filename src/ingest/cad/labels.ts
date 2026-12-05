@@ -37,10 +37,11 @@ export function nameRooms(plan: Plan, labels: { text: string; x: number; z: numb
   const rooms = plan.rooms.map(r => {
     const inside = parsed.filter(l => r.rects.some(q => l.x > q[0] && l.x < q[2] && l.z > q[1] && l.z < q[3]));
     if (!inside.length) return r;
-    // a room named on the drawing wins over a passing note; the label nearest the room's middle wins a tie
+    // an open floor often carries several labels: the one with a head count names it. Otherwise a room
+    // named on the drawing wins over a passing note, and the label nearest the room's middle wins a tie
     const area = r.rects.reduce((a, q) => a + (q[2] - q[0]) * (q[3] - q[1]), 0);
     const cx = r.rects.reduce((a, q) => a + ((q[0] + q[2]) / 2) * (q[2] - q[0]) * (q[3] - q[1]), 0) / area, cz = r.rects.reduce((a, q) => a + ((q[1] + q[3]) / 2) * (q[2] - q[0]) * (q[3] - q[1]), 0) / area;
-    const best = inside.sort((a, b) => (b.p!.type ? 1 : 0) - (a.p!.type ? 1 : 0) || Math.hypot(a.x - cx, a.z - cz) - Math.hypot(b.x - cx, b.z - cz))[0].p!;
+    const best = inside.sort((a, b) => (b.p!.seats ?? 0) - (a.p!.seats ?? 0) || (b.p!.type ? 1 : 0) - (a.p!.type ? 1 : 0) || Math.hypot(a.x - cx, a.z - cz) - Math.hypot(b.x - cx, b.z - cz))[0].p!;
     const n = (used.get(best.name) ?? 0) + 1; used.set(best.name, n);
     return { ...r, name: n > 1 ? `${best.name} ${n}`.slice(0, 40) : best.name, type: best.type ?? r.type };
   });

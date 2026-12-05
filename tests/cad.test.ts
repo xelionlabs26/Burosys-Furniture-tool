@@ -1,0 +1,304 @@
+import assert from 'node:assert/strict';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { PRODUCT, PRODUCTS, cadProduct } from '../src/catalog/products.ts';
+import { cleanText, decodeDxf, parseDxf } from '../src/ingest/cad/dxf.ts';
+import { blockBox, boxOf, declaredUnit, flatten } from '../src/ingest/cad/geom.ts';
+import { openCad, readPlanContents, readRooms, type CadDrawing, type CatalogItem } from '../src/ingest/cad/index.ts';
+import { nameRooms, parseLabel } from '../src/ingest/cad/labels.ts';
+import { keepInRooms, regularize } from '../src/model/planTools.ts';
+import { arc, circle, dxf, insert, line, poly, rect, text } from './helpers/dxf.ts';
+
+const near = (a: number, b: number, tol = 0.01) => assert.ok(Math.abs(a - b) <= tol, `${a} is not within ${tol} of ${b}`);
+const catalog = PRODUCTS.filter(p => !p.hidden) as CatalogItem[];
+/** plan metres: x right, z down, from the plan's top-left corner */
+const planOf = (cad: CadDrawing, n = 0) => { const a = cad.plans[n]; return { a, toPlan: (x: number, y: number): [number, number] => [(x - a.x0) * cad.unit, (a.y1 - y) * cad.unit] }; };
+
+/* ───── the reader ───── */
+
+test('a block reference applies base point, scale, rotation and mirroring', () => {
+  // the block's line work sits far from its base point, as in real drawings
+  const blocks = [{ name: 'B', base: [100, 50] as [number, number], ents: [rect('0', 101, 50, 103, 51)] }];
+  const at = (o: Parameters<typeof insert>[4]) => boxOf(flatten(parseDxf(dxf({ blocks, ents: [insert('L', 'B', 10, 20, o)] }))).leaves[0].pts);
+  let b = at({});
+  near(b.x0, 11); near(b.y0, 20); near(b.x1, 13); near(b.y1, 21);
+  b = at({ sx: 2, sy: 3 });
+  near(b.x0, 12); near(b.x1, 16); near(b.y1, 23);
+  b = at({ rot: 90 });
+  near(b.x0, 9); near(b.x1, 10); near(b.y0, 21); near(b.y1, 23);
+  b = at({ sx: -1 });
+  near(b.x0, 7); near(b.x1, 9);
+  // a flipped normal mirrors the whole reference about the y axis
+  b = at({ flip: true });
+  near(b.x0, -13); near(b.x1, -11);
+});
+
+test('line work inside a block takes the layer of the reference when it is on layer 0', () => {
+  const f = flatten(parseDxf(dxf({ blocks: [{ name: 'B', ents: [line('0', 0, 0, 1, 0), line('OWN', 0, 1, 1, 1)] }], ents: [insert('A-FURN', 'B', 0, 0)] })));
+  assert.deepEqual(f.leaves.map(l => l.layer), ['A-FURN', 'OWN']);
+  assert.equal(f.refs.length, 1);
+  assert.equal(f.refs[0].name, 'B');
+});
+
+test('an array of blocks and a group of blocks are opened up', () => {
+  const blocks = [
+    { name: 'CH', ents: [rect('0', 0, 0, 0.5, 0.5)] },
+    { name: 'GROUP', ents: [insert('0', 'CH', 0, 0), insert('0', 'CH', 2, 0)] },
+  ];
+  const grid = flatten(parseDxf(dxf({ blocks, ents: [insert('F', 'CH', 0, 0, { cols: 3, dc: 1, rows: 2, dr: 4 })] })));
+  assert.equal(grid.refs.length, 6);
+  near(Math.max(...grid.leaves.map(l => boxOf(l.pts).x1)), 2.5); near(Math.max(...grid.leaves.map(l => boxOf(l.pts).y1)), 4.5);
+  // a block that only holds other blocks is a group: its two chairs are counted, the group is not
+  const group = flatten(parseDxf(dxf({ blocks, ents: [insert('F', 'GROUP', 10, 0)] })));
+  assert.deepEqual(group.refs.map(r => r.name), ['CH', 'CH']);
+  assert.deepEqual(group.refs.map(r => r.path), [['GROUP'], ['GROUP']]);
+  near(boxOf(group.leaves[1].pts).x0, 12);
+});
+
+test('frozen layers and paper space are left out', () => {
+  const f = flatten(parseDxf(dxf({ layers: { HIDDEN: 1, SHOWN: 0 }, ents: [line('HIDDEN', 0, 0, 1, 1), line('SHOWN', 0, 0, 2, 2), line('SHOWN', 0, 0, 3, 3, { paper: true })] })));
+  assert.equal(f.leaves.length, 1);
+  near(f.leaves[0].pts[1][0], 2);
+});
+
+test('a bulge is drawn as an arc, and a block is measured by its real curve', () => {
+  // a half circle from (0,0) to (2,0): the curve reaches y = −1 (bulge 1 turns left of the chord)
+  const m = parseDxf(dxf({ blocks: [{ name: 'D', ents: [poly('0', [[0, 0, 1], [2, 0]], false)] }], ents: [insert('L', 'D', 0, 0)] }));
+  const b = blockBox(m, 'D')!;
+  near(b.x0, 0); near(b.x1, 2); near(Math.max(Math.abs(b.y0), Math.abs(b.y1)), 1, 0.02);
+});
+
+test('units come from the header; the display format is the fallback', () => {
+  assert.equal(declaredUnit(parseDxf(dxf({ header: { $INSUNITS: 1 }, ents: [] })))!.m, 0.0254);
+  assert.equal(declaredUnit(parseDxf(dxf({ header: { $INSUNITS: 4 }, ents: [] })))!.m, 0.001);
+  assert.deepEqual(declaredUnit(parseDxf(dxf({ header: { $INSUNITS: 0, $LUNITS: 4 }, ents: [] }))), { m: 0.0254, from: 'lunits' });
+  assert.equal(declaredUnit(parseDxf(dxf({ ents: [] }))), null);
+  // no units at all: a plan 30,000 wide can only be millimetres
+  const cad = openCad(dxf({ ents: [rect('W', 0, 0, 30000, 20000), rect('W', 200, 200, 29800, 19800), line('W', 15000, 200, 15000, 19800)] }));
+  assert.equal(cad.unitFrom, 'guess');
+  assert.equal(cad.unit, 0.001);
+});
+
+test('text codes are stripped and old files are read in their code page', () => {
+  assert.equal(cleanText('{\\fArial|b0;GCO WORKSTATION}\\P24\'-7" x 21\'-8"\\P(486 SQ.FT)'), 'GCO WORKSTATION\n24\'-7" x 21\'-8"\n(486 SQ.FT)');
+  assert.equal(cleanText('PANTRY^J104 SQ.FT'), 'PANTRY\n104 SQ.FT');
+  // 0x92 is a curly apostrophe in Windows-1252 and not valid UTF-8
+  const bytes = new Uint8Array([...new TextEncoder().encode('9\n$ACADVER\n1\nAC1018\n1\nMD'), 0x92, 0x53]);
+  assert.ok(decodeDxf(bytes).endsWith('MD’S'));
+});
+
+test('two plans in one file are found; stray line work far away is ignored', () => {
+  const plan = (x: number, y: number) => [rect('W', x, y, x + 28, y + 17), rect('W', x + 0.2, y + 0.2, x + 27.8, y + 16.8), ...Array.from({ length: 12 }, (_, i) => line('W', x + 2 + i * 2, y, x + 2 + i * 2, y + 17)), ...Array.from({ length: 8 }, (_, i) => line('W', x, y + 2 + i * 2, x + 28, y + 2 + i * 2))];
+  const cad = openCad(dxf({ header: { $INSUNITS: 6 }, ents: [...plan(0, 20), ...plan(0, 0), line('W', 900, 400, 1700, 800), rect('W', 1500, 700, 1501, 701)] }));
+  assert.equal(cad.plans.length, 2);
+  for (const p of cad.plans) { near(p.x1 - p.x0, 28, 0.01); near(p.y1 - p.y0, 17, 0.01); }
+  assert.deepEqual(cad.plans.map(p => Math.round(p.y0)).sort((a, b) => a - b), [0, 20]);
+});
+
+/* ───── furniture ───── */
+
+const F = 'A-INT-FURN', W = 'A-WALL';
+/** a chair facing +y in its own frame (back rest on the −y side), drawn 10 units from its block's base point */
+const CHAIR = { name: 'CH1', ents: [rect('0', 9.75, 9.75, 10.25, 10.25), line('0', 9.75, 9.7, 10.25, 9.7)] };
+/** place that chair with its centre at (x, y), turned `rot` degrees */
+const ch = (x: number, y: number, rot = 0, name = 'CH1') => { const r = (rot * Math.PI) / 180, c = Math.cos(r), s = Math.sin(r); return insert(F, name, x - (10 * c - 10 * s), y - (10 * s + 10 * c), { rot }); };
+/** a 20 × 12 m office: a wall with a door at x = 12 splits it in two */
+const SHELL = [
+  rect(W, 0, 0, 20, 12), rect(W, -0.2, -0.2, 20.2, 12.2),
+  line(W, 12, 0, 12, 5), line(W, 12, 5.9, 12, 12), line(W, 12.1, 0, 12.1, 5), line(W, 12.1, 5.9, 12.1, 12), arc('A-DOOR', 12, 5, 0.9, 0, 90),
+];
+const office = (ents: string[], blocks = [CHAIR]) => {
+  const cad = openCad(dxf({ header: { $INSUNITS: 6 }, blocks, ents: [...SHELL, ...ents] })), { a, toPlan } = planOf(cad);
+  return { cad, a, toPlan, ...readPlanContents(cad, a, catalog, toPlan) };
+};
+const skus = (items: { sku: string }[]) => items.map(i => i.sku).sort();
+
+test('a desk with people on one side becomes a workstation row facing them', () => {
+  // desk 2.4 × 0.6 m; two people on its upper side (plan: the side nearer the top of the drawing)
+  const { furniture: { items, report } } = office([rect(F, 1, 1, 3.4, 1.6), ch(1.6, 1.95, 180), ch(2.8, 1.95, 180)]);
+  assert.deepEqual(skus(items), ['echo', 'echo', 'flexi-linear-2']);
+  const desk = items.find(i => i.sku === 'flexi-linear-2')!, chairs = items.filter(i => i.sku === 'echo');
+  near(desk.x, 2.4); near(desk.z, 10.9);
+  // the seat side is the product's +z; turned half round, it points up the drawing (−z)
+  near(Math.abs(desk.r), Math.PI);
+  for (const c of chairs) { assert.ok(c.z < desk.z, 'chairs sit on the side they were drawn'); near(c.r, 0); }
+  // chairs go to the product's own seat places, not where they were drawn
+  const slots = PRODUCT['flexi-linear-2'].slots!;
+  assert.deepEqual(chairs.map(c => +(c.x - desk.x).toFixed(2)).sort(), slots.map(s => +(-s[0]).toFixed(2)).sort());
+  assert.equal(report.chairsDrawn, 2); assert.equal(report.chairsPlaced, 2); assert.equal(report.shortRows.length, 0);
+});
+
+test('a deep desk with people on both sides becomes a sharing workstation', () => {
+  const { furniture: { items } } = office([rect(F, 5, 3, 7.4, 4.2), ch(5.6, 4.55, 180), ch(6.8, 4.55, 180), ch(5.6, 2.65, 0), ch(6.8, 2.65, 0)]);
+  assert.deepEqual(skus(items), ['echo', 'echo', 'echo', 'echo', 'flexi-sharing-4']);
+  const desk = items.find(i => i.sku === 'flexi-sharing-4')!, chairs = items.filter(i => i.sku === 'echo');
+  near(desk.x, 6.4); near(desk.z, 8.6);
+  assert.equal(chairs.filter(c => c.z < desk.z).length, 2);
+  // every chair faces the desk
+  for (const c of chairs) near(Math.cos(c.r), c.z < desk.z ? 1 : -1);
+});
+
+test('two rows drawn back to back are one sharing workstation', () => {
+  const { furniture: { items } } = office([rect(F, 5, 3, 7.4, 3.6), rect(F, 5, 3.6, 7.4, 4.2), ch(5.6, 4.55, 180), ch(6.8, 4.55, 180), ch(5.6, 2.65, 0), ch(6.8, 2.65, 0)]);
+  assert.deepEqual(skus(items), ['echo', 'echo', 'echo', 'echo', 'flexi-sharing-4']);
+});
+
+test('a row drawn tighter than our sizes is filled with what fits, and the gap is reported', () => {
+  const { furniture: { items, report } } = office([rect(F, 1, 6, 3.4, 6.6), ch(1.4, 6.95, 180), ch(2.2, 6.95, 180), ch(3.0, 6.95, 180)]);
+  assert.deepEqual(skus(items), ['echo', 'echo', 'flexi-linear-2']);
+  assert.deepEqual(report.shortRows, [{ drawn: 3, placed: 2, sku: 'flexi-linear-2' }]);
+  assert.equal(report.chairsDrawn, 3); assert.equal(report.chairsPlaced, 2);
+});
+
+test('a long row is filled with several workstations end to end', () => {
+  const { furniture: { items } } = office([rect(F, 1, 1, 8.2, 1.6), ...[1.6, 2.8, 4.0, 5.2, 6.4, 7.6].map(x => ch(x, 1.95, 180))]);
+  const desks = items.filter(i => i.sku === 'flexi-linear-2').sort((a, b) => a.x - b.x);
+  assert.equal(desks.length, 3);
+  near(desks[1].x - desks[0].x, PRODUCT['flexi-linear-2'].w, 0.02);
+  near((desks[0].x + desks[2].x) / 2, 0.2 + 4.6, 0.02); // centred on the drawn desk
+  assert.equal(items.filter(i => i.sku === 'echo').length, 6);
+});
+
+test('a table of a size we do not make is kept at the drawn size as a planning piece', () => {
+  const { furniture: { items, report } } = office([circle(F, 15, 3, 0.6), ch(15, 3.95, 180), ch(15, 2.05, 0), ch(15.95, 3, 90), ch(14.05, 3, -90)]);
+  assert.deepEqual(skus(items), ['cad-round-1200', 'echo', 'echo', 'echo', 'echo']);
+  assert.equal(report.planning, 1);
+  const p = cadProduct('cad-round-1200')!;
+  assert.equal(p.hidden, true); assert.equal(p.price, null); near(p.w, 1.2); assert.equal(p.round, true);
+  // its chairs stay where they were drawn, facing the table
+  const table = items[0], chairs = items.filter(i => i.sku === 'echo');
+  for (const c of chairs) { near(Math.hypot(c.x - table.x, c.z - table.z), 0.95, 0.06); near(Math.sin(c.r) * (table.x - c.x) + Math.cos(c.r) * (table.z - c.z), Math.hypot(c.x - table.x, c.z - table.z), 0.02); }
+});
+
+test('planning pieces carry their size in the code', () => {
+  const t = cadProduct('cad-table-3200x1220')!;
+  near(t.w, 3.2); near(t.d, 1.22); assert.equal(t.cat, 'tables'); assert.equal(t.surface, true);
+  const s = cadProduct('cad-store-910x430-low')!;
+  near(s.w, 0.91); near(s.d, 0.43); assert.equal(s.cat, 'storage'); assert.ok(s.h < 1.3);
+  assert.ok(cadProduct('cad-store-910x430-full')!.h > 1.8);
+  assert.equal(cadProduct('cad-sofa-1x1'), null);
+  assert.equal(cadProduct('flexi-linear-2'), PRODUCT['flexi-linear-2'], 'a catalogue product is returned as it is');
+  assert.ok(!PRODUCTS.filter(p => !p.hidden).some(p => p.sku.startsWith('cad-')), 'planning pieces stay out of the catalogue');
+});
+
+test('a note names a chairless rectangle as storage, standing with its back to the wall', () => {
+  const { furniture: { items } } = office([rect(F, 14, 11.5, 15.2, 11.95), text('A-INT-FURN-TEXT', 14.2, 11.2, 'LOW HT CABINET')]);
+  assert.deepEqual(skus(items), ['lhs-1200']);
+  near(items[0].x, 14.8); near(items[0].z, 0.475, 0.02);
+  near(Math.cos(items[0].r), 1); // front (+z) points into the room, away from the top wall
+});
+
+test('chair-sized blocks in a washroom are fittings, not chairs', () => {
+  const wc = { name: 'FIX1', ents: [rect('0', 9.8, 9.7, 10.2, 10.3)] };
+  const { furniture: { items, report } } = office([text('A-ANNO-TEXT', 16, 9, 'STAFF WASHROOM'), ch(15, 9, 0, 'FIX1'), ch(16, 9, 0, 'FIX1'), ch(17, 9, 0, 'FIX1')], [CHAIR, wc]);
+  assert.equal(items.length, 0);
+  assert.equal(report.chairsDrawn, 0);
+});
+
+test('furniture on other layers and tiny shapes are ignored', () => {
+  const { furniture: { items } } = office([rect('A-CLNG', 1, 1, 3.4, 1.6), rect(F, 5, 5, 5.46, 5.03), rect('A-FURN-HATCH', 8, 8, 9, 9)]);
+  assert.equal(items.length, 0);
+});
+
+/* ───── rooms and labels ───── */
+
+test('rooms and doors are read from the wall lines', () => {
+  const { cad, a, toPlan } = office([]);
+  const plan = readRooms(cad, a, toPlan)!;
+  assert.equal(plan.rooms.length, 2);
+  const [left, right] = [...plan.rooms].sort((p, q) => p.rects[0][0] - q.rects[0][0]);
+  near(left.rects[0][0], 0.2, 0.06); near(left.rects[0][2], 12.2, 0.06); near(left.rects[0][1], 0.2, 0.06); near(left.rects[0][3], 12.2, 0.06);
+  near(right.rects[0][0], 12.3, 0.06); near(right.rects[0][2], 20.2, 0.06);
+  assert.equal(plan.openings.length, 1);
+  const d = plan.openings[0];
+  assert.equal(d.kind, 'door'); assert.equal(d.hz, false);
+  near(d.c, 12.2, 0.06); near(d.u, 12.2 - 5.45, 0.06); near(d.w, 0.9, 0.02);
+});
+
+test('windows and entrances in the outer wall do not drain the floor', () => {
+  // the same office, but its outer wall is drawn with a 1.2 m window gap and a 1 m entrance left open
+  const wall = (x0: number, y0: number, x1: number, y1: number) => [line(W, x0, y0, x1, y1), ...(x0 === x1 ? [line(W, x0 + (x0 < 10 ? -0.2 : 0.2), y0, x0 + (x0 < 10 ? -0.2 : 0.2), y1)] : [line(W, x0, y0 + (y0 < 6 ? -0.2 : 0.2), x1, y1 + (y0 < 6 ? -0.2 : 0.2))])];
+  const ents = [
+    ...wall(0, 0, 4, 0), ...wall(5.2, 0, 20, 0), ...wall(0, 12, 15, 12), ...wall(16, 12, 20, 12), ...wall(0, 0, 0, 12), ...wall(20, 0, 20, 12),
+    line(W, 12, 0, 12, 5), line(W, 12, 5.9, 12, 12), line(W, 12.1, 0, 12.1, 5), line(W, 12.1, 5.9, 12.1, 12), arc('A-DOOR', 12, 5, 0.9, 0, 90),
+  ];
+  const cad = openCad(dxf({ header: { $INSUNITS: 6 }, ents })), { a, toPlan } = planOf(cad);
+  const plan = readRooms(cad, a, toPlan)!;
+  assert.equal(plan.rooms.length, 2);
+  const area = plan.rooms.reduce((s, r) => s + r.rects.reduce((t, q) => t + (q[2] - q[0]) * (q[3] - q[1]), 0), 0);
+  near(area, 20 * 12 - 0.1 * 12, 6);
+});
+
+test('a drawing whose walls do not enclose rooms is not trusted', () => {
+  const cad = openCad(dxf({ header: { $INSUNITS: 6 }, ents: [line(W, 0, 0, 20, 0), line(W, 0, 0, 0, 12), line(W, 6, 0, 6, 5), line(W, 0, 6, 9, 6), line(W, 12, 2, 18, 2)] })), { a, toPlan } = planOf(cad);
+  assert.equal(readRooms(cad, a, toPlan), null);
+});
+
+test('room labels give names, types and head counts', () => {
+  assert.deepEqual(parseLabel('GCO WORKSTATION\n27 PEOPLE\n24\'-7" x 21\'-8"\n(486 SQ.FT)'), { name: 'Gco Workstation', type: 'open', seats: 27 });
+  assert.deepEqual(parseLabel('WORKSTATION (22 PEOPLE)\n745 SQ.FT'), { name: 'Workstation', type: 'open', seats: 22 });
+  assert.deepEqual(parseLabel('BIG CONFERENCE ROOM\n20\'-10" x 9\'-0"'), { name: 'Big Conference Room', type: 'conference', seats: null });
+  assert.equal(parseLabel("MD'S CABIN")!.type, 'cabin');
+  assert.equal(parseLabel("MD'S CABIN")!.name, 'Md’s Cabin');
+  assert.equal(parseLabel('FEMALE STAFF WASHROOM')!.type, 'utility');
+  for (const note of ['NORTH', 'UP', 'CUTOUT', 'LIFT-5', 'FROM GROUND', 'TO 33RD FLOOR', 'ENTRY', '12 PEOPLE']) assert.equal(parseLabel(note), null, note);
+});
+
+test('rooms are named after the labels inside them', () => {
+  const { cad, a, toPlan, labels } = office([text('A-ANNO-TEXT', 6, 9, "WORKSTATION (7 PEOPLE)\\P39'-4\" x 39'-4\""), text('A-ANNO-TEXT', 3, 3, 'RECEPTION'), text('A-ANNO-TEXT', 16, 8, 'MEETING ROOM'), text('A-INT-FURN-TEXT', 16, 2, 'LOW HT CABINET')]);
+  assert.ok(!labels.some(l => /cabinet/i.test(l.text)), 'furniture notes are not room labels');
+  const plan = nameRooms(regularize(readRooms(cad, a, toPlan)!, 0.18, false), labels);
+  const byName = Object.fromEntries(plan.rooms.map(r => [r.name, r.type]));
+  // the label with a head count names an open floor that carries several labels
+  assert.deepEqual(byName, { Workstation: 'open', 'Meeting Room': 'meeting' });
+});
+
+test('a piece drawn against a wall is moved the little way into its room', () => {
+  const plan = { height: 2.9, rooms: [{ id: 'a', name: 'A', type: 'open' as const, rects: [[1, 1, 6, 5] as [number, number, number, number]] }], openings: [] };
+  const out = keepInRooms([{ x: 3, z: 3 }, { x: 0.8, z: 3 }, { x: 6.2, z: 5.3 }, { x: 9, z: 3 }], plan);
+  assert.deepEqual(out[0], { x: 3, z: 3 });
+  near(out[1].x, 1.03); near(out[1].z, 3);
+  near(out[2].x, 5.97); near(out[2].z, 4.97);
+  assert.deepEqual(out[3], { x: 9, z: 3 }, 'a piece far outside is left alone');
+});
+
+/* ───── real drawings (kept out of the repository; skipped when there are none) ───── */
+
+const SAMPLES = new URL('../samples/', import.meta.url);
+const drawings = existsSync(SAMPLES) ? readdirSync(SAMPLES).filter(f => f.toLowerCase().endsWith('.dxf')) : [];
+test('real layouts: plans are found, and nearly all furniture lands inside a room', { skip: drawings.length ? false : 'no drawings in samples/' }, () => {
+  for (const name of drawings) {
+    const cad = openCad(decodeDxf(readFileSync(new URL(name, SAMPLES))));
+    assert.ok(cad.plans.length >= 1, `${name}: a plan is found`);
+    for (let n = 0; n < Math.min(cad.plans.length, 4); n++) {
+      const { a, toPlan } = planOf(cad, n), { furniture } = readPlanContents(cad, a, catalog, toPlan);
+      const w = (a.x1 - a.x0) * cad.unit, h = (a.y1 - a.y0) * cad.unit;
+      assert.ok(w > 5 && w < 300 && h > 5 && h < 300, `${name} plan ${n}: a believable size (${w.toFixed(0)} × ${h.toFixed(0)} m)`);
+      for (const it of furniture.items) assert.ok(PRODUCT[it.sku] ?? cadProduct(it.sku), `${name}: ${it.sku} is a product`);
+      const r = furniture.report;
+      assert.ok(r.chairsPlaced <= r.chairsDrawn);
+      const raw = readRooms(cad, a, toPlan, furniture.items); if (!raw) continue;
+      const plan = regularize(raw, 0.18, false), items = keepInRooms(furniture.items, plan);
+      const inside = items.filter(i => plan.rooms.some(room => room.rects.some(q => i.x > q[0] && i.x < q[2] && i.z > q[1] && i.z < q[3]))).length;
+      assert.ok(inside >= items.length * 0.95, `${name} plan ${n}: ${inside} of ${items.length} pieces are inside rooms`);
+    }
+  }
+});
+
+test('the client reference layout reads as expected', { skip: drawings.includes('reference-layout.dxf') ? false : 'reference layout not present' }, () => {
+  const cad = openCad(decodeDxf(readFileSync(new URL('reference-layout.dxf', SAMPLES))));
+  assert.equal(cad.unit, 0.0254);
+  assert.equal(cad.plans.length, 2);
+  const main = cad.plans.reduce((p, q) => (q.y0 > p.y0 ? q : p)), { toPlan } = planOf(cad, cad.plans.indexOf(main));
+  near((main.x1 - main.x0) * cad.unit, 28.2, 0.3); near((main.y1 - main.y0) * cad.unit, 16.9, 0.3);
+  const { furniture: { items, report } } = readPlanContents(cad, main, catalog, toPlan);
+  assert.equal(report.chairsDrawn, 84);
+  assert.ok(report.chairsPlaced >= 70);
+  const count = (sku: string) => items.filter(i => i.sku === sku).length;
+  assert.equal(count('loop-cabin'), 6);
+  assert.equal(count('flexi-sharing-4'), 3);
+  assert.ok(count('flexi-linear-2') >= 8);
+  assert.ok(items.some(i => i.sku === 'cad-table-3200x1220'), 'the conference table is kept at its drawn size');
+  const plan = readRooms(cad, main, toPlan, items)!;
+  assert.ok(plan.rooms.length >= 14 && plan.openings.length >= 20);
+});
