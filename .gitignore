@@ -9,3 +9,6 @@ test-results
 
 # real client drawings (confidential): never commit
 samples/
+
+# quotations saved by the dev server (npm run dev)
+.data/

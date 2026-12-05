@@ -12,7 +12,7 @@ Next demo: Tuesday 8 or Wednesday 9 Dec 2026. The client said "UX first, then UI
 
 1. **Item 7**, CAD furniture blocks (the client's "key takeaway")
 2. **Items 1–4**, space-planning rules: built 5 Dec 2026
-3. **Item 5**, partitions (built 5 Dec 2026); **item 14**, 2D plan and QR code in the quotation; **item 6**, junction points (built 5 Dec 2026)
+3. **Item 5**, partitions (built 5 Dec 2026); **item 14**, 2D plan and QR code in the quotation (built 5 Dec 2026); **item 6**, junction points (built 5 Dec 2026)
 4. Then **items 11–13** and **15**
 5. Items 16–17 are ideas, not commitments
 
@@ -44,7 +44,7 @@ Next demo: Tuesday 8 or Wednesday 9 Dec 2026. The client said "UX first, then UI
 13. **Price tiers A/B/C/D** matching the collections on burosys.com (Quick Office → Desks). After furnishing, offer "elevate the experience", especially for cabins and meeting rooms; allow swaps per room (the MD's cabin differs from the business head's). Make it fun.
 
 ### G. Quotation and customer journey
-14. **Quotation PDF** includes the 2D furniture layout next to the 3D view, and a QR code to reopen and keep editing.
+14. **Quotation PDF** includes the 2D furniture layout next to the 3D view, and a QR code to reopen and keep editing. **Built 5 Dec 2026.** The first page shows the 3D picture and the 2D layout side by side; the last page is the layout plan on its own, with room names and a scale bar, turned to suit the shape of the office. The 2D layout is drawn as lines, so it prints sharp at any size (`src/quote/plan2d.ts`). When the quotation is downloaded the design is saved on the server (`api/quotes.ts`, a private Vercel Blob store) and the PDF carries a 25 mm QR code with a short link (`/?d=<id>`); the link is also printed in the notes and shown on screen with a Copy button. Opening it loads the design in 3D; a design already in that browser is replaced only after asking. If the save fails the PDF is still made, without the code. Not built: the layout in the 2D editor's own colours, a legend, and dimensions on the plan. Vercel Blob was used instead of the Supabase set-up planned for item 15 because this step needs no login; item 15 can move the saved designs when accounts arrive.
 15. **Saved versions in a profile page** (plan: `later-features.md`). Buying is not a one-time decision: customers change a 6-seater to a 10-seater and compare versions.
 
 ### H. Ideas
@@ -57,7 +57,7 @@ Sample office and "draw my own plan" on the home screen; lighting (not needed, f
 ## Decisions and facts from the call
 - No new 3D models until the next demo; about 50 more SKUs come later.
 - Send the client the demo link.
-- In the demo, the quotation was described as asking for name, company, city, timeline and phone. The app currently makes every field optional and has no phone field: fix with lead capture.
+- In the demo, the quotation was described as asking for name, company, city, timeline and phone. **Lead capture was built on 5 Dec 2026:** name, company, city and phone are needed before the PDF downloads (an Indian mobile number, or any number with its country code); email and a note are optional; a separate unticked box asks whether Burosys may send offers. Each download saves a lead (details, quotation number, total, items, link to the design) next to the saved design. The sales team downloads all leads as a CSV with a secret key (`LEADS_KEY`). Not built: an email or WhatsApp alert to sales for each new lead, phone verification (OTP), and deleting a lead on request (done by hand in the Blob store for now). The wording of the notice under the form should be checked by Burosys against their privacy policy.
 - The client said the 2D plan should show what is placed in 3D. The 2D editor does not draw furniture yet: items 4 and 14 both need a 2D furniture layer.
 
 ## Open questions (owner: Nitish, with the client)
