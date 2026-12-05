@@ -122,8 +122,10 @@ test('doors keep 1.22 m clear, on every side that has a room', () => {
   assert.deepEqual(at(2, 7.9 - 0.5 - 0.222, 0).map(x => [x.rule, x.openingId]), [['door', 'dOut']]);
   // beside the door, past the 0.3 m margin: fine
   assert.deepEqual(at(9.95 - 0.222, 4.45 + 0.3 + 0.6 + 0.02, Math.PI / 2), []);
-  // a chair in front of a door is still in the way
+  // a chair counts only where the door itself swings
   assert.deepEqual(rulesOf(world([item('echo', 2, 7.9 - 0.6)])), ['door']);
+  assert.deepEqual(rulesOf(world([item('echo', 2, 7.9 - 0.95 - 0.3)])), []);
+  assert.deepEqual(rulesOf(world([item(STORE, 2, 7.9 - 0.95 - 0.222)])), ['door']);
 });
 
 test('the clear depth at a door is never less than its leaf', () => {
@@ -218,4 +220,12 @@ test('checking a placement is fast enough to run on every pointer move', () => {
   const each = (performance.now() - t) / N;
   assert.ok(each < 5, `${each.toFixed(2)} ms per check`);
   assert.ok(checkDesign(w).length > 0);
+});
+
+test('a wall that runs past the end of a desk is not a wall behind the seat', () => {
+  // seats on the south side, the desk's east end 5 cm into the room's east wall: only the wall behind counts
+  const far = checkDesign(world([item(LIN, 10 - 0.05 - 1.2 + 0.1, 1.5, 0, 'a')]));
+  assert.deepEqual(far.filter(v => v.rule === 'seat-wall'), []);
+  const close = checkDesign(world([item(LIN, 10 - 0.05 - 1.2 + 0.1, 7.9 - 0.6 - 0.32, 0, 'a')])).filter(v => v.rule === 'seat-wall');
+  assert.equal(close.length, 1); near(close[0].measured, 0.6);
 });

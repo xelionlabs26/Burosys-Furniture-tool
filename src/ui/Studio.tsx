@@ -63,7 +63,7 @@ function LayoutCheck() {
   const [open, setOpen] = useState(false), [group, setGroup] = useState<RuleId | null>(null);
   if (!rules || !items.length) return null;
   const fix = list.filter(v => v.severity === 'block').length, look = list.length - fix;
-  const groups = (Object.keys(RULE_TITLES) as RuleId[]).map(r => ({ r, list: list.filter(v => v.rule === r) })).filter(g => g.list.length);
+  const groups = (Object.keys(RULE_TITLES) as RuleId[]).map(r => ({ r, list: list.filter(v => v.rule === r).sort((x, y) => x.measured - y.measured) })).filter(g => g.list.length);
   const show = (v: Violation) => { a.select(v.itemId); engine?.lookAt(v.at[0], v.at[1]); };
   const nameOf = (id: string) => { const it = items.find(i => i.id === id); return it ? PRODUCT[it.sku]?.name ?? 'Piece' : 'Piece'; };
   return (
