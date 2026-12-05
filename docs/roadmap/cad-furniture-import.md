@@ -1,8 +1,8 @@
 # Build plan: furniture from the customer's CAD layout (item 7, with 8 and 9)
 
-Status: planned. Blocked on two inputs from the client:
-- a DXF export of the reference layout;
-- the CAD blocks for the 2–3 Burosys products (open questions Q1, Q2 in `README.md`).
+Status: planned. Blocked on one input from the client: the reference layout saved as DXF (open question Q1 in `README.md`). The `BCOUNT` list (Q2) is useful for checking counts but does not block the work.
+
+Burosys's own CAD blocks are **not needed**. Architects draw with their own block libraries, so a layout rarely contains a Burosys block. Matching works on the size and shape of whatever block the architect used, against the sizes already in `products.ts`.
 
 Read first: `CLAUDE.md`, `src/ingest/files.ts` (`fromDxf`, `collect`), `src/ui/Start.tsx` (`handle`), `src/model/planTools.ts` (`detectedToPlan`), `src/catalog/products.ts`, and `clearance-rules.md` (imported layouts are checked, not blocked).
 
@@ -15,7 +15,7 @@ Architects send Burosys **CAD furniture layouts** with the furniture already dra
 - place the closest Burosys product by size, where the architect put it;
 - produce a **bill of quantities**: how many of each item (item 9).
 
-Start with the 2–3 products the client gave CAD blocks for. If it works for 5 it will work for 50. Files come from AutoCAD, BricsCAD and other CAD programs, in different versions (item 8).
+Start with the 2–3 product types that have 3D models today. If it works for 5 it will work for 50. Files come from AutoCAD, BricsCAD and other CAD programs, in different versions (item 8).
 
 ## 2. What the reference drawing shows
 
@@ -44,7 +44,7 @@ The work happens in the browser. A DXF is already read there, and reading blocks
 
 | Phase | What | Needs |
 |---|---|---|
-| **1** | DXF: read blocks with our own small reader, classify, size-match, review screen, place, BOQ | The client's DXF and blocks |
+| **1** | DXF: read blocks with our own small reader, classify, size-match, review screen, place, BOQ | The client's layout as DXF |
 | **2** | DWG in the browser with `@node-projects/acad-ts` (MIT), after a trial on real files; doors from door blocks | Nitish's OK to add the dependency |
 | **3** | PDF and images: the AI reader also returns furniture boxes; user confirms. Uses the waiting-time chat (item 11) | Later |
 
@@ -140,7 +140,7 @@ New folder `src/ingest/cad/`; everything is pure TypeScript except where noted, 
 4. **`classify.ts`: decide what each reference is.** In order; stop at the first that answers:
    1. **Exclude:** doors and windows (name or layer matching `door|dr\b|win|glaz|glass door`; kept for phase 2), sanitary (`wc|basin|urinal|toilet|sink`), plants, people, vehicles, annotation (title block, north arrow, grid bubbles, section marks), anything under 0.25 m or over 8 m, anything outside every room.
    2. **Attribute:** an ATTRIB tagged `SKU|CODE|PART|ITEM|PRODUCT` whose value matches a product's Burosys code (`BS-ECHO`, …). Products get a `code` field instead of carrying it only in `note`.
-   3. **Name dictionary:** `src/catalog/cad-blocks.ts` maps normalised effective names (lower case, separators unified, `xref|` prefix removed) to `{ sku, front: 'x+' | 'x-' | 'y+' | 'y-' }`. It is seeded from the client's CAD blocks, and **learnt**: what the user chooses on the review screen is saved (localStorage now, server with item 15) and reused.
+   3. **Name dictionary:** `src/catalog/cad-blocks.ts` maps normalised effective names (lower case, separators unified, `xref|` prefix removed) to `{ sku, front: 'x+' | 'x-' | 'y+' | 'y-' }`. It starts empty and is **learnt**: what the user chooses on the review screen is saved (localStorage now, server with item 15) and reused.
    4. **Kind by name, layer and size:** chair (about 0.45–0.75 m square or round), single desk (1.0–2.0 × 0.5–0.9 m), workstation cluster, cabin table (L-shapes and desks with side units), meeting table (> 1.6 m with chairs on both long sides), storage (depth 0.35–0.65 m; low/high from name or text), sofa, side table, other.
    5. **Size match within the kind:** the nearest catalogue product by `|w − pw| + |d − pd|`, also trying the 90°-swapped dimensions.
       - **Exact:** both dimensions within 50 mm.
@@ -228,6 +228,6 @@ Work on a feature branch. After each step: `npm test`, `npx tsc --noEmit`, commi
 11. **Phase 3:** furniture from PDFs and images through the AI reader (boxes + kind), size-matched and confirmed on the same review screen, with the waiting-time chat (item 11) during the longer read.
 
 ## 11. Open points
-- Which Burosys products will the 2–3 CAD blocks be? Their exact block names and base points go in `cad-blocks.ts`.
+- Does Burosys's own team draw layouts with Burosys CAD blocks? Only then are their block names worth adding to `cad-blocks.ts` for an exact match. It is optional.
 - Does the client want CAD chairs kept as drawn, or replaced by Burosys chairs at every desk? Plan: keep as drawn, mapped to Burosys chairs.
 - Phase 2 costs: `acad-ts` is free; APS Automation costs cents per file plus an Autodesk account; ODA membership ($3,000+/yr) only if both fail.

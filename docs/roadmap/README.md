@@ -31,7 +31,7 @@ Next demo: Tuesday 8 or Wednesday 9 Dec 2026. The client said "UX first, then UI
 6. **Junction points.** A red dot on the floor (floor box) or on a wall (riser) where power and data come in. Later: an animation of cables running from the dot into the workstations, shown in the see-through zoom view.
 
 ### D. Reading the customer's CAD layout (plan: `cad-furniture-import.md`)
-7. **Furniture blocks.** Detect the furniture blocks in an uploaded CAD layout and place the closest Burosys product by size, over the drawing. Start with the 2–3 products the client gave CAD blocks for, then scale to about 50.
+7. **Furniture blocks.** Detect the furniture blocks in an uploaded CAD layout and place the closest Burosys product by size, over the drawing. Start with the 2–3 product types that have 3D models today, then scale to about 50.
 8. **Any CAD format.** AutoCAD, BricsCAD, different versions; convert as needed. Today DXF is read and DWG is refused.
 9. **Bill of quantities.** Count each furniture type in the drawing.
 10. **Delete traced areas** such as a mezzanine. This already works in the 2D editor; check only.
@@ -64,7 +64,7 @@ Sample office and "draw my own plan" on the home screen; lighting (not needed, f
 
 | # | Question | Needed for |
 |---|---|---|
-| Q1 | The client's CAD layout (DWG/DXF) and the CAD blocks for the 2–3 products, as files | Item 7 |
+| Q1 | The client's CAD layout saved as **DXF** (the DWG is received). Burosys's own CAD blocks are **not needed**: architects draw with their own blocks, so matching is by size against the catalogue. Send them only if Burosys's team draws layouts with them | Item 7 |
 | Q2 | Ask the client to run `BCOUNT` in AutoCAD on that layout and send the result: it is the ground truth for testing block counts | Items 7, 9 |
 | Q3 | Seat-to-wall: 3 ft or 3.5 ft? Minimum aisle width? Should the rules **block** a placement or **warn** in red? Research (`clearance-rules.md` §9) suggests: 3′6″ for the chair alone; about 5′ where people also walk behind (4 ft is too tight for that); 6 ft back to back is the minimum, 6′6″ comfortable; aisles 3′–3′4″, main aisles 4′–5′. Block back-to-back, doors and seat-to-wall (Alt overrides); warn for the rest | Items 1–4 |
 | Q4 | Do the rules apply to cabin tables and meeting tables, or workstations only? | Items 1–3 |

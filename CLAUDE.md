@@ -49,7 +49,7 @@ Full list, decisions and open questions: [`docs/roadmap/README.md`](docs/roadmap
 
 | # | Item | Plan | Status |
 |---|---|---|---|
-| 7 | Read furniture blocks from the customer's CAD layout and place the closest Burosys products | [cad-furniture-import.md](docs/roadmap/cad-furniture-import.md) | Planned, waiting for the client's sample DXF and blocks |
+| 7 | Read furniture blocks from the customer's CAD layout and place the closest Burosys products | [cad-furniture-import.md](docs/roadmap/cad-furniture-import.md) | Planned, waiting for the client's layout saved as DXF |
 | 1–4 | Space-planning rules: seat-to-wall, back-to-back, door clearance, aisles | [clearance-rules.md](docs/roadmap/clearance-rules.md) | Planned; defaults researched, client to confirm (Q3) |
 | 5 | Turn a wall into a glass or gypsum partition | — | Next |
 | 14 | 2D layout and QR code in the quotation PDF | — | Next (shares the 2D furniture layer with item 4) |
