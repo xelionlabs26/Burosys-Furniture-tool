@@ -1,0 +1,63 @@
+# Burosys Space Planner — project memory
+
+Read this first in every session. It records how the app works, the rules we follow, and what is being built next. Keep it current: when a roadmap item changes status or a decision is made, update the table below and the plan file in `docs/roadmap/`.
+
+## What this is
+
+A web app for **Burosys**, an Indian office-furniture maker. A customer uploads an office floor plan (image, PDF or DXF), sees it in 3D, furnishes it with Burosys products, changes finishes, and downloads an indicative quotation (PDF, INR, GST 18%).
+
+- Live: https://burosys-furniture-tool.vercel.app (Vercel deploys `main` automatically).
+- Built by Xelion Labs for Burosys. The client reviews demos; feedback is turned into the roadmap below.
+- Stack: React 19 + TypeScript + Vite, three.js for 3D, zustand store, jsPDF for the quotation, one Vercel function (`api/parse-plan.ts`) that reads plans with Claude.
+- `README.md` has the full map of folders and the plan-reading pipeline. `docs/ADDING-PRODUCTS.md` is the guide the Burosys team uses to add 3D models.
+
+## Commands
+
+```bash
+npm run dev               # http://localhost:5173, also serves /api
+npm test                  # node:test unit tests in tests/
+npm run build             # tsc --noEmit + vite build (prints model warnings)
+npm run compress-models   # pack new/changed GLBs in public/models (meshoptimizer)
+npm run thumbs            # catalogue pictures for every model (needs Playwright + Chromium)
+```
+
+## Ways of working
+
+- Work on a feature branch. **Merge to `main` only when Nitish says "merge"**: `main` is the live site the client looks at.
+- Every change: `npm test` and `npm run build` pass, and the change is checked in the running app (Playwright against `npm run dev`; in dev the page exposes `window.__planner = { engine, store }` for scripted checks, and `window.burosysThumbs()`).
+- Ask before adding a new npm dependency. Prefer what is already in `node_modules` (meshoptimizer, three addons, dxf-parser, pdfjs-dist, jspdf).
+- User-facing text: plain English, short sentences, no jargon. Show clearances in metres and feet, e.g. "1.07 m (3′6″)".
+- Do not put client people's names, phone numbers or emails in the repository.
+
+## Core conventions (get these right)
+
+- **Units are metres** everywhere in the model. Plan axes: **x left→right, z top→bottom** of the drawing; y is up in 3D.
+- `Room.rects` are axis-aligned rectangles `[x0, z0, x1, z1]`; a room is their union. Walls are derived (`src/model/walls.ts` `deriveWalls`), never stored. `Opening` = `{ kind, hz, c, u, w }`: `hz` true means the wall runs along x at z = c; `u` is the centre along the wall. Doors have **no swing direction** stored.
+- `Item` = `{ id, sku, x, z, r, fin }`; `r` is radians about the vertical axis.
+- **A product's front is +z** in its own frame. Chairs face +z. `Product.slots` are `[x, z, rot]` chair places in the desk's frame; a slot at `+d/2 + gap` with rot π is a person sitting on the desk's +z side. The side a person sits on is the **seat side**.
+- Footprint flags: `wall` backs onto walls (snaps), `tuck` is a chair (may slide under a `surface`), `surface` is a desk/table, `flat` blocks nothing (rugs).
+- Collision and snapping: `src/model/placement.ts` (`blockedBy`, `snapTarget`, `resolveMove`, `freeSpotNear`), oriented-rectangle SAT tests.
+- **The catalogue is one file**: `src/catalog/products.ts` (sizes, prices, slots, finish roles). Finish roles must match material names in the GLB.
+- 3D models: `public/models/<sku>.glb` (+ optional `<sku>.json` sidecar, e.g. `rotate_deg`). They are compressed, and loaded **only when a piece is picked, hovered, placed or quoted** (`src/three/models.ts`: `ensureModel`, `buildItem`). The catalogue uses ready-made pictures from `public/models/thumbs`, named `<sku>.<hash>.webp`. A model should stay under 1.5 MB after compression; the build warns otherwise.
+- Plan reading: file → `src/ingest/files.ts` (DXF is drawn to an image, scale from `$INSUNITS`) → `api/parse-plan.ts` (Claude) → `refine.ts` → `detectedToPlan` + `regularize` (`src/model/planTools.ts`) → 2D editor (`src/ui/PlanEditor.tsx`, which does **not** show furniture yet) → 3D studio (`src/ui/Studio.tsx`, `src/three/engine.ts`).
+- Designs live in the browser only (localStorage). No accounts, no server storage yet.
+
+## Roadmap (from the client review of 4 Dec 2026)
+
+Full list, decisions and open questions: [`docs/roadmap/README.md`](docs/roadmap/README.md). Build plans are written so a Claude Code session can follow them step by step.
+
+| # | Item | Plan | Status |
+|---|---|---|---|
+| 7 | Read furniture blocks from the customer's CAD layout and place the closest Burosys products | [cad-furniture-import.md](docs/roadmap/cad-furniture-import.md) | Planned, waiting for the client's sample DXF and blocks |
+| 1–4 | Space-planning rules: seat-to-wall, back-to-back, door clearance, aisles | [clearance-rules.md](docs/roadmap/clearance-rules.md) | Planned, values to confirm |
+| 5 | Turn a wall into a glass or gypsum partition | — | Next |
+| 14 | 2D layout and QR code in the quotation PDF | — | Next (shares the 2D furniture layer with item 4) |
+| 6 | Cable junction points (red dots), later wire animation | — | Next |
+| 11 | Friendly chat while the plan is read; style suggestions by industry | [later-features.md](docs/roadmap/later-features.md#11) | Later |
+| 12 | Colour suggestions by industry | [later-features.md](docs/roadmap/later-features.md#11) | Later, with 11 |
+| 13 | Price tiers A–D and "elevate" swaps | [later-features.md](docs/roadmap/later-features.md#13) | Later |
+| 15 | Saved layouts and quotation versions in a customer profile | [later-features.md](docs/roadmap/later-features.md#15) | Later |
+| 8, 9 | Any CAD format (DWG), bill of quantities from the drawing | in the CAD plan | Phase 2 of item 7 |
+| 16, 17 | Voice control, VR | — | Ideas only |
+
+Also open from the earlier review: lead capture on the quotation (name, company, city, **phone**), protecting the plan reader from abuse, analytics.

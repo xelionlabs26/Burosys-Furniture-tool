@@ -1,0 +1,75 @@
+# Roadmap: client review of 4 December 2026
+
+The first demo of the planner was reviewed with Burosys on 4 Dec 2026 (49-minute call). This file is the agreed list of what they asked for, in the agreed order, with decisions and open questions. Detailed build plans sit next to it:
+
+- [`clearance-rules.md`](clearance-rules.md): items 1–4, space-planning rules
+- [`cad-furniture-import.md`](cad-furniture-import.md): item 7 (with 8 and 9), furniture from the customer's CAD layout
+- [`later-features.md`](later-features.md): items 11–13 and 15, planned for after the next demo
+
+Next demo: Tuesday 8 or Wednesday 9 Dec 2026. The client said "UX first, then UI": make it work well before polishing looks.
+
+## Build order
+
+1. **Item 7**, CAD furniture blocks (the client's "key takeaway")
+2. **Items 1–4**, space-planning rules
+3. **Item 5**, partitions; **item 14**, 2D plan and QR code in the quotation; **item 6**, junction points
+4. Then **items 11–13** and **15**
+5. Items 16–17 are ideas, not commitments
+
+## The 17 items
+
+### A. Space-planning rules (plan: `clearance-rules.md`)
+1. **Seat to wall.** From the desk edge where a person sits to the wall behind them: about 3–3.5 ft (client said "3½ or 4 ft"). Value to confirm.
+2. **Back to back.** Two rows of people sitting back to back: at least 6 ft between the desk edges. The client wants users to be *unable* to place them closer.
+3. **Doors.** Keep furniture at least 4 ft from a door, and do not seat anyone right beside a door as you walk in.
+4. **Aisles.** A minimum walkway between workstation rows (value not given), and a way to measure gaps in the 2D plan (measuring in 3D is not needed).
+
+### B. Walls
+5. **Partitions.** Select a wall; the side panel converts it to a glass partition (aluminium-framed, demountable) or a gypsum partition. The client's remark "which glass? not glass like that" needs clarifying: probably glass types (clear, frosted, fluted) or full-height vs low.
+
+### C. Cabling
+6. **Junction points.** A red dot on the floor (floor box) or on a wall (riser) where power and data come in. Later: an animation of cables running from the dot into the workstations, shown in the see-through zoom view.
+
+### D. Reading the customer's CAD layout (plan: `cad-furniture-import.md`)
+7. **Furniture blocks.** Detect the furniture blocks in an uploaded CAD layout and place the closest Burosys product by size, over the drawing. Start with the 2–3 products the client gave CAD blocks for, then scale to about 50.
+8. **Any CAD format.** AutoCAD, BricsCAD, different versions; convert as needed. Today DXF is read and DWG is refused.
+9. **Bill of quantities.** Count each furniture type in the drawing.
+10. **Delete traced areas** such as a mezzanine. This already works in the 2D editor; check only.
+
+### E. While the plan is being read (plan: `later-features.md`)
+11. **Waiting-time chat.** Reading a plan with furniture takes 1–2 minutes. A friendly popup or bottom bar asks the visitor's industry and website, replies warmly, shows office styles, and invites them to browse the catalogue or past projects. **Never ask about budget.**
+12. **Colours by industry.** E.g. a legal office should not get blue, pink and yellow; a tech company or ad agency might.
+
+### F. Collections and upgrades (plan: `later-features.md`)
+13. **Price tiers A/B/C/D** matching the collections on burosys.com (Quick Office → Desks). After furnishing, offer "elevate the experience", especially for cabins and meeting rooms; allow swaps per room (the MD's cabin differs from the business head's). Make it fun.
+
+### G. Quotation and customer journey
+14. **Quotation PDF** includes the 2D furniture layout next to the 3D view, and a QR code to reopen and keep editing.
+15. **Saved versions in a profile page** (plan: `later-features.md`). Buying is not a one-time decision: customers change a 6-seater to a 10-seater and compare versions.
+
+### H. Ideas
+16. **Voice control** (ElevenLabs): "make the workstation tops brown in room 25". Needs room numbers and a tag on every piece. The client has ElevenLabs credits and a contact there.
+17. **VR** with the client's Oculus.
+
+### Keep as they are (approved in the review)
+Sample office and "draw my own plan" on the home screen; lighting (not needed, fine to keep); floor, wall and fabric changes; the see-through zoom view; furniture detection from images (nice to have; "largely we get CAD").
+
+## Decisions and facts from the call
+- No new 3D models until the next demo; about 50 more SKUs come later.
+- Send the client the demo link.
+- In the demo, the quotation was described as asking for name, company, city, timeline and phone. The app currently makes every field optional and has no phone field: fix with lead capture.
+- The client said the 2D plan should show what is placed in 3D. The 2D editor does not draw furniture yet: items 4 and 14 both need a 2D furniture layer.
+
+## Open questions (owner: Nitish, with the client)
+
+| # | Question | Needed for |
+|---|---|---|
+| Q1 | The client's CAD layout (DWG/DXF) and the CAD blocks for the 2–3 products, as files | Item 7 |
+| Q2 | Ask the client to run `BCOUNT` in AutoCAD on that layout and send the result: it is the ground truth for testing block counts | Items 7, 9 |
+| Q3 | Seat-to-wall: 3 ft or 3.5 ft? Minimum aisle width? Should the rules **block** a placement or **warn** in red? | Items 1–4 |
+| Q4 | Do the rules apply to cabin tables and meeting tables, or workstations only? | Items 1–3 |
+| Q5 | "Which glass? Not glass like that": which partition types? | Item 5 |
+| Q6 | The two websites the client shared in the Google Meet chat (a BOQ-from-drawings tool and a CAD API) | Items 7–9 |
+| Q7 | Will Burosys add Tier (A–D) and Family columns to their product sheet? | Item 13 |
+| Q8 | Login for the profile page: phone OTP, email, or both? Is a saved link without login enough at first? | Item 15 |
+| Q9 | Images of past projects and office styles for the waiting-time screen | Item 11 |
