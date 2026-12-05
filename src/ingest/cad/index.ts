@@ -124,8 +124,9 @@ export function readRooms(cad: CadDrawing, area: Box, toPlan: (x: number, y: num
   for (const [k, list] of arcs) if (k < 0) for (const a of list) doors.push({ box: null, arc: a, glass: false });
   const found = roomsFromCad(walls, doors, area, u);
   if (!found.rooms.length) return null;
+  let shafts = 0;
   const rooms: Room[] = found.rooms.map((rects, i) => ({
-    id: `r${Date.now().toString(36)}${i}`, name: `Room ${i + 1}`, type: 'open',
+    id: `r${Date.now().toString(36)}${i}`, name: found.service[i] ? (shafts++ ? `Service area ${shafts}` : 'Service area') : `Room ${i + 1}`, type: found.service[i] ? 'utility' : 'open',
     rects: rects.map(b => { const [x0, z1] = toPlan(b.x0, b.y0), [x1, z0] = toPlan(b.x1, b.y1); return [x0, z0, x1, z1] as Rect; }),
   }));
   const openings: Opening[] = found.openings.map((o, i) => { const [x, z] = toPlan(o.x, o.y); return { id: `o${Date.now().toString(36)}${i}`, kind: o.glass ? 'glassdoor' : 'door', hz: o.hz, c: o.hz ? z : x, u: o.hz ? x : z, w: Math.min(2.4, Math.max(0.6, o.w * u)) }; });
