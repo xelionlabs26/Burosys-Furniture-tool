@@ -1,0 +1,294 @@
+# Build plan: furniture from the customer's CAD layout (item 7, with 8 and 9)
+
+Status: **phase 1 built and merged on 5 Dec 2026**. The client's layout arrived as DXF on 5 Dec 2026; §2 holds what it shows.
+
+**What is built.** Uploading a DXF opens the plan with rooms, doors, room names and furniture read from the drawing, with no AI call; "Build 3D view" shows the office already furnished. On the client's reference layout: main floor 16 rooms, 23 doors, 111 pieces (71 of 84 drawn chairs; the rest are the seat-width gap in Q10); mezzanine 6 rooms, 4 doors, 82 pieces (53 of 55 chairs). Code: `src/ingest/cad/`; tests: `tests/cad.test.ts` (synthetic drawings written by `tests/helpers/dxf.ts`, plus real files from `samples/` when present).
+
+**How it differs from the plan below.**
+- Rooms and doors are read from the wall lines (`rooms.ts`) rather than by the AI reader, which stays as the fallback. The outside is "what a 1.6 m wide probe can reach from the edge of the drawing", so windows and entrances do not drain the floor.
+- There is no review panel yet (§7): pieces are placed straight away and a note above the 2D editor says what was found, how many seats did not fit, and how many pieces are at the drawn size.
+- No Web Worker: the client's 5.4 MB file reads in about a second.
+- `cad-blocks.ts` (block-name synonyms) was not needed: chairs are recognised by size and by the desks they face.
+
+**Still to do.** The review panel with "use instead" swaps (§7); furniture in the 2D editor (shared with items 4 and 14); zigzag-hatched storage with no note; a void or double-height area on a mezzanine reads as a room (delete it in the 2D editor); DWG (phase 2). The `dxf-parser` package is no longer used and was removed.
+
+Burosys's own CAD blocks are **not needed**. Architects draw with their own block libraries, so a layout rarely contains a Burosys block. Matching works on the size and shape of whatever block the architect used, against the sizes already in `products.ts`.
+
+Read first: `CLAUDE.md`, `src/ingest/files.ts` (`fromDxf`, `collect`), `src/ui/Start.tsx` (`handle`), `src/model/planTools.ts` (`detectedToPlan`), `src/catalog/products.ts`, and `clearance-rules.md` (imported layouts are checked, not blocked).
+
+## 1. What the client asked for
+
+> "The only thing left for us is that it should be able to detect the blocks."
+
+Architects send Burosys **CAD furniture layouts** with the furniture already drawn as blocks. When such a file is uploaded, the planner should:
+- find every furniture block;
+- place the closest Burosys product by size, where the architect put it;
+- produce a **bill of quantities**: how many of each item (item 9).
+
+Start with the 2–3 product types that have 3D models today. If it works for 5 it will work for 50. Files come from AutoCAD, BricsCAD and other CAD programs, in different versions (item 8).
+
+## 2. What the reference drawing shows
+
+The client sent a real furniture layout, first as DWG and then as DXF (5 Dec 2026). It is **confidential**: it names the end customer, and its cabin labels carry staff names. Never commit it. Keep real drawings in `samples/`, which is git-ignored. Never send its text labels to a server or to the AI reader.
+
+Measured from the DXF. Sizes are converted from the drawing's inches.
+
+**The most important finding: the desks are not blocks.** Only the chairs are. The client's request was "detect the blocks", but in this drawing block detection alone finds chairs, doors, plants and toilets. Every desk, table and storage unit is a plain rectangle on the furniture layer. The import must read both (§6).
+
+| Finding | Number | Consequence for the design |
+|---|---|---|
+| Format | DXF 2004 (`AC1018`), Windows-1252 text | Dynamic-block links do not survive this format. Decode by `$DWGCODEPAGE` when the file is older than 2007 |
+| Units | `$INSUNITS` 1 (inches), `$LUNITS` 4, `$MEASUREMENT` 0 | Units are stated here. Keep the other fall-backs of §5 for files that do not state them |
+| **Two plans in one file** | Main floor and mezzanine, one above the other, each about 28 × 18 m | Find each plan (§6 step 2) and let the user choose. The app holds one plan per design |
+| Stray geometry far away | The drawing's extents are 1,680 × 780 m; `$EXTMAX` says 126 million | Today's `fromDxf` fits everything, so the office becomes a speck. Never trust `$EXTMIN/$EXTMAX` |
+| Entities | 12,496 in model space: 10,603 lines (9,048 are hatch lines exploded onto a hatch layer), 1,188 polylines, 281 hatches, 206 block references, 158 texts, 29 dimensions | Leave hatch layers out of the wall image and the furniture pass |
+| Block definitions | 51: 2 chairs, 5 doors, 1 sofa, 1 plant, 2 sanitary, 1 floor trap, 1 shaft, 4 anonymous groups (`*U`), 29 dimension blocks (`*D`) | Skip `*D` blocks. Expand `*U` groups |
+| **Chairs are blocks** | 139 seats: 107 + 8 nested task chairs (0.67 × 0.91 m, drawn with a person), 24 small chairs (0.47 × 0.53 m) | Chairs are the reliable signal for seats and for which side of a desk people sit |
+| **Desks, tables and storage are loose shapes** | 401 polylines and 30 lines on the furniture layer; 232 are clean rectangles | Read rectangles on furniture layers and classify them by size, nearby chairs and notes (§6 step 5) |
+| Desk rectangles | 610 mm deep runs, 1.14–3.56 m long (2,007 and 2,692 mm are the most common); cabin tables about 2.0 × 0.76 m with a side return; one 12-seat conference table | One rectangle is a whole row of seats, not one desk |
+| **Seat spacing** | 0.81–0.91 m per person along a row | Burosys FLEXI is 1.2 m per seat. Placing catalogue sizes gives fewer seats than drawn. Open question Q10 |
+| Half the chairs are mirrored | 54 of 107 have a negative X scale | Mirroring must be handled; it also flips the turning direction |
+| Chairs are tilted for looks | ±2.2° off the desk direction | Snap a chair's angle to its desk when within 5° |
+| Block base points | All (0, 0), with the geometry up to 840 m away from it | The insertion point says nothing. Always use the centre of the transformed geometry |
+| Block scales | 1.257, 0.632, 0.389 … and 0.03937 for blocks drawn in mm | Never assume scale 1. Size = geometry box × scale |
+| Curves in blocks | Chairs use ellipse arcs and splines | Take bounds from the real curve. Control points gave 1.97 m for a 0.47 m chair |
+| Small accessories | 68 monitors as 0.46 × 0.03 m rectangles tilted 6°, plus keyboards | Ignore shapes under 0.25 m on their short side when they sit on a desk |
+| Furniture notes | "FULL HEIGHT STORAGE", "LOW HT CABINET", "15" OVERHEAD STORAGE", "HANGING STORAGE", "42" TV", "BENCH" on two furniture-text layers | A note names the rectangle it sits on |
+| Room labels | 35, as `NAME | 24'-7" x 21'-8" | (486 SQ.FT)`, three with "27 PEOPLE", "27 PEOPLE", "(22 PEOPLE)". Lines break with `\P` or `^J` | Free checks: seats per room against the label; label sizes confirm the scale |
+| Passages | Labelled "PASSAGE 3' WIDE" and "3'-8" WIDE" | The architect's walkways are 0.91–1.12 m, in line with `minGap` 0.90 m in `clearance-rules.md` |
+| Walls | All at 0° or 90° | Fits the app's rectangle rooms |
+| Layers | `WALL`, `I-PRTN-FULL` (full-height partitions), `A-GLAZ` (glass), `A-INT-FURN`, `A-DOOR`, `I-DOOR`, `COLUMN`, `STAIRCASE`, `PLANTERS`, hatch layers | Partition and glass layers can later feed item 5. Names are not a standard, so match loosely (`furn`, `prtn`, `glaz`, `door`) |
+| Doors | 30 references of 5 blocks, half mirrored; sizes 0.6–1.25 m | Doors, their width and their swing can be read exactly (phase 2) |
+| Not present | No attributes, no MINSERT, no paper-space entities, no frozen layers (one layer is off), no xrefs | Still handle them; other files will have them |
+
+## 3. The approach
+
+The work happens in the browser. A DXF is already read there, and reading blocks needs no AI: it is exact, takes well under a second, and costs nothing. Phases:
+
+| Phase | What | Needs |
+|---|---|---|
+| **1** | DXF: read blocks **and loose furniture shapes** with our own small reader, find seats from chairs, match, review screen, place, BOQ | Ready to start |
+| **2** | DWG in the browser with `@node-projects/acad-ts` (MIT), after a trial on real files; doors from door blocks | Nitish's OK to add the dependency |
+| **3** | PDF and images: the AI reader also returns furniture boxes; user confirms. Uses the waiting-time chat (item 11) | Later |
+
+### Why our own DXF reader, and not `dxf-parser`
+`dxf-parser` (used before 5 Dec to draw the DXF; now removed):
+- drops ATTRIB (block attributes such as a product code);
+- drops the BLOCK_RECORD table and all xdata handles, so it **cannot recover dynamic-block names**;
+- wrongly treats "frozen in new viewports" as frozen.
+
+The `dxf` package reads more but also has no BLOCK_RECORD. The GPL alternatives (`dxf-json`, `@dxfom/dxf`) are not allowed in a closed-source bundle.
+
+A focused reader is 200–300 lines of TypeScript and gives full control. Later it can replace `dxf-parser` for drawing too.
+
+### Why `acad-ts` for DWG, and what else was ruled out
+- **`@node-projects/acad-ts` 3.10:**
+  - MIT, a TypeScript port of ACadSharp.
+  - Reads DWG AC1009–AC1032 and DXF in the browser, about 267 KB gzipped.
+  - Resolves dynamic-block names (`BlockRecord.source`).
+  - **Young (Apr 2026) and untested by us.** Phase 2 starts with a trial on real files.
+- **ODA File Converter:** its licence forbids service-bureau/SaaS use. ODA membership costs $3,000–7,500 a year.
+- **LibreDWG:** GPL-3.
+  - In the browser (`@mlightcad/libredwg-web`) it counts as distribution, which puts our licence at risk: no.
+  - On a server it is allowed, but native binaries on Vercel are awkward. Keep it as a fallback.
+- **Autodesk APS Automation (AutoCAD engine):** runs SAVEAS DXF in Autodesk's cloud for a few cents per file. Prices rose in Dec 2025 (new rate not found). Files leave our systems. It is the paid fallback if `acad-ts` fails on some files.
+- **CloudConvert:** possible, but the conversion engine and prices are unclear. Aspose.CAD is commercial ($783+).
+
+Until phase 2 ships, a DWG upload keeps today's message, made clearer: "Please save it as DXF (File → Save As → DXF, 2013 or newer) and upload that. AutoCAD, BricsCAD, ZWCAD and other CAD programs all can."
+
+## 4. DXF facts the reader must get right
+
+From the AutoCAD DXF reference and a real AC1032 dynamic-block sample:
+
+- **INSERT** (block reference):
+  - `2` name, `10/20` insertion point (OCS), `41/42/43` scales (negative = mirrored), `50` rotation in degrees (OCS), `8` layer, `5` handle, `330` owner, `67=1` paper space;
+  - `210/220/230` extrusion, where (0,0,−1) mirrors: world point (−x, y), angle 180° − rot;
+  - `66=1` means ATTRIB entities follow until `SEQEND`;
+  - **MINSERT** is an INSERT with `70` columns, `71` rows, `44/45` spacing, laid out in the rotated frame.
+- **Transform:** `P_world = OCS→WCS( ins + R(rot) · diag(sx, sy) · (q − base) )`. **Mirrored** when `sx · sy · extrusionZ < 0`.
+- **BLOCK:** `2` name, `10/20` **base point**, `70` flags (1 anonymous, 4 xref, 32 resolved xref), `1` xref path. Entities until `ENDBLK`. Nested INSERTs recurse; arrays become a `*U` block containing many INSERTs.
+- **Dynamic blocks:** an anonymous `*U` BLOCK_RECORD carries xdata `1001 AcDbBlockRepBTag / 1070 1 / 1005 <handle of the original BLOCK_RECORD>`.
+  - That original BLOCK_RECORD's name is the **effective name**.
+  - It may also carry `AcDbDynamicBlockTrueName`.
+  - For size, use the `*U` block's own geometry: it is the stretched, visible shape.
+- **ATTRIB:** `2` tag, `1` value, `70` flag 1 = invisible.
+- **Layers:** in LAYER table `70`, bit 1 = frozen (bit 2 only means "frozen in new viewports"); negative `62` = off.
+  - Entities on layer `0` inside a block take the INSERT's layer.
+  - Skip frozen/off layers and paper space.
+- **Xrefs:** an attached xref's geometry is **not in the file**. Tell the user to bind xrefs when blocks are missing.
+- **Header:** `$INSUNITS` (0 unitless, 1 in, 2 ft, 4 mm, 5 cm, 6 m), `$LUNITS` (4 = architectural), `$MEASUREMENT` (0 imperial, 1 metric), `$ACADVER`, `$DWGCODEPAGE`.
+  - R2007+ DXF is UTF-8.
+  - R12 has no BLOCK_RECORD and no dynamic-block links. Ask for 2013+ if a file is R12 and results are poor.
+- **MTEXT:** strip formatting (`{\fArial|b0|…;`, `\P` paragraph, `\A1;`, `\pxqc;`, `\T1.1;`, braces) before reading room labels.
+
+## 5. Scale and units (do not skip)
+
+Today `fromDxf` guesses units from the drawing width when `$INSUNITS` is missing: > 2000 → mm, > 200 → cm, else m. **An office drawn in inches is about 400–1,200 units wide, so it would be read as centimetres: about 2.5 times too small.** Infer units in this order and record which one was used:
+
+1. `$INSUNITS` when it is 1, 2, 4, 5 or 6.
+2. `$LUNITS = 4` (architectural) or `$MEASUREMENT = 0` → inches.
+3. **Dimension entities:** the measured text (or override) against the actual distance between their definition points.
+4. **Room labels:** a printed size such as `24'-7" x 21'-8"` against the size of the enclosing room.
+5. Today's width heuristic, as a last resort, shown to the user as "please check the scale".
+
+Add tests for each.
+
+## 6. Pipeline
+
+New folder `src/ingest/cad/`; everything is pure TypeScript except where noted, and runs in a **Web Worker** for files over 2 MB.
+
+1. **`dxf.ts`: read.**
+   - Tokenise the code/value pairs.
+   - Read HEADER, then TABLES (LAYER, BLOCK_RECORD with its handle and BTag xdata), BLOCKS (base point, flags, entities), and ENTITIES (INSERT with following ATTRIBs, TEXT, MTEXT, DIMENSION, and the line work `collect` already draws).
+   - Output a `CadModel`:
+     ```ts
+     interface CadModel {
+       units: { metresPerUnit: number; from: 'insunits' | 'lunits' | 'dimensions' | 'labels' | 'guess' };
+       layers: Map<string, { frozen: boolean; off: boolean }>;
+       blocks: Map<string, { name: string; effectiveName: string; base: [number, number]; anonymous: boolean; xref: boolean; entities: CadEntity[]; box?: { x0: number; y0: number; x1: number; y1: number } }>;
+       entities: CadEntity[];   // model space only
+     }
+     ```
+2. **`inserts.ts`: resolve block references.**
+   - Walk INSERTs recursively (depth ≤ 4, MINSERT expanded) to world transforms.
+   - Each reference becomes a `CadRef`: `{ effectiveName, layer, attribs, sizeLocal: [w, h] (block box × |scale|), centre, angle, mirrored, depth, parentRef }`.
+   - Block box = the definition's geometry minus its base point, without TEXT/MTEXT/ATTDEF.
+3. **`plans.ts`: find the floor plans.** A drawing can hold several plans and stray geometry (§2).
+   - Bin every entity's points into a 2 m grid, ignoring hatch layers. Join neighbouring occupied cells into groups. Drop groups under 5 × 5 m or with fewer than 50 entities.
+   - One group: use it. Several: show small previews, largest first, and let the user choose ("This file has 2 plans. Which one?").
+   - Everything after this step works on the chosen group's bounds only. `fromDxf` draws only that group.
+4. **`toPlan`: map to plan coordinates.**
+   - `fromDxf` already fixes how CAD coordinates map to plan metres (y flips to z; padding; `x0`, `y0`; unit). Return that mapping as a function with the `PlanImage` (new optional field `cad`), so furniture lands exactly where the rooms do:
+     ```
+     x = pad·mPerPx + (X − x0)·unit
+     z = (H − pad)·mPerPx − (Y − y0)·unit
+     ```
+   - A CAD direction `(cos θ, sin θ)` becomes the plan direction `(cos θ, −sin θ)`.
+5. **`classify.ts`: decide what each block reference is.** In order; stop at the first that answers:
+   1. **Exclude:** doors and windows (name or layer matching `door|dr\b|win|glaz|glass door`; kept for phase 2), sanitary (`wc|basin|urinal|toilet|sink`), plants, people, vehicles, annotation (title block, north arrow, grid bubbles, section marks), anything under 0.25 m or over 8 m, anything outside every room.
+   2. **Attribute:** an ATTRIB tagged `SKU|CODE|PART|ITEM|PRODUCT` whose value matches a product's Burosys code (`BS-ECHO`, …). Products get a `code` field instead of carrying it only in `note`.
+   3. **Name dictionary:** `src/catalog/cad-blocks.ts` maps normalised effective names (lower case, separators unified, `xref|` prefix removed) to `{ sku, front: 'x+' | 'x-' | 'y+' | 'y-' }`. It starts empty and is **learnt**: what the user chooses on the review screen is saved (localStorage now, server with item 15) and reused.
+   4. **Kind by name, layer and size:** chair (about 0.45–0.75 m square or round), single desk (1.0–2.0 × 0.5–0.9 m), workstation cluster, cabin table (L-shapes and desks with side units), meeting table (> 1.6 m with chairs on both long sides), storage (depth 0.35–0.65 m; low/high from name or text), sofa, side table, other.
+   5. **Size match within the kind:** the nearest catalogue product by `|w − pw| + |d − pd|`, also trying the 90°-swapped dimensions.
+      - **Exact:** both dimensions within 50 mm.
+      - **Close:** both within 200 mm.
+      - Otherwise **not matched**.
+6. **`shapes.ts`: loose furniture shapes.** In real drawings desks, tables and storage are often plain rectangles (§2).
+   - Take closed polylines, and loops of lines, on furniture layers: the layer name contains `furn`, `fur-` or `furniture`, or the layer holds the chair blocks.
+   - Keep rectangles: four corners, right angles within 1°. Reduce L-shapes to their rectangles. Use the short side as depth.
+   - Drop accessories: a short side under 0.25 m when the shape lies on a bigger one (monitors, keyboards). Drop duplicates.
+   - Merge rectangles that share a full edge and a direction into one piece, for example two 610 mm runs back to back.
+   - Name each by its note: a furniture-text label inside or within 0.3 m ("FULL HEIGHT STORAGE", "LOW HT CABINET", "BENCH", "TV").
+7. **`seats.ts`: chairs decide what a shape is.** Assign each chair to the nearest rectangle edge within 0.9 m that it faces (±45°).
+   - **Chairs along one long side:** a linear workstation run with N seats. On both long sides: a sharing run with 2 × N seats.
+   - **One chair on one side, one to three facing it:** a cabin table. The single chair is the seat side.
+   - **Chairs all round, or on both long sides of a table over 0.9 m deep:** a meeting table for N.
+   - **No chairs, depth 0.35–0.65 m, against a wall or named by a note:** storage, low or full height from the note.
+   - **No chairs and no note:** "other"; listed on the review screen.
+   - A chair with no shape (lounge, waiting, training rows) stays a chair on its own.
+8. **`match.ts`: shapes to products.** The catalogue sells workstations as modules (`flexi-linear-2`: two seats, 2.4 m; `flexi-sharing-4`).
+   - Fill each run with modules **by length**, at the products' real sizes, centred on the run, seat side towards the chairs.
+   - Compare the seats placed with the chairs drawn. Where they differ, say so: "This row is drawn for 3 people at 0.9 m each. FLEXI at 1.2 m per person fits 2." Offer "Keep the 3 seats as a planning piece" (exact size, price on request).
+   - Cabin and meeting tables: the nearest product by size (step 5's size rule), keeping the seat side.
+   - Storage: the nearest storage product by width and height class; long runs are filled with units.
+9. **`front.ts`: which way a furniture *block* faces.** Shapes get their seat side from step 7. For furniture drawn as a block, decide its front in the block's own frame, then apply each reference's rotation and mirror. A product's front (+z) is the seat side. Sources, in order:
+   1. the dictionary (`front`);
+   2. **chairs:** vote across all references of the block for the side where chair blocks sit within 0.9 m of the desk edge. For cabin tables, the side with one chair is the executive side; two or more chairs is the visitor side;
+   3. a wall within 0.3 m behind;
+   4. a default of local −y, flagged as a guess.
+10. **Chairs:** chair blocks become chair items at their CAD position. A chair's angle snaps to its desk's direction when within 5° (architects tilt chairs for looks). A chair at a desk becomes the default task chair; at a meeting table, the meeting chair; otherwise the closest chair product by size. Never add extra chairs automatically. When a run was filled with fewer seats than drawn, place only the chairs that have a seat.
+11. **`labels.ts`: room labels.** Clean the MTEXT (`\P` and `^J` are line breaks) and read `NAME`, `w x d` sizes (feet-inches or metres) and `N PEOPLE`. Assign each label to the room it sits in.
+   - Use the label to name rooms when the AI reader's name is generic.
+   - Add each label's seat count to the import report.
+12. **`report.ts`: the bill of quantities.** For every CAD block name and every shape group (by kind and size): count, size, matched product and confidence. Per product: quantity. Per room: seats placed against "N PEOPLE". **Validate against the client's `BCOUNT` output** (Q2): counts must match.
+
+## 7. Review screen, then placing
+
+After reading a DXF with furniture, the plan opens with a **"Furniture in your drawing"** panel before placing anything:
+
+- A summary line: "Found 64 pieces: 54 matched, 6 close, 4 not matched." Then the seats-per-room check: "Stretch workstation: 27 seats (label says 27) ✓".
+- **The bill of quantities as a table,** grouped by product: picture, name, quantity, CAD names it came from, confidence badge. Each group has a "Use instead…" dropdown listing same-kind products and "Planning piece" / "Skip".
+- **"Not matched":** each CAD name with size, count and a thumbnail drawn from its line work, plus the same dropdown. The choice is remembered (the learnt dictionary).
+- **"Place N pieces":** one undoable edit.
+  - Imported pieces go **where the architect drew them**, even where they collide or break clearance rules. Afterwards the Layout check (`clearance-rules.md`) lists the issues.
+  - "Show the drawing under the 3D" stays available to compare.
+- The BOQ can be downloaded as CSV. Placed pieces flow into the quotation as usual.
+
+**AI wall reading gets cleaner input:** when `fromDxf` draws the image for the AI reader, leave out furniture references (classified as furniture, or on furniture layers), text and hatches. The reader then sees walls and doors, not desks.
+
+## 8. Bugs to fix first in today's DXF drawing (`collect` in `files.ts`)
+
+The research and a read of the code show `collect()`:
+- **ignores the block base point**: every block whose base point is not (0, 0) is drawn in the wrong place;
+- ignores extrusion (mirrored blocks), MINSERT grids, frozen/off layers and paper-space entities.
+
+And `fromDxf` itself, shown by the client's drawing (§2):
+- **fits the whole drawing into the image.** Stray geometry far away, or a second plan, shrinks the office to a speck. Use the plan found in §6 step 3.
+- draws furniture, hatch lines and text into the image the AI reads for walls. Leave them out (§7).
+- takes ellipse and spline bounds from control points.
+
+Fix these in steps 1–2. They affect plan reading today, before any furniture work.
+
+## 9. Tests
+
+- **Synthetic fixtures** (committed): `tests/helpers/dxf-writer.ts` writes minimal AC1032-style DXF text (HEADER, LAYER, BLOCK_RECORD, BLOCKS, ENTITIES). `tests/cad.test.ts` checks exact results for:
+  1. a plain INSERT, then rotated 30°, 90° and 180°;
+  2. a non-zero base point (regression for §8);
+  3. a mirrored INSERT by negative X scale, and by extrusion (0,0,−1);
+  4. a MINSERT of 2 × 3;
+  5. nested: a `*U` array block containing 6 desk INSERTs → 6 references;
+  6. a dynamic `*U` block with BTag xdata → effective name "WS-1200x600";
+  7. ATTRIB `SKU = BS-ECHO` → `echo`;
+  8. a reference on a frozen layer, and one in paper space → ignored;
+  9. units: `$INSUNITS` 1, 4 and 6; `$INSUNITS` 0 with `$LUNITS` 4 → inches; 0 with a dimension → inferred;
+  10. MTEXT label "STRETCH WORKSTATION\P27 PEOPLE\P24'-7" x 29'-8"" → `{ name, seats: 27, size: [7.49, 9.04] }`;
+  11. matching runs:
+      - a 2.4 × 0.6 m rectangle with 2 chairs on one long side → one `flexi-linear-2`, seat side towards the chairs;
+      - two such rectangles back to back with 4 chairs → one `flexi-sharing-4`;
+      - a 2.7 × 0.61 m run with 3 chairs → one `flexi-linear-2`, centred, and a "drawn for 3, fits 2" note;
+  12. front from chairs: a desk with chairs on its local −y side → item `r` puts the seat side towards the chairs;
+  13. door and sanitary blocks → excluded;
+  14. `toPlan` round trip: a block at CAD (X, Y) lands on the plan where the rooms read from the same file put that point;
+  15. two plans 30 m apart plus one stray line 2 km away → two plans found, the stray line ignored, bounds exact;
+  16. a block with base (0, 0) whose geometry sits 800 m from the base, inserted at scale 0.03937 and mirrored → its centre and size are right;
+  17. a chair block built from ellipse arcs → size from the curve, not the control points;
+  18. loose shapes: a rectangle on a furniture layer is kept; a 0.46 × 0.03 m rectangle on top of it is dropped; a rectangle on a wall layer is not furniture;
+  19. seats: a desk with one chair on one side and two facing it → cabin table, seat side at the single chair; a rectangle with chairs all round → meeting table; a 0.45 m deep rectangle with the note "FULL HEIGHT STORAGE" → storage;
+  20. a chair tilted 2.2° from its desk → placed square to the desk; one tilted 20° keeps its angle;
+  21. a label with `^J` line breaks and "(22 PEOPLE)" → seats 22; a pre-2007 file with Windows-1252 text decodes correctly.
+- **Real files** (not committed, in `samples/`): when present, an integration test reads each file and compares against `samples/<name>.expected.json` (counts from BCOUNT, seats per room).
+  - Acceptance on the client's layout:
+    - both plans found (main floor and mezzanine);
+    - 139 chairs counted: 115 task chairs and 24 small chairs;
+    - every desk rectangle on the furniture layer classified or listed as "other";
+    - furniture within 30 mm and 1° of the drawing;
+    - the seats per room in the report equal the chairs drawn, shown next to the labels' "27", "27" and "22 PEOPLE".
+  - No doors or sanitary placed as furniture.
+  - Under 2 s for a 10 MB DXF in the worker.
+
+## 10. Step-by-step for Claude Code
+
+Work on a feature branch. After each step: `npm test`, `npx tsc --noEmit`, commit.
+
+1. **Fix `collect()`** (§8): base point, extrusion, MINSERT, frozen/off layers, paper space, curve bounds. Add tests 1–5, 8, 16 and 17 against the current `dxf-parser` output.
+2. **Find the plan** (`plans.ts`, test 15) and make `fromDxf` draw only the chosen plan, without hatch layers. Then **units** (§5), with test 9. Show the source of the scale in the plan note ("Scale from the drawing units" / "from dimensions" / "from room labels").
+3. **`src/ingest/cad/dxf.ts`** reader + `dxf-writer.ts` test helper; tests 6 and 7. Keep `dxf-parser` for drawing until the new reader draws identically, then switch and remove it (ask before removing a dependency).
+4. **`inserts.ts`** and the `toPlan` mapping exposed from `fromDxf`; test 14.
+5. **`classify.ts`, `shapes.ts`, `seats.ts`, `match.ts`, `front.ts`, `labels.ts`, `report.ts`**, with tests 10–13 and 18–21. Add `code` and `kind` to products, and create `src/catalog/cad-blocks.ts`.
+6. **Wire it into `Start.tsx`:** after `fromDxf`, run the CAD pipeline (in a worker for files over 2 MB) **in parallel** with the AI wall reading. Pass the furniture-free image to the AI.
+7. **Review screen** (§7) as a panel over the plan editor, ahead of entering the studio; the learnt dictionary; CSV export.
+8. **Placing:** bypass collisions, then run the layout check. Check in the app with Playwright on the synthetic fixtures **and** on `samples/` when present. Screenshot 2D and 3D and look at them.
+9. **Commit, push, update the status** in `CLAUDE.md` and `README.md`. Merge only when Nitish says "merge".
+10. **Phase 2 (ask first):** add `@node-projects/acad-ts`, loaded only for `.dwg` files.
+    - Trial it on the reference DWG and at least 10 more client files: AutoCAD, BricsCAD, IntelliCAD.
+    - Convert its output to the same `CadModel`.
+    - If any file fails, report which, and propose the APS Automation fallback with its cost.
+    - Then read door blocks into openings (with swing side, which makes the door clearance rule precise).
+11. **Phase 3:** furniture from PDFs and images through the AI reader (boxes + kind), size-matched and confirmed on the same review screen, with the waiting-time chat (item 11) during the longer read.
+
+## 11. Open points
+- **Seat width (Q10 in `README.md`).** The drawing seats people 0.81–0.91 m apart; FLEXI in the catalogue is 1.2 m per seat. Which seat widths does Burosys make? Until answered: place catalogue sizes and report the difference, with the "planning piece" option.
+- One plan per design: for a file with two plans the user picks one. Importing both floors as two designs can come with saved projects (item 15).
+- Does Burosys's own team draw layouts with Burosys CAD blocks? Only then are their block names worth adding to `cad-blocks.ts` for an exact match. It is optional.
+- Does the client want CAD chairs kept as drawn, or replaced by Burosys chairs at every desk? Plan: keep as drawn, mapped to Burosys chairs.
+- Phase 2 costs: `acad-ts` is free; APS Automation costs cents per file plus an Autodesk account; ODA membership ($3,000+/yr) only if both fail.

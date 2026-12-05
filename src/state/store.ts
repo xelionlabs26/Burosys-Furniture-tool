@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { PRODUCT, defaultFinish } from '../catalog/products.ts';
+import { PRODUCT, cadProduct, defaultFinish } from '../catalog/products.ts';
 import { blockedBy, freeSpotNear, type World } from '../model/placement.ts';
 import { samplePlan } from '../model/planTools.ts';
 import { ROOM_TYPES, uid, type Design, type Item, type Plan, type WallMode } from '../model/types.ts';
@@ -33,7 +33,9 @@ interface State {
 
   setStage(s: Stage): void;
   say(text: string): void;
-  startPlan(plan: Plan, bg: Background | null, note: string | null): void;
+  /** `items`: furniture read from the customer's CAD layout, already on the plan */
+  startPlan(plan: Plan, bg: Background | null, note: string | null, items?: Item[]): void;
+  scaleItems(f: number): void;
   loadSample(): void;
   setPlan(plan: Plan, history?: boolean): void;
   setBg(bg: Background | null): void;
@@ -73,6 +75,8 @@ function load(): { design: Design; stage: Stage } | null {
       // pieces whose product is not (yet) known stay: products from the models folder register a moment after start-up.
       // Pieces from the catalogue before the Burosys test package (December 2026) are dropped.
       const items = Array.isArray(s.design.items) ? s.design.items.filter((i: { sku?: string }) => i && typeof i.sku === 'string' && !RETIRED.has(i.sku)) : [];
+      // pieces sized from a CAD layout are rebuilt from their sku
+      for (const i of items) if (i.sku.startsWith('cad-')) cadProduct(i.sku);
       return { design: { ...s.design, items }, stage: 'studio' };
     }
   } catch { /* unreadable autosave: start fresh */ }
@@ -97,7 +101,8 @@ export const useStore = create<State>((set, get) => {
 
     setStage: stage => { set({ stage, sel: null, placing: null }); save(); },
     say: text => set(s => ({ toast: { text, n: (s.toast?.n ?? 0) + 1 } })),
-    startPlan: (plan, bg, note) => set({ design: { ...emptyDesign(), plan, floors: defaultsFor(plan, {}) }, bg, planNote: note, stage: 'plan', past: [], future: [], sel: null, selRoom: null, placing: null }),
+    startPlan: (plan, bg, note, items = []) => set({ design: { ...emptyDesign(), plan, items, floors: defaultsFor(plan, {}) }, bg, planNote: note, stage: 'plan', past: [], future: [], sel: null, selRoom: null, placing: null }),
+    scaleItems: f => set(s => ({ design: { ...s.design, items: s.design.items.map(i => ({ ...i, x: i.x * f, z: i.z * f })) } })),
     loadSample: () => { const plan = samplePlan(); set({ design: { ...emptyDesign(), plan, floors: defaultsFor(plan, {}) }, bg: null, planNote: null, stage: 'studio', past: [], future: [], sel: null, selRoom: null }); save(); },
     setPlan: (plan, history = true) => edit(d => ({ ...d, plan, floors: defaultsFor(plan, d.floors) }), history),
     setBg: bg => set({ bg }),

@@ -6,3 +6,6 @@ dist
 *.log
 test-results
 *.tsbuildinfo
+
+# real client drawings (confidential): never commit
+samples/

@@ -28,7 +28,12 @@ export interface Product {
   price: number | null;
   /** path on burosys.com, when the piece is listed there */
   slug?: string;
+  /** a planning piece: Burosys confirms the model and price */
   generic?: boolean;
+  /** not offered in the catalogue (pieces made to the size drawn in a customer's CAD layout) */
+  hidden?: boolean;
+  /** where the desk top's centre sits in the product's frame (x, z), when the top is not the whole footprint */
+  topAt?: [x: number, z: number];
   note?: string;
   lead?: string;
   w: number; d: number; h: number;
@@ -82,7 +87,7 @@ add({ sku: 'flexi-linear-2', name: 'FLEXI non-sharing workstation, 2 users', cat
 /* ───────── cabin and meeting tables ───────── */
 add({ sku: 'loop-cabin', name: 'LOOP cabin table with side unit', cat: 'desks', price: 81100,
   note: code('CBLP-RST-PB-1800x750+1800', '1800 × 750 table with an 1800 side unit'),
-  w: 1.8, d: 1.82, h: 0.776, seats: 1, surface: true, slots: [[0.2, 0.36, Math.PI]],
+  w: 1.8, d: 1.82, h: 0.776, seats: 1, surface: true, slots: [[0.2, 0.36, Math.PI]], topAt: [0, -0.515],
   roles: { top: TOP('lam-grey'), frame: FRAME('met-black') }, build: b => {
     // the table at the back, the user's side at the front, the side unit along its left end
     B.desk(new B.Builder(b.group(0, 0, -0.515), b.m), { w: 1.8, d: 0.75 });
@@ -126,6 +131,23 @@ export function autoSlots(w: number, d: number, seats: number): Slot[] {
   if (ends) out.push([L / 2 + 0.22, 0, -Math.PI / 2], [-L / 2 - 0.22, 0, Math.PI / 2]);
   if (!long) out = out.map(([x, z, r]) => [z, -x, r + Math.PI / 2] as Slot);
   return out;
+}
+/**
+ * Planning pieces at the size drawn in a customer's CAD layout, for shapes nothing in the catalogue
+ * is close to. The sku carries everything, so a saved design can rebuild them:
+ * cad-desk-2000x610, cad-table-3200x1220, cad-round-1320, cad-store-910x430-low | -full.
+ */
+export function cadProduct(sku: string): Product | null {
+  if (PRODUCT[sku]) return PRODUCT[sku];
+  const m = /^cad-(desk|table|round|store)-(\d{2,5})(?:x(\d{2,5}))?(?:-(low|full))?$/.exec(sku); if (!m) return null;
+  const w = +m[2] / 1000, d = +(m[3] ?? m[2]) / 1000, size = m[3] ? `${m[2]} × ${m[3]}` : `Ø ${m[2]}`;
+  const base = { sku, price: null, generic: true, hidden: true, w, d, note: 'Sized from your CAD layout. Burosys will suggest the closest model.' };
+  let p: Product;
+  if (m[1] === 'store') { const h = m[4] === 'full' ? 2.1 : 0.9; p = { ...base, name: `${m[4] === 'full' ? 'Full-height' : 'Low'} storage, ${size} mm`, cat: 'storage', h, wall: true, roles: { body: role('Body', TOPS, 'lam-white') }, build: b => B.storage(b, { w, d, h, doors: Math.max(1, Math.round(w / 0.45)), kind: 'cabinet' }) }; }
+  else if (m[1] === 'round') p = { ...base, name: `Round table, ${size} mm`, cat: 'tables', h: 0.75, round: true, surface: true, roles: { top: TOP('lam-walnut'), frame: FRAME() }, build: b => B.table(b, { w, d, shape: 'round', base: 'disc' }) };
+  else if (m[1] === 'table') p = { ...base, name: `Table, ${size} mm`, cat: 'tables', h: 0.75, surface: true, roles: { top: TOP('lam-walnut'), frame: FRAME() }, build: b => B.table(b, { w, d, base: w > 2.6 ? 'panel' : 'legs' }) };
+  else p = { ...base, name: `Desk, ${size} mm`, cat: 'desks', h: 0.75, surface: true, roles: { top: TOP('lam-oak'), frame: FRAME('met-white') }, build: b => B.desk(b, { w, d, modesty: true }) };
+  registerProduct(p); return p;
 }
 export const defaultFinish = (p: Product): Record<string, string> => Object.fromEntries(Object.entries(p.roles).map(([k, r]) => [k, r.def]));
 export const SITE = 'https://www.burosys.com';

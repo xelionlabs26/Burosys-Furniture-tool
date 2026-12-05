@@ -1,8 +1,17 @@
 import type { DetectedPlan } from '../model/planTools.ts';
+import type { Plan } from '../model/types.ts';
 import { scaleFromLabels, snapToWalls, type Gray } from './refine.ts';
 import type { Background } from '../state/store.ts';
+import type { CadFurniture, CatalogItem, PlanLabel, Stroke } from './cad/index.ts';
+import type { Box } from './cad/geom.ts';
 
-export interface PlanImage { bg: Background; b64: string; mediaType: 'image/jpeg'; widthM?: number }
+export interface PlanImage {
+  bg: Background; b64: string; mediaType: 'image/jpeg'; widthM?: number;
+  /** from a CAD file: the furniture drawn in it, matched to the catalogue, and its room labels */
+  furniture?: CadFurniture; labels?: PlanLabel[];
+  /** from a CAD file whose walls close into rooms: the rooms and doors, read from the line work itself */
+  cadPlan?: Plan;
+}
 const MAX_SIDE = 1800;
 
 const kindOf = (f: File): 'image' | 'pdf' | 'dxf' | 'dwg' | null => {
@@ -41,53 +50,63 @@ async function fromPdf(file: File): Promise<PlanImage> {
   return out;
 }
 
-/* ───── DXF: drawn to an image for the reader, with the true scale taken from the drawing units ───── */
-type Seg = [number, number, number, number];
-interface DxfEntity { type: string; vertices?: { x: number; y: number; bulge?: number }[]; shape?: boolean; center?: { x: number; y: number }; radius?: number; startAngle?: number; endAngle?: number; name?: string; position?: { x: number; y: number }; xScale?: number; yScale?: number; rotation?: number; controlPoints?: { x: number; y: number }[]; majorAxisEndPoint?: { x: number; y: number }; axisRatio?: number }
-const UNIT_M: Record<number, number> = { 1: 0.0254, 2: 0.3048, 4: 0.001, 5: 0.01, 6: 1 };
-
-function collect(ents: DxfEntity[], blocks: Record<string, { entities?: DxfEntity[] }>, out: Seg[], tf: (x: number, y: number) => [number, number], depth = 0) {
-  const line = (x0: number, y0: number, x1: number, y1: number) => { const a = tf(x0, y0), b = tf(x1, y1); if ([...a, ...b].every(Number.isFinite)) out.push([a[0], a[1], b[0], b[1]]); };
-  const arc = (cx: number, cy: number, r: number, a0: number, a1: number) => { if (a1 < a0) a1 += Math.PI * 2; const n = Math.max(6, Math.ceil((a1 - a0) / 0.2)); for (let i = 0; i < n; i++) { const p = a0 + ((a1 - a0) * i) / n, q = a0 + ((a1 - a0) * (i + 1)) / n; line(cx + Math.cos(p) * r, cy + Math.sin(p) * r, cx + Math.cos(q) * r, cy + Math.sin(q) * r); } };
-  for (const e of ents) {
-    if (out.length > 200000) return;
-    if (e.type === 'LINE' && e.vertices?.length === 2) line(e.vertices[0].x, e.vertices[0].y, e.vertices[1].x, e.vertices[1].y);
-    else if ((e.type === 'LWPOLYLINE' || e.type === 'POLYLINE') && e.vertices) { const v = e.vertices; for (let i = 0; i < v.length - 1; i++) line(v[i].x, v[i].y, v[i + 1].x, v[i + 1].y); if (e.shape && v.length > 2) line(v[v.length - 1].x, v[v.length - 1].y, v[0].x, v[0].y); }
-    else if (e.type === 'CIRCLE' && e.center && e.radius) arc(e.center.x, e.center.y, e.radius, 0, Math.PI * 2);
-    else if (e.type === 'ARC' && e.center && e.radius != null) arc(e.center.x, e.center.y, e.radius, e.startAngle ?? 0, e.endAngle ?? Math.PI * 2);
-    else if (e.type === 'SPLINE' && e.controlPoints) { const v = e.controlPoints; for (let i = 0; i < v.length - 1; i++) line(v[i].x, v[i].y, v[i + 1].x, v[i + 1].y); }
-    else if (e.type === 'INSERT' && e.name && blocks[e.name]?.entities && depth < 4) {
-      const px = e.position?.x ?? 0, py = e.position?.y ?? 0, sx = e.xScale ?? 1, sy = e.yScale ?? 1, r = ((e.rotation ?? 0) * Math.PI) / 180, c = Math.cos(r), s = Math.sin(r);
-      collect(blocks[e.name].entities!, blocks, out, (x, y) => tf(px + x * sx * c - y * sy * s, py + x * sx * s + y * sy * c), depth + 1);
-    }
-  }
+/* ───── DXF: read in the browser; drawn to an image for the plan reader, with the true scale ───── */
+export interface PlanChoice { url: string; label: string }
+export interface ReadOptions {
+  /** the catalogue, for matching furniture drawn in a CAD file */
+  catalog?: CatalogItem[];
+  /** called when a file holds more than one floor plan; resolves to the index of the one to use */
+  choosePlan?: (plans: PlanChoice[]) => Promise<number>;
 }
 
-async function fromDxf(file: File): Promise<PlanImage> {
-  const { default: DxfParser } = await import('dxf-parser');
-  const dxf = new DxfParser().parseSync(await file.text()) as unknown as { header?: Record<string, number>; entities?: DxfEntity[]; blocks?: Record<string, { entities?: DxfEntity[] }> } | null;
-  const segs: Seg[] = []; collect(dxf?.entities ?? [], dxf?.blocks ?? {}, segs, (x, y) => [x, y]);
-  if (!segs.length) throw new Error('This DXF has no line work we can read. Export the plan as PDF or an image instead.');
-  // ignore far-flung strays (title blocks placed kilometres away) when framing the drawing
-  const xs = segs.flatMap(s => [s[0], s[2]]).sort((a, b) => a - b), ys = segs.flatMap(s => [s[1], s[3]]).sort((a, b) => a - b);
-  const q = (a: number[], p: number) => a[Math.min(a.length - 1, Math.max(0, Math.round(p * (a.length - 1))))];
-  const x0 = q(xs, 0.005), x1 = q(xs, 0.995), y0 = q(ys, 0.005), y1 = q(ys, 0.995), bw = Math.max(1e-6, x1 - x0), bh = Math.max(1e-6, y1 - y0);
-  const pad = 40, k = (MAX_SIDE - pad * 2) / Math.max(bw, bh), c = document.createElement('canvas');
+function drawStrokes(strokes: Stroke[], area: Box, side: number, pad: number, wallsOnly: boolean, colour = '#111', width = 1.3) {
+  const bw = Math.max(1e-6, area.x1 - area.x0), bh = Math.max(1e-6, area.y1 - area.y0), k = (side - pad * 2) / Math.max(bw, bh), c = document.createElement('canvas');
   c.width = Math.round(bw * k + pad * 2); c.height = Math.round(bh * k + pad * 2);
-  const g = c.getContext('2d')!; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.strokeStyle = '#111'; g.lineWidth = 1.3; g.beginPath();
-  for (const s of segs) { g.moveTo(pad + (s[0] - x0) * k, c.height - pad - (s[1] - y0) * k); g.lineTo(pad + (s[2] - x0) * k, c.height - pad - (s[3] - y0) * k); }
+  const g = c.getContext('2d')!; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.strokeStyle = colour; g.lineWidth = width; g.lineJoin = 'round'; g.beginPath();
+  const X = (x: number) => pad + (x - area.x0) * k, Y = (y: number) => c.height - pad - (y - area.y0) * k;
+  for (const s of strokes) {
+    if (wallsOnly && !s.walls) continue;
+    g.moveTo(X(s.pts[0][0]), Y(s.pts[0][1])); for (let i = 1; i < s.pts.length; i++) g.lineTo(X(s.pts[i][0]), Y(s.pts[i][1]));
+  }
   g.stroke();
-  const declared = UNIT_M[dxf?.header?.['$INSUNITS'] ?? 0];
-  const unit = declared ?? (bw > 2000 ? 0.001 : bw > 200 ? 0.01 : 1);
-  return finish(c, file.name, unit / k, !!declared);
+  return { c, k };
 }
 
-export async function readPlanFile(file: File): Promise<PlanImage> {
+async function fromDxf(file: File, opts: ReadOptions): Promise<PlanImage> {
+  const { decodeDxf } = await import('./cad/dxf.ts'), { openCad, readPlanContents, readRooms, strokesOf } = await import('./cad/index.ts');
+  const cad = openCad(decodeDxf(new Uint8Array(await file.arrayBuffer())));
+  if (!cad.plans.length) throw new Error('This DXF has no line work we can read. Export the plan as PDF or an image instead.');
+  let pick = 0;
+  // offered in reading order: top row first, left to right
+  cad.plans = cad.plans.slice(0, 6).sort((a, b) => { const ay = (a.y0 + a.y1) / 2, by = (b.y0 + b.y1) / 2; return Math.abs(ay - by) > Math.min(a.y1 - a.y0, b.y1 - b.y0) / 2 ? by - ay : a.x0 - b.x0; });
+  if (cad.plans.length > 1 && opts.choosePlan) {
+    const m = (v: number) => (v * cad.unit).toFixed(0);
+    pick = await opts.choosePlan(cad.plans.map(a => ({ url: drawStrokes(strokesOf(cad, a), a, 420, 10, false, '#333', 0.8).c.toDataURL('image/png'), label: `${m(a.x1 - a.x0)} × ${m(a.y1 - a.y0)} m` })));
+  }
+  const area = cad.plans[Math.min(Math.max(0, pick), cad.plans.length - 1)], strokes = strokesOf(cad, area), pad = 40;
+  // the customer sees the whole drawing under the plan; the reader gets walls and doors only
+  const shown = drawStrokes(strokes, area, MAX_SIDE, pad, false), walls = drawStrokes(strokes, area, MAX_SIDE, pad, true);
+  const mPerPx = cad.unit / shown.k, known = cad.unitFrom !== 'guess';
+  const out = finish(shown.c, file.name, mPerPx, known), w = walls.c.toDataURL('image/jpeg', 0.86);
+  out.b64 = w.slice(w.indexOf(',') + 1);
+  const toPlan = (x: number, y: number): [number, number] => [(pad + (x - area.x0) * shown.k) * mPerPx, (shown.c.height - pad - (y - area.y0) * shown.k) * mPerPx];
+  try {
+    const r = readPlanContents(cad, area, opts.catalog ?? [], toPlan);
+    out.labels = r.labels; if (r.furniture.items.length) out.furniture = r.furniture;
+  } catch (e) { console.warn('Furniture in the CAD file could not be read:', e); }
+  try {
+    // only trusted when the drawing says its units: a guessed scale makes every wall and door size a guess
+    if (known) out.cadPlan = readRooms(cad, area, toPlan, out.furniture?.items) ?? undefined;
+  } catch (e) { console.warn('Rooms in the CAD file could not be read:', e); }
+  return out;
+}
+
+export async function readPlanFile(file: File, opts: ReadOptions = {}): Promise<PlanImage> {
   const k = kindOf(file);
   if (k === 'dwg') throw new Error('DWG files cannot be opened in the browser. In AutoCAD use “Save As → DXF” or plot to PDF, then upload that.');
   if (!k) throw new Error('Please upload a JPG, PNG, PDF or DXF file.');
   if (file.size > 40 * 1024 * 1024) throw new Error('That file is larger than 40 MB. Export a smaller PDF or image.');
-  return k === 'image' ? fromImage(file) : k === 'pdf' ? fromPdf(file) : fromDxf(file);
+  return k === 'image' ? fromImage(file) : k === 'pdf' ? fromPdf(file) : fromDxf(file, opts);
 }
 
 export class DetectError extends Error { constructor(message: string, public code: 'unavailable' | 'failed' | 'not-a-plan') { super(message); } }

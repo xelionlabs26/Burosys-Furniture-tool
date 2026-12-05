@@ -2,7 +2,7 @@
 
 A web tool for Burosys customers: upload an office floor plan, see it as a 3D model, furnish it with Burosys pieces, and download an indicative quotation.
 
-1. **Plan** — upload a JPG, PNG, PDF or DXF. An AI reader proposes rooms, walls, doors and the scale; the customer checks and corrects it in a 2D editor. They can also trace over the drawing by hand or draw from scratch.
+1. **Plan** — upload a JPG, PNG, PDF or DXF. An AI reader proposes rooms, walls, doors and the scale; the customer checks and corrects it in a 2D editor. A DXF is read directly instead: its rooms, doors and furniture come straight from the drawing, and the furniture is matched to Burosys products and already placed. They can also trace over the drawing by hand or draw from scratch.
 2. **Furnish** — the plan becomes a 3D model with cut-away walls. Pick a piece, click to place it, drag to move, snap to walls and to neighbouring pieces, choose finishes, add chairs to a desk or table in one click.
 3. **Quote** — an itemised list with GST, downloaded as a PDF quotation. Nothing is emailed or stored on a server.
 
@@ -46,6 +46,7 @@ Both endpoints have a small per-instance rate limit. Before pointing real traffi
 | `src/model/` | Plan data, wall derivation, clean-up of detected plans, placement and collision rules |
 | `src/three/` | 3D engine: floors and walls, lighting, camera, picking, thumbnails, walkthrough (`walkthrough.ts`), product models (`models.ts`), the soft-focus and colour-grade pass (`post.ts`) |
 | `src/ingest/files.ts` | Image, PDF and DXF readers |
+| `src/ingest/cad/` | The CAD reader: DXF parsing, block transforms, finding the plans in a file, furniture matching, rooms and doors from wall lines, room labels |
 | `src/ui/` | Start screen, 2D plan editor, 3D studio, quotation dialog |
 | `src/quote/` | Quotation maths and PDF |
 | `api/` | Plan reader (Claude) |
@@ -80,7 +81,9 @@ Step 2 is skipped for DXF files, whose line work is thin and whose scale is alre
 - Walls are horizontal or vertical. Angled and curved walls are approximated by rectangles.
 - One storey per plan. PDFs use page 1.
 - DWG is not read; customers are told to save as DXF or PDF.
-- A DXF is drawn to an image for the AI reader; its real units set the scale. Wall geometry is not taken from CAD layers directly.
+- A DXF is read in the browser (`src/ingest/cad/`). Rooms and doors come from its wall lines when they close into rooms; otherwise a walls-only picture goes to the AI reader. Its real units set the scale.
+- Furniture in a DXF is matched to the catalogue by size and seats. Where the drawing seats people closer than our workstation sizes allow, fewer seats are placed and the difference is reported. Shapes with no close product are shown at the drawn size and priced on request.
+- A file with several plans: the customer picks one. Furniture is not shown in the 2D editor yet (the drawing underneath shows it).
 - Designs are saved in the browser only (local storage). There are no accounts or shareable links.
 - Finish choices do not change the price.
 - The AI plan reader has not been exercised against real plans yet: it needs an API key, and should be tuned on a set of typical Burosys customer drawings before launch.

@@ -1,0 +1,49 @@
+import type { Plan, RoomType } from '../../model/types.ts';
+
+export interface RoomLabel { name: string; type: RoomType | null; seats: number | null }
+
+const TYPES: [RegExp, RoomType][] = [
+  [/wash|toilet|w\.?c\.?\b|lavat|store|server|ups\b|electric|utility|janitor|shaft|\bmdb\b|pump|record/i, 'utility'],
+  [/conf|board\s*room/i, 'conference'],
+  [/meet|discuss|huddle|collab|training|interview/i, 'meeting'],
+  [/recep|waiting|lobby|foyer/i, 'reception'],
+  [/pantry|caf[eé]|canteen|dining|kitchen/i, 'pantry'],
+  [/lounge|break\s*out|recreation|seating\s*space/i, 'lounge'],
+  [/passage|corridor|circulation/i, 'corridor'],
+  [/work\s*-?\s*station|open\s*office|staff|\bbay\b|sampling|printing/i, 'open'],
+  [/cabin|chamber|director|manager|\bmd\b|\bceo\b|\bcfo\b|\bhod\b|office/i, 'cabin'],
+];
+const SIZE = /\d+\s*['′]\s*-?\s*\d*\s*["″]?\s*[x×]\s*\d+|\d+(?:\.\d+)?\s*m?\s*[x×]\s*\d+(?:\.\d+)?\s*m\b|sq\.?\s*(?:ft|m)/i;
+const NOT_A_ROOM = /^(north|south|east|west|up|dn|down|entry|back entry|exit|cutout|openable|s\.s\.?|from ground|lift.*|to \d+.*|\d+\s*x\s*\d+)$/i;
+
+/** "GCO WORKSTATION\n27 PEOPLE\n24'-7\" x 21'-8\"\n(486 SQ.FT)" → a tidy name, a room type and a head count */
+export function parseLabel(text: string): RoomLabel | null {
+  const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+  const first = lines.find(l => !SIZE.test(l) && !/^\(?\d+\s*(people|pax|persons?|seats?|nos?\.?)\)?$/i.test(l) && /[a-z]{2}/i.test(l));
+  if (!first || NOT_A_ROOM.test(first)) return null;
+  const seats = /(\d+)\s*(?:people|pax|persons?|seats?|seater)/i.exec(text);
+  const clean = first.replace(/\(?\s*\d+\s*(?:people|pax|persons?|seats?)\s*\)?/i, '').replace(/\s+/g, ' ').trim();
+  const name = clean.toLowerCase().replace(/(^|[\s(.'-])([a-z])/g, (_, a: string, b: string) => a + b.toUpperCase()).replace(/'S\b/g, '’s').slice(0, 40);
+  const type = TYPES.find(([re]) => re.test(clean))?.[1] ?? null;
+  if (!type && !SIZE.test(text) && lines.length < 2) return null; // a stray note, not a room name
+  return { name, type, seats: seats ? +seats[1] : null };
+}
+
+/** Name the rooms after the labels printed inside them on the CAD drawing. */
+export function nameRooms(plan: Plan, labels: { text: string; x: number; z: number }[]): Plan {
+  if (!labels.length) return plan;
+  const parsed = labels.map(l => ({ ...l, p: parseLabel(l.text) })).filter(l => l.p);
+  const used = new Map<string, number>();
+  const rooms = plan.rooms.map(r => {
+    const inside = parsed.filter(l => r.rects.some(q => l.x > q[0] && l.x < q[2] && l.z > q[1] && l.z < q[3]));
+    if (!inside.length) return r;
+    // an open floor often carries several labels: the one with a head count names it. Otherwise a room
+    // named on the drawing wins over a passing note, and the label nearest the room's middle wins a tie
+    const area = r.rects.reduce((a, q) => a + (q[2] - q[0]) * (q[3] - q[1]), 0);
+    const cx = r.rects.reduce((a, q) => a + ((q[0] + q[2]) / 2) * (q[2] - q[0]) * (q[3] - q[1]), 0) / area, cz = r.rects.reduce((a, q) => a + ((q[1] + q[3]) / 2) * (q[2] - q[0]) * (q[3] - q[1]), 0) / area;
+    const best = inside.sort((a, b) => (b.p!.seats ?? 0) - (a.p!.seats ?? 0) || (b.p!.type ? 1 : 0) - (a.p!.type ? 1 : 0) || Math.hypot(a.x - cx, a.z - cz) - Math.hypot(b.x - cx, b.z - cz))[0].p!;
+    const n = (used.get(best.name) ?? 0) + 1; used.set(best.name, n);
+    return { ...r, name: n > 1 ? `${best.name} ${n}`.slice(0, 40) : best.name, type: best.type ?? r.type };
+  });
+  return { ...plan, rooms };
+}

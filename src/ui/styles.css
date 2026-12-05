@@ -69,6 +69,10 @@ a { color: inherit; }
 .drop-icon { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; background: #fff; box-shadow: 0 0 0 1px var(--line); }
 .drop-title { font-size: 17px; font-weight: 600; }
 .drop-sub { color: var(--ink3); font-size: 13px; margin-bottom: 8px; }
+.plan-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; width: 100%; margin-top: 6px; }
+.plan-choice { display: grid; gap: 6px; padding: 8px; border-radius: 12px; background: #fff; box-shadow: 0 0 0 1px var(--line); font-size: 13px; color: var(--ink2, inherit); cursor: pointer; transition: box-shadow var(--t), transform var(--t); }
+.plan-choice:hover, .plan-choice:focus-visible { box-shadow: 0 0 0 2px var(--acc); transform: translateY(-1px); }
+.plan-choice img { width: 100%; aspect-ratio: 4 / 3; object-fit: contain; border-radius: 8px; background: #fff; }
 .start-alt { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 
 /* ── 2D editor ── */
