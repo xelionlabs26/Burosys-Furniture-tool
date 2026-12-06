@@ -125,6 +125,11 @@ test('saving a quotation: the design comes back by its id, the lead is listed on
     assert.equal((await api('POST', '/api/quotes', { ...body, lead: { ...body.lead, phone: '12345' } })).status, 400);
     assert.equal((await api('POST', '/api/quotes', { ...body, lead: { ...body.lead, name: '' } })).status, 400);
     assert.equal((await api('POST', '/api/quotes', { ...body, design: { ...body.design, items: [{ id: 'x', sku: 'a', x: 'NaN', z: 0, r: 0, fin: {} }] } })).status, 400);
+    // names every JavaScript object has would break the planner when the link is opened: refused
+    for (const bad of ['constructor', '__proto__', 'toString']) {
+      assert.equal((await api('POST', '/api/quotes', { ...body, design: { ...body.design, items: [{ id: 'x', sku: bad, x: 1, z: 1, r: 0, fin: {} }] } })).status, 400, bad);
+      assert.equal((await api('POST', '/api/quotes', { ...body, design: { ...body.design, profile: { style: bad } } })).status, 400, bad);
+    }
     assert.equal(readdirSync(path.join(dir, 'leads')).length, 1); assert.equal(readdirSync(path.join(dir, 'designs')).length, 1);
 
     assert.equal((await api('GET', '/api/quotes?leads=csv')).status, 401);
