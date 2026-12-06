@@ -28,7 +28,7 @@ While a plan is being read (1–2 minutes once furniture detection on images is 
 
 ### Styles and colours (item 12)
 - New `src/catalog/styles.ts`: `STYLES: { id, name, blurb, industries, finishes: { floors: Partial<Record<RoomType, string>>, wall, top, frame, fabric, accentFabric? } }[]`. It only references finish ids from `finishes.ts`; a unit test checks every id exists.
-- **Starting looks**, to agree with the client:
+- **Starting looks** (built as below; no client sign-off needed, 6 Dec 2026):
   - **Corporate Classic:** greys, walnut, navy. For finance and legal.
   - **Warm Minimal:** oak, white frames, oatmeal fabric. For any industry.
   - **Tech Bold:** charcoal, black frames, one strong accent. For technology.
@@ -90,6 +90,8 @@ With 12 products there are almost no same-family alternatives yet. Build and tes
 ---
 
 ## Item 15: saved layouts and quotation versions in a customer profile
+
+**Decided 6 Dec 2026:** login is built by Burosys's own team inside their main website, as the proposal says. The Supabase login below is no longer ours to build; keep it as background for that team.
 
 ### What the client wants
 Buying is not a one-time decision. Customers come back, turn a 6-seater into a 10-seater, and keep versions of layouts and quotations in a profile page. The quotation's QR code (item 14) reopens the design to keep editing.

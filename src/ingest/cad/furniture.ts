@@ -269,7 +269,8 @@ export function findFurniture(model: CadModel, flat: Flat, area: Box, u: number,
       // a row of people along one side
       const opts = catalog.filter(p => p.cat === 'workstations' && p.slots?.length && p.slots.every(q => q[1] > 0));
       let best: { p: CatalogItem; k: number; score: number } | null = null;
-      for (const p of opts) { const per = p.slots!.length, k = Math.min(Math.ceil(n / per), Math.floor((s.w + 0.45) / p.w)); if (k < 1) continue; const score = Math.abs(k * per - n) * 10 + Math.abs(k * p.w - s.w); if (!best || score < best.score) best = { p, k, score }; }
+      // FLEXI is 1200 × 600 mm per user (Burosys's sheet): a row drawn tighter still gets at least one module, at its real size
+      for (const p of opts) { const per = p.slots!.length, k = Math.min(Math.ceil(n / per), Math.max(Math.floor((s.w + 0.45) / p.w), n >= per ? 1 : 0)); if (k < 1) continue; const score = Math.abs(k * per - n) * 10 + Math.abs(k * p.w - s.w); if (!best || score < best.score) best = { p, k, score }; }
       if (best) {
         let got = 0;
         for (let i = 0; i < best.k; i++) { const c: V = [s.c[0] + s.a[0] * (i - (best.k - 1) / 2) * best.p.w, s.c[1] + s.a[1] * (i - (best.k - 1) / 2) * best.p.w]; put(best.p.sku, c, front, 'run'); }
@@ -284,7 +285,7 @@ export function findFurniture(model: CadModel, flat: Flat, area: Box, u: number,
     if (both && s.d >= 1.0 && !meeting) {
       // two rows facing each other across a shared desk
       const opts = catalog.filter(p => p.cat === 'workstations' && p.slots?.some(q => q[1] > 0) && p.slots.some(q => q[1] < 0) && Math.abs(p.d - s.d) <= 0.35);
-      const p = opts[0], per = p ? p.slots!.length / 2 : 1, k = p ? Math.min(Math.ceil(Math.max(nA, nB) / per), Math.floor((s.w + 0.45) / p.w)) : 0;
+      const p = opts[0], per = p ? p.slots!.length / 2 : 1, k = p ? Math.min(Math.ceil(Math.max(nA, nB) / per), Math.max(Math.floor((s.w + 0.45) / p.w), Math.max(nA, nB) >= per ? 1 : 0)) : 0;
       if (p && k >= 1) {
         let got = 0; const cs: V[] = [];
         for (let i = 0; i < k; i++) { const c: V = [s.c[0] + s.a[0] * (i - (k - 1) / 2) * p.w, s.c[1] + s.a[1] * (i - (k - 1) / 2) * p.w]; cs.push(c); put(p.sku, c, front, 'sharing'); }
