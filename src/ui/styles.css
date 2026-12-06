@@ -49,6 +49,7 @@ a { color: inherit; }
 .spinner { width: 34px; height: 34px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--ink); animation: spin .8s linear infinite; }
 
 .loading { height: 100%; display: grid; place-items: center; }
+.trouble { height: 100%; display: grid; place-items: center; padding: 16px; background: var(--bg); }
 @keyframes spin { to { transform: rotate(1turn); } }
 
 /* ── start ── */

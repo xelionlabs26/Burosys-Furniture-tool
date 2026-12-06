@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { PRODUCT, cadProduct } from '../catalog/products.ts';
+import { PRODUCT } from '../catalog/products.ts';
 import { STYLE, applyStyle, finishAt } from '../catalog/styles.ts';
 import { blockedBy, freeSpotNear, type World } from '../model/placement.ts';
 import { explain, newRuleBreaks } from '../model/rules.ts';
@@ -8,6 +8,7 @@ import { pointsInRooms, type PointSpot } from '../model/points.ts';
 import { ROOM_TYPES, uid, type Design, type DrawingBoq, type GlassFilm, type Item, type Plan, type Profile, type WallKind, type WallMode } from '../model/types.ts';
 import { deriveWalls, orphanPartitions, roomAt, withWallKind, type WallSeg } from '../model/walls.ts';
 import { TOUCH } from '../device.ts';
+import { cleanDesign, cleanProfile } from './clean.ts';
 
 export interface Background { url: string; wPx: number; hPx: number; mPerPx: number; name: string; scaleKnown: boolean }
 export type Stage = 'start' | 'plan' | 'studio';
@@ -56,7 +57,7 @@ interface State {
   /** put the whole office in a look: floors, wall paint and furniture finishes */
   chooseStyle(id: string): void;
   /** open a design saved with a quotation (the QR code on the PDF); false when it cannot be used */
-  openSaved(design: Design): boolean;
+  openSaved(design: unknown): boolean;
   setPlan(plan: Plan, history?: boolean): void;
   setBg(bg: Background | null): void;
   enterStudio(): void;
@@ -95,20 +96,8 @@ interface State {
   redo(): void;
 }
 
-const RETIRED = new Set(('cubicle-2 cubicle-3 cubicle-4 bench-2 bench-4 bench-6 bench-8 desk-staff desk-manager desk-exec hat-frame compact-meeting boardroom-walnut ' +
-  'boardroom-marble stand-kx36 stand-kt22 stand-ur30 fit-all-hb bravo winner-mb optima-hb q88-hb posh-hb bond-hb austin-hb winster-hb freedom-fg cane ' +
-  'bistro-arms wishbone woody-barstool stand-ur22 stand-gs22 alto-z218 futon tokyo aero liberty flow alex-fixed louis albert kenzi stilt-322 piper-299s ' +
-  'halo-009 pedestal cab-low cab-tall shelf-open lockers reception-desk phone-booth whiteboard planter floor-lamp').split(' '));
-/** a design that was stored (in this browser, or with a quotation), made ready to use; null when it has no rooms */
-function revive(d: Design | null | undefined): Design | null {
-  if (!d || !Array.isArray(d.plan?.rooms) || !d.plan.rooms.length) return null;
-  // pieces whose product is not (yet) known stay: products from the models folder register a moment after start-up.
-  // Pieces from the catalogue before the Burosys test package (December 2026) are dropped.
-  const items = Array.isArray(d.items) ? d.items.filter((i: { sku?: string }) => i && typeof i.sku === 'string' && !RETIRED.has(i.sku)) : [];
-  // pieces sized from a CAD layout are rebuilt from their sku
-  for (const i of items) if (i.sku.startsWith('cad-')) cadProduct(i.sku);
-  return { ...d, items };
-}
+/** a design that was stored (in this browser, or with a quotation), made safe and ready to use; null when it has no rooms */
+const revive = (d: unknown): Design | null => cleanDesign(d);
 function load(): { design: Design; stage: Stage } | null {
   try {
     const design = revive(JSON.parse(localStorage.getItem(KEY) || 'null')?.design);
@@ -118,7 +107,7 @@ function load(): { design: Design; stage: Stage } | null {
 }
 const saved = typeof localStorage !== 'undefined' ? load() : null;
 function loadProfile(): Profile | undefined {
-  try { const p = JSON.parse((typeof localStorage !== 'undefined' && localStorage.getItem(PROFILE_KEY)) || 'null'); return p && typeof p === 'object' ? p as Profile : undefined; } catch { return undefined; }
+  try { return cleanProfile(JSON.parse((typeof localStorage !== 'undefined' && localStorage.getItem(PROFILE_KEY)) || 'null')); } catch { return undefined; }
 }
 /** a design with the answers given so far; its floors, paint and pieces are put in the chosen look, if there is one */
 const withProfile = (d: Design, profile: Profile | undefined): Design => { const out = profile ? { ...d, profile } : d; return profile?.style && STYLE[profile.style] ? applyStyle(out, profile.style) : out; };

@@ -45,7 +45,9 @@ async function listNames(prefix: string): Promise<string[]> {
 
 /* ───── what may be saved ───── */
 
-const N = z.number().finite().min(-1e5).max(1e5), S = (max: number) => z.string().max(max), Id = z.string().min(1).max(60);
+const N = z.number().finite().min(-1e5).max(1e5), S = (max: number) => z.string().max(max);
+// ids, product codes and finish names are used as keys by the planner: a name every JavaScript object has ("constructor", "__proto__") is refused
+const K = (max: number) => z.string().min(1).max(max).refine(k => !(k in Object.prototype), 'not a name the planner uses'), Id = K(60);
 const Design = z.object({
   plan: z.object({
     height: z.number().min(2).max(8),
@@ -53,14 +55,14 @@ const Design = z.object({
     openings: z.array(z.object({ id: Id, kind: z.enum(['door', 'glassdoor', 'window', 'glazing', 'open']), hz: z.boolean(), c: N, u: N, w: N })).max(2000),
     partitions: z.array(z.object({ id: Id, hz: z.boolean(), c: N, u: N, kind: z.enum(['glass', 'gypsum']), film: z.enum(['band', 'frost', 'clear']).optional() })).max(1000).optional(),
   }),
-  items: z.array(z.object({ id: Id, sku: z.string().min(1).max(60), x: N, z: N, r: N, fin: z.record(S(40), S(40)) })).max(4000),
-  floors: z.record(S(60), S(40)),
-  wallFinish: S(40),
+  items: z.array(z.object({ id: Id, sku: K(60), x: N, z: N, r: N, fin: z.record(K(40), K(40)) })).max(4000),
+  floors: z.record(K(60), K(40)),
+  wallFinish: K(40),
   light: z.enum(['morning', 'noon', 'evening', 'night']),
   ignoredChecks: z.array(S(200)).max(4000).optional(),
   points: z.array(z.object({ id: Id, x: N, z: N, wall: z.boolean().optional(), r: N.optional() })).max(1000).optional(),
   // the look and the answers that chose it; the website is not kept here (the link to a design is not secret)
-  profile: z.object({ industry: S(40).optional(), motive: S(40).optional(), style: S(40).optional() }).optional(),
+  profile: z.object({ industry: K(40).optional(), motive: K(40).optional(), style: K(40).optional() }).optional(),
 });
 /** an Indian mobile number, or any number written with its country code */
 const PHONE = /^(\+91[6-9]\d{9}|\+(?!91)\d{8,15})$/;

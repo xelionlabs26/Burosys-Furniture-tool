@@ -153,6 +153,18 @@ test('a row drawn tighter than our sizes is filled with what fits, and the gap i
   assert.equal(report.chairsDrawn, 3); assert.equal(report.chairsPlaced, 2);
 });
 
+test('a short row drawn for two still gets FLEXI at its real size, not a planning piece', () => {
+  // 1.8 m for two people (0.9 m each); FLEXI is 1200 mm per user, so its 2.4 m module is placed
+  const { furniture: { items, report } } = office([rect(F, 1, 6, 2.8, 6.6), ch(1.45, 6.95, 180), ch(2.35, 6.95, 180), rect(F, 5, 3, 6.85, 4.2), ch(5.45, 4.55, 180), ch(6.4, 4.55, 180), ch(5.45, 2.65, 0), ch(6.4, 2.65, 0)]);
+  assert.deepEqual(skus(items), ['echo', 'echo', 'echo', 'echo', 'echo', 'echo', 'flexi-linear-2', 'flexi-sharing-4']);
+  assert.equal(report.planning, 0); assert.equal(report.chairsPlaced, 6); assert.equal(report.shortRows.length, 0);
+});
+
+test('one person at a short desk is not given a two-person workstation', () => {
+  const { furniture: { items } } = office([rect(F, 1, 6, 2.2, 6.6), ch(1.6, 6.95, 180)]);
+  assert.ok(!items.some(i => i.sku.startsWith('flexi')), JSON.stringify(skus(items)));
+});
+
 test('a long row is filled with several workstations end to end', () => {
   const { furniture: { items } } = office([rect(F, 1, 1, 8.2, 1.6), ...[1.6, 2.8, 4.0, 5.2, 6.4, 7.6].map(x => ch(x, 1.95, 180))]);
   const desks = items.filter(i => i.sku === 'flexi-linear-2').sort((a, b) => a.x - b.x);

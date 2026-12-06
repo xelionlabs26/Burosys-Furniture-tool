@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import type { Design } from '../model/types.ts';
 import { fetchSaved, savedId } from '../quote/saved.ts';
 import { useStore } from '../state/store.ts';
@@ -23,7 +23,8 @@ type Link = { k: 'loading' } | { k: 'ask'; design: Design; number: string } | { 
  */
 function SavedLink() {
   const [id] = useState(() => savedId(location.search));
-  const [st, setSt] = useState<Link | null>(id ? { k: 'loading' } : null);
+  // a link with a ?d= that is not a whole id: cut off when copied, or mistyped
+  const [st, setSt] = useState<Link | null>(id ? { k: 'loading' } : new URLSearchParams(location.search).has('d') ? { k: 'error', text: 'This link is not complete. Copy the whole link from the quotation, or scan its QR code again.' } : null);
   /** the address goes back to the plain one, so a reload does not open the saved design over later changes */
   const finish = () => { history.replaceState(null, '', location.pathname); setSt(null); };
   const open = (design: Design, number: string) => {
@@ -58,10 +59,46 @@ function SavedLink() {
   );
 }
 
+/** what stopped the planner, in words a customer can act on */
+function troubleText(e: Error): { title: string; text: string } {
+  const m = `${e.name} ${e.message}`;
+  if (/dynamically imported module|importing a module script failed|error loading dynamically|failed to fetch|ChunkLoadError/i.test(m))
+    return { title: 'The planner could not finish loading', text: 'Part of the page did not download. Check your internet connection, then try again. Your design is kept on this device.' };
+  if (/webgl|WebGLRenderer/i.test(m))
+    return { title: 'Your browser could not start the 3D view', text: 'Turn on hardware acceleration in your browser settings, or open the planner in another browser such as Chrome or Edge.' };
+  return { title: 'Something went wrong', text: 'The planner stopped. Try again. If it keeps happening, start again with a new plan.' };
+}
+
+/**
+ * Anything that goes wrong while the page is drawn ends here, never in a blank page: a part of the app that did not
+ * download, a browser with no 3D, or a design the planner cannot show. The customer can try again or start afresh.
+ */
+class Guard extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state: { error: Error | null } = { error: null };
+  static getDerivedStateFromError(error: unknown) { return { error: error instanceof Error ? error : new Error(String(error)) }; }
+  componentDidCatch(error: unknown) { console.error('[planner]', error); }
+  render() {
+    const e = this.state.error; if (!e) return this.props.children;
+    const t = troubleText(e);
+    return (
+      <main className="trouble">
+        <div className="ask card" role="alert">
+          <h2>{t.title}</h2>
+          <p>{t.text}</p>
+          <div className="row2">
+            <button className="btn" onClick={() => { if (confirm('Start again with a new floor plan? The plan on this device will be cleared.')) useStore.getState().reset(); }}>Start again</button>
+            <button className="btn primary" onClick={() => location.reload()}>Try again</button>
+          </div>
+        </div>
+      </main>
+    );
+  }
+}
+
 export function App() {
   const stage = useStore(s => s.stage);
   return (
-    <>
+    <Guard>
       {stage === 'start' && <Start />}
       <Suspense fallback={<div className="loading"><div className="spinner" /></div>}>
         {stage === 'plan' && <PlanEditor />}
@@ -69,6 +106,6 @@ export function App() {
       </Suspense>
       <SavedLink />
       <Toast />
-    </>
+    </Guard>
   );
 }

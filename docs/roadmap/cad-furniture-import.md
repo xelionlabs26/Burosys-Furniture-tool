@@ -2,7 +2,7 @@
 
 Status: **phase 1 built and merged on 5 Dec 2026**. The client's layout arrived as DXF on 5 Dec 2026; §2 holds what it shows.
 
-**What is built.** Uploading a DXF opens the plan with rooms, doors, room names and furniture read from the drawing, with no AI call; "Build 3D view" shows the office already furnished. On the client's reference layout: main floor 16 rooms, 23 doors, 111 pieces (71 of 84 drawn chairs; the rest are the seat-width gap in Q10); mezzanine 6 rooms, 4 doors, 82 pieces (53 of 55 chairs). Code: `src/ingest/cad/`; tests: `tests/cad.test.ts` (synthetic drawings written by `tests/helpers/dxf.ts`, plus real files from `samples/` when present).
+**What is built.** Uploading a DXF opens the plan with rooms, doors, room names and furniture read from the drawing, with no AI call; "Build 3D view" shows the office already furnished. On the client's reference layout: main floor 16 rooms, 23 doors, 111 pieces (71 of 84 drawn chairs; the rest do not fit at FLEXI's 1200 mm per user, see Q10); mezzanine 6 rooms, 4 doors, 82 pieces (53 of 55 chairs). Code: `src/ingest/cad/`; tests: `tests/cad.test.ts` (synthetic drawings written by `tests/helpers/dxf.ts`, plus real files from `samples/` when present).
 
 **How it differs from the plan below.**
 - Rooms and doors are read from the wall lines (`rooms.ts`) rather than by the AI reader, which stays as the fallback. The outside is "what a 1.6 m wide probe can reach from the edge of the drawing", so windows and entrances do not drain the floor. An enclosed space of 2 m² or more is a room. A smaller one (down to 0.6 m²) is a room only when a door opens onto it: that keeps toilet cubicles and small stores, and still leaves out column casings and gaps between lines. What is left inside the building as a solid mass (a crossed-out service shaft, a row of ducts, stairs drawn as a block of lines) becomes a closed room named "Service area" (type utility) when it is 1.5 m² or more and has rooms on about half of its sides or more, so the floor has no holes. A mass that mostly faces the outside, such as a lift core beside the office, is left out.
@@ -48,7 +48,7 @@ Measured from the DXF. Sizes are converted from the drawing's inches.
 | **Chairs are blocks** | 139 seats: 107 + 8 nested task chairs (0.67 × 0.91 m, drawn with a person), 24 small chairs (0.47 × 0.53 m) | Chairs are the reliable signal for seats and for which side of a desk people sit |
 | **Desks, tables and storage are loose shapes** | 401 polylines and 30 lines on the furniture layer; 232 are clean rectangles | Read rectangles on furniture layers and classify them by size, nearby chairs and notes (§6 step 5) |
 | Desk rectangles | 610 mm deep runs, 1.14–3.56 m long (2,007 and 2,692 mm are the most common); cabin tables about 2.0 × 0.76 m with a side return; one 12-seat conference table | One rectangle is a whole row of seats, not one desk |
-| **Seat spacing** | 0.81–0.91 m per person along a row | Burosys FLEXI is 1.2 m per seat. Placing catalogue sizes gives fewer seats than drawn. Open question Q10 |
+| **Seat spacing** | 0.81–0.91 m per person along a row | Burosys FLEXI is 1200 × 600 mm per user (answered, Q10). Placing it at that size gives fewer seats than drawn |
 | Half the chairs are mirrored | 54 of 107 have a negative X scale | Mirroring must be handled; it also flips the turning direction |
 | Chairs are tilted for looks | ±2.2° off the desk direction | Snap a chair's angle to its desk when within 5° |
 | Block base points | All (0, 0), with the geometry up to 840 m away from it | The insertion point says nothing. Always use the centre of the transformed geometry |
@@ -289,7 +289,7 @@ Work on a feature branch. After each step: `npm test`, `npx tsc --noEmit`, commi
 11. **Phase 3:** furniture from PDFs and images through the AI reader (boxes + kind), size-matched and confirmed on the same review screen, with the waiting-time chat (item 11) during the longer read.
 
 ## 11. Open points
-- **Seat width (Q10 in `README.md`).** The drawing seats people 0.81–0.91 m apart; FLEXI in the catalogue is 1.2 m per seat. Which seat widths does Burosys make? Until answered: place catalogue sizes and report the difference, with the "planning piece" option.
+- **Seat width (Q10 in `README.md`), answered.** FLEXI is 1200 × 600 mm per user, as in the "Test Package" sheet. The drawing seats people 0.81–0.91 m apart, so rows are filled with FLEXI at its real size and the customer is told how many seats did not fit.
 - One plan per design: for a file with two plans the user picks one. Importing both floors as two designs can come with saved projects (item 15).
 - Does Burosys's own team draw layouts with Burosys CAD blocks? Only then are their block names worth adding to `cad-blocks.ts` for an exact match. It is optional.
 - Does the client want CAD chairs kept as drawn, or replaced by Burosys chairs at every desk? Plan: keep as drawn, mapped to Burosys chairs.
