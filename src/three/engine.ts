@@ -20,6 +20,7 @@ import { buildShell, PLINTH, type Shell } from './shell.ts';
 import { PointLayer } from './points.ts';
 import { planTour, poseAt, type Tour } from './walkthrough.ts';
 import { ZoneLayer, type FloorZone } from './zones.ts';
+import { Tap } from '../device.ts';
 
 /** a short note pinned to a spot on the floor: what a planning rule measures there */
 export interface RuleMark { x: number; z: number; text: string; block: boolean }
@@ -144,6 +145,9 @@ export class Engine {
     on('pointerdown', e => this.down(e)); on('pointermove', e => this.move(e)); on('pointerup', e => this.up(e)); on('pointercancel', e => this.up(e, true));
     on('pointerleave', () => { this.setHover(null); if (this.ghost && !this.drag) { this.ghost.shown = false; this.ghost.g.visible = false; this.syncZones(); this.dirty = true; } if (!this.drag) { this.points.ghost(null); this.dirty = true; } });
     on('wheel', e => this.wheel(e), { passive: false }); on('contextmenu', e => e.preventDefault());
+    // a tap selects on pointerdown, and the piece's card can open right under the finger: stop the browser's click
+    // that follows the tap, or it lands on that card (Delete, Copy, the chairs list)
+    on('touchend', e => { if (e.cancelable) e.preventDefault(); }, { passive: false });
 
     this.off.push(useStore.subscribe(() => this.sync()));
     this.off.push(onModelLoaded(sku => {
@@ -664,6 +668,8 @@ export class Engine {
   private up(e: PointerEvent, cancelled = false) {
     this.pointers.delete(e.pointerId); const dg = this.drag; this.pinch = 0;
     this.alt = e.altKey;
+    // a pinch ends with one finger still down: carry on turning from where that finger is, not from the pinch's middle
+    if (this.pointers.size === 1 && dg?.kind === 'pan') { const [f] = [...this.pointers.values()]; this.drag = { kind: 'orbit', sx: f.x, sy: f.y, lx: f.x, ly: f.y, moved: true }; return; }
     if (this.pointers.size) return; this.drag = null; this.lifted = null; this.syncZones();
     if (this.walk) { this.canvas.style.cursor = 'grab'; if (dg && !dg.moved && !cancelled) this.playWalk(); return; }
     this.canvas.style.cursor = useStore.getState().placing || useStore.getState().placingPoint ? 'crosshair' : '';
@@ -673,7 +679,7 @@ export class Engine {
     if (dg.kind === 'pan') { if (e.button === 2) { if (s.placing) s.setPlacing(null); if (s.placingPoint) s.setPlacingPoint(false); } return; }
     if (s.placingPoint) {
       const spot = this.spotAt(e);
-      if (spot) s.addPoint(spot); else s.say('Click inside a room, or close to a wall');
+      if (spot) s.addPoint(spot); else s.say(`${Tap} inside a room, or close to a wall`);
       return;
     }
     if (this.ghost) {

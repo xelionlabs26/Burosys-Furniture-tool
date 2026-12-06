@@ -25,15 +25,15 @@ export function BoqDialog({ boq, onClose }: { boq: DrawingBoq; onClose: () => vo
         <header><div><h2>Bill of quantities from your drawing</h2><p>{plural(t.pieces, 'desk, table and storage piece', 'desks, tables and storage pieces')} · {plural(t.chairs, 'chair')} drawn · {plural(t.seatsPlaced, 'chair')} placed</p></div><button className="x" onClick={onClose} aria-label="Close"><Icon name="close" /></button></header>
         <div className="boq-body">
           <p className="fine">This is what is drawn in <b>{boq.file}</b>, counted when the file was opened. Changes you make afterwards are in the quotation, not here.</p>
-          <table>
+          <table className="main">
             <thead><tr><th>Drawn in the layout</th><th>Size</th><th className="n">Qty</th><th className="n">Seats at each</th><th>Burosys product placed</th></tr></thead>
             <tbody>{named.map((l, i) => { const note = boqNote(l); return (
               <tr key={i} className={l.fit}>
                 <td><b>{BOQ_KINDS[l.kind]}</b>{l.block && <span>Block: {l.block}</span>}</td>
-                <td className="size">{boqSize(l)}</td>
-                <td className="n">{l.qty}</td>
-                <td className="n">{l.kind === 'chair' || !l.seats ? '–' : l.seats}</td>
-                <td><b>{boqPlaced(l)}</b>{note && <span>{note}</span>}</td>
+                <td className="size" data-label="Size">{boqSize(l)}</td>
+                <td className="n" data-label="Qty">{l.qty}</td>
+                <td className="n" data-label="Seats at each">{l.kind === 'chair' || !l.seats ? '–' : l.seats}</td>
+                <td data-label="Placed"><b>{boqPlaced(l)}</b>{note && <span>{note}</span>}</td>
               </tr>); })}</tbody>
           </table>
           <h3>Burosys products placed</h3>

@@ -8,6 +8,7 @@ import { useStore } from '../state/store.ts';
 import { Icon } from './icons.tsx';
 import { TeamChat } from './TeamChat.tsx';
 import { Wordmark } from './Wordmark.tsx';
+import { TOUCH } from '../device.ts';
 
 type Phase = { k: 'idle' } | { k: 'busy'; text: string } | { k: 'error'; text: string } | { k: 'choose'; plans: PlanChoice[]; pick: (i: number) => void }
   /** the plan is read, and waits while the visitor finishes the chat */
@@ -118,7 +119,7 @@ export function Start() {
             ) : (
               <>
                 <div className="drop-icon"><Icon name="upload" size={26} /></div>
-                <p className="drop-title">Drop your office floor plan here</p>
+                <p className="drop-title">{TOUCH ? 'Choose your office floor plan' : 'Drop your office floor plan here'}</p>
                 <p className="drop-sub">JPG, PNG, PDF, DXF or DWG · up to 40 MB</p>
                 <button className="btn primary" onClick={() => input.current?.click()}>Choose a file</button>
                 <input ref={input} type="file" hidden accept="image/*,.pdf,.dxf,.dwg,application/pdf" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void handle(f); }} />

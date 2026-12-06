@@ -12,7 +12,8 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   </head>
   <body>
-    <div id="root"></div>
+    <!-- shown until the app has loaded, so a slow connection does not see a blank page -->
+    <div id="root"><p style="margin:0;height:100%;display:grid;place-items:center;font:500 15px/1.4 system-ui,sans-serif;color:#757575;background:#fff">Loading the Burosys Space Planner…</p></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

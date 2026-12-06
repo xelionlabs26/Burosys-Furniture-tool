@@ -14,6 +14,7 @@ import { QuoteDialog } from './QuoteDialog.tsx';
 import { BoqDialog } from './BoqDialog.tsx';
 import { LookCard, TeamChat } from './TeamChat.tsx';
 import { Wordmark } from './Wordmark.tsx';
+import { isNarrow, Tap, tap, TOUCH } from '../device.ts';
 
 let engine: Engine | null = null;
 export const getEngine = () => engine;
@@ -78,7 +79,7 @@ function LayoutCheck() {
         {(list.length > 0 || ignored > 0) && <em>{open ? 'Hide' : 'Show'}</em>}
       </button>
       {open && <div className="lc-body">
-        <p className="hint">Planning guidance from Burosys: space behind seats, between rows, at doors and in walkways. Click an entry to see it.</p>
+        <p className="hint">Planning guidance from Burosys: space behind seats, between rows, at doors and in walkways. {Tap} an entry to see it.</p>
         {groups.map(g => (
           <div className="lc-group" key={g.r}>
             <button className="lc-title" aria-expanded={group === g.r} onClick={() => setGroup(group === g.r ? null : g.r)}><i className={g.list[0].severity} /><span>{RULE_TITLES[g.r]}</span><b>{g.list.length}</b></button>
@@ -135,7 +136,7 @@ function Dock({ onQuote, onBoq, onTeam }: { onQuote: () => void; onBoq: () => vo
   const selId = useStore(s => s.sel), selItem = design.items.find(i => i.id === selId);
   /** put a finish on the selected piece: on the first of its parts that comes in it */
   const applyToSelected = (id: string) => {
-    if (!selItem) { a.say('Drag it onto a piece, or select a piece first'); return; }
+    if (!selItem) { a.say(TOUCH ? 'Tap a piece in the 3D view first' : 'Drag it onto a piece, or select a piece first'); return; }
     const p = PRODUCT[selItem.sku], role = Object.keys(p.roles).find(k => p.roles[k].options.includes(id));
     if (role) a.setFinish(selItem.id, role, id); else a.say(`${p.name} does not come in ${FINISHES[id].name}`);
   };
@@ -192,7 +193,7 @@ function Dock({ onQuote, onBoq, onTeam }: { onQuote: () => void; onBoq: () => vo
           <LayoutCheck />
           <div className="search"><Icon name="search" size={16} /><input placeholder="Search furniture" value={q} onChange={e => setQ(e.target.value)} aria-label="Search furniture" />{q && <button onClick={() => setQ('')} aria-label="Clear search"><Icon name="close" size={14} /></button>}</div>
           {!q && <div className="chips">{CATEGORIES.filter(c => PRODUCTS.some(p => p.cat === c.id && !p.hidden)).map(c => <button key={c.id} className={cat === c.id ? 'on' : ''} onClick={() => setCat(c.id)}>{c.label}</button>)}</div>}
-          <p className="hint">{placing ? `Click in a room to place ${PRODUCT[placing].name}. R turns it, Esc finishes.` : 'Pick a piece, then click in a room to place it.'}</p>
+          <p className="hint">{placing ? (TOUCH ? `Tap in a room to place ${PRODUCT[placing].name}. Tap its picture again to stop.` : `Click in a room to place ${PRODUCT[placing].name}. R turns it, Esc finishes.`) : `Pick a piece, then ${tap} in a room to place it.`}</p>
           <div className="grid">
             {shown.map(p => (
               <button key={p.sku} className={'tile' + (placing === p.sku ? ' on' : '')} onClick={() => a.setPlacing(placing === p.sku ? null : p.sku)} onPointerEnter={() => prefetchModel(p.sku)} onPointerLeave={() => prefetchModel(null)} onFocus={() => prefetchModel(p.sku)} title={p.name}>
@@ -210,12 +211,12 @@ function Dock({ onQuote, onBoq, onTeam }: { onQuote: () => void; onBoq: () => vo
             <h3>Looks</h3>
             <p className="hint">One click sets the floors, wall paint and furniture colours of the whole office. You can still change any of them below.</p>
             <div className="looks small">{[...looks.suited, ...(allLooks ? looks.more : [])].map(s => <LookCard key={s.id} small style={s} on={profile.style === s.id} onPick={() => a.chooseStyle(s.id)} />)}</div>
-            <p className="picked">{!allLooks && looks.more.length > 0 && <button className="link" onClick={() => setAllLooks(true)}>Show all looks</button>}{!profile.industry && <button className="link" onClick={onTeam}>Suggest looks for my industry</button>}</p>
+            <p className="picked links">{!allLooks && looks.more.length > 0 && <button className="link" onClick={() => setAllLooks(true)}>Show all looks</button>}{!profile.industry && <button className="link" onClick={onTeam}>Suggest looks for my industry</button>}</p>
           </section>
-          <p className="hint">Drag a finish onto a floor, a wall or a piece of furniture. Or click a floor or a piece first, then click a finish.</p>
+          <p className="hint">{TOUCH ? 'Tap a floor or a piece in the 3D view, then tap a finish.' : 'Drag a finish onto a floor, a wall or a piece of furniture. Or click a floor or a piece first, then click a finish.'}</p>
           <section>
             <h3>Floors</h3>
-            <Swatches drag ids={finishesOf('floor').map(f => f.id)} value={room ? design.floors[room.id] : undefined} onPick={id => room ? a.setFloor(room.id, id) : a.say('Click a floor first, or drag this onto one')} />
+            <Swatches drag ids={finishesOf('floor').map(f => f.id)} value={room ? design.floors[room.id] : undefined} onPick={id => room ? a.setFloor(room.id, id) : a.say(TOUCH ? 'Tap a floor in the 3D view first' : 'Click a floor first, or drag this onto one')} />
             {room
               ? <><p className="picked">{room.name} · {FINISHES[design.floors[room.id]]?.name}</p><button className="link" onClick={() => a.setFloor(room.id, design.floors[room.id], true)}>Use this floor in every room</button></>
               : <p className="picked muted">No floor selected</p>}
@@ -232,7 +233,7 @@ function Dock({ onQuote, onBoq, onTeam }: { onQuote: () => void; onBoq: () => vo
               <div className="seg">{([[null, 'Wall'], ['glass', 'Glass'], ['gypsum', 'Gypsum']] as [WallKind | null, string][]).map(([k, n]) => <button key={n} className={(wall.kind ?? null) === k ? 'on' : ''} onClick={() => a.setWallKind(wall.id, k)}>{n}</button>)}</div>
               <p className="hint">{wall.kind ? `${WALL_KINDS[wall.kind].label}: ${WALL_KINDS[wall.kind].note.toLowerCase()}.` : 'A built wall, painted in the wall colour above.'}{wallMode !== 'up' ? ' The selected wall stands at full height; set the walls to “All up” in the View tab to keep them all up.' : ''}</p>
               {wall.kind === 'glass' && <><div className="rolehead"><span>Film on the glass</span></div><div className="seg">{(Object.entries(GLASS_FILMS) as [GlassFilm, string][]).map(([k, n]) => <button key={k} className={(wall.film ?? 'band') === k ? 'on' : ''} onClick={() => a.setWallKind(wall.id, 'glass', k)}>{n}</button>)}</div></>}
-            </> : <p className="picked muted">Click a wall to make it a glass or gypsum partition.</p>}
+            </> : <p className="picked muted">{Tap} a wall to make it a glass or gypsum partition.</p>}
           </section>
           <section>
             <h3>Furniture</h3>
@@ -293,7 +294,7 @@ function ItemCard() {
       const el = ref.current, p = PRODUCT[it.sku]; if (!el || !engine || !p) return;
       const cur = useStore.getState().design.items.find(i => i.id === it.id); if (!cur) return;
       const s = engine.project(cur.x, p.h * 0.6, cur.z), W = innerWidth, H = innerHeight, w = el.offsetWidth, h = el.offsetHeight;
-      if (W < 760) { el.style.transform = ''; return; }
+      if (isNarrow()) { el.style.transform = ''; return; }
       const left = s.x + 70 + w > W - 400 ? s.x - 70 - w : s.x + 70;
       el.style.transform = `translate(${Math.round(Math.max(12, Math.min(W - w - 12, left)))}px, ${Math.round(Math.max(12, Math.min(H - h - 84, s.y - h / 2)))}px)`;
     };
@@ -337,7 +338,7 @@ function PointCard() {
     if (!pt || !engine) return;
     const place = () => {
       const el = ref.current, cur = useStore.getState().design.points?.find(p => p.id === pt.id); if (!el || !engine || !cur) return;
-      if (innerWidth < 760) { el.style.transform = ''; return; }
+      if (isNarrow()) { el.style.transform = ''; return; }
       const s = engine.project(cur.x, cur.wall ? 0.3 : 0, cur.z), w = el.offsetWidth, h = el.offsetHeight;
       el.style.transform = `translate(${Math.round(Math.max(12, Math.min(innerWidth - w - 12, s.x + 36)))}px, ${Math.round(Math.max(12, Math.min(innerHeight - h - 84, s.y - h / 2)))}px)`;
     };
@@ -356,11 +357,18 @@ function PointCard() {
 /* ───────── toolbar ───────── */
 function Toolbar() {
   const canUndo = useStore(s => s.past.length > 0), canRedo = useStore(s => s.future.length > 0), wallMode = useStore(s => s.wallMode), snap = useStore(s => s.snap), rules = useStore(s => s.rules), placingPoint = useStore(s => s.placingPoint);
-  const a = useStore.getState(), [top, setTop] = useState(false);
-  const B = ({ icon, label, tip, on, off, onClick }: { icon: string; label: string; tip: string; on?: boolean; off?: boolean; onClick: () => void }) =>
-    <button className={'ib' + (on ? ' on' : '')} disabled={off} title={tip} aria-label={tip} onClick={onClick}><Icon name={icon} /><span>{label}</span></button>;
+  const a = useStore.getState(), [top, setTop] = useState(false), bar = useRef<HTMLDivElement>(null);
+  // when the toolbar is wider than the room it has, it scrolls sideways: fade its end so people see there is more
+  useEffect(() => {
+    const el = bar.current; if (!el) return;
+    const check = () => el.classList.toggle('more', el.scrollLeft + el.clientWidth < el.scrollWidth - 2);
+    check(); el.addEventListener('scroll', check, { passive: true }); addEventListener('resize', check);
+    return () => { el.removeEventListener('scroll', check); removeEventListener('resize', check); };
+  }, []);
+  const B = ({ icon, label, tip, on, off, cls, onClick }: { icon: string; label: string; tip: string; on?: boolean; off?: boolean; cls?: string; onClick: () => void }) =>
+    <button className={'ib' + (on ? ' on' : '') + (cls ? ' ' + cls : '')} disabled={off} title={tip} aria-label={tip} onClick={onClick}><Icon name={icon} /><span>{label}</span></button>;
   return (
-    <div className="toolbar card" role="toolbar" aria-label="View tools">
+    <div className="toolbar card" role="toolbar" aria-label="View tools" ref={bar}>
       <B icon="undo" label="Undo" tip="Undo (Ctrl+Z)" off={!canUndo} onClick={a.undo} />
       <B icon="redo" label="Redo" tip="Redo (Ctrl+Shift+Z)" off={!canRedo} onClick={a.redo} />
       <i />
@@ -369,9 +377,9 @@ function Toolbar() {
       <B icon="walls" label={wallMode === 'cut' ? 'Cut-away' : wallMode === 'up' ? 'Walls up' : 'Walls down'} tip={`Walls: ${wallMode === 'cut' ? 'cut-away' : wallMode === 'up' ? 'all up' : 'all down'} (click to change)`} onClick={() => a.setWallMode(wallMode === 'cut' ? 'up' : wallMode === 'up' ? 'down' : 'cut')} />
       <B icon="magnet" label={snap ? 'Snap on' : 'Snap off'} tip={snap ? 'Snapping on' : 'Snapping off'} on={snap} onClick={a.toggleSnap} />
       <B icon="ruler" label={rules ? 'Rules on' : 'Rules off'} tip={rules ? 'Planning rules on: space is kept behind seats, between rows and at doors' : 'Planning rules off'} on={rules} onClick={a.toggleRules} />
-      <B icon="cable" label="Cable point" tip="Mark where power and data come in: click the floor for a floor box, or close to a wall for a wall point" on={placingPoint} onClick={() => a.setPlacingPoint(!placingPoint)} />
+      <B icon="cable" label="Cable point" tip={`Mark where power and data come in: ${tap} the floor for a floor box, or close to a wall for a wall point`} on={placingPoint} onClick={() => a.setPlacingPoint(!placingPoint)} />
       <i />
-      <B icon="edit" label="Edit plan" tip="Edit floor plan" onClick={() => a.setStage('plan')} />
+      <B icon="edit" label="Edit plan" tip="Edit floor plan" cls="wide-only" onClick={() => a.setStage('plan')} />
       <B icon="walk" label="Walkthrough" tip="Walk through the office at eye level" onClick={() => { if (!engine?.startWalk()) a.say('Add some rooms first'); }} />
       <B icon="camera" label="Picture" tip="Save a picture" onClick={() => { if (!engine) return; const l = document.createElement('a'); l.download = 'burosys-office-plan.png'; l.href = engine.snapshot('image/png'); l.click(); a.say('Picture saved to your downloads'); }} />
     </div>
@@ -402,7 +410,7 @@ function WalkBar({ walk }: { walk: WalkState }) {
         <button className={'wb-rate' + (walk.rate !== 1 ? ' on' : '')} onClick={() => engine?.setWalkRate(walk.rate === 1 ? 2 : 1)} aria-label="Speed">{walk.rate}×</button>
         <button className="wb-exit" onClick={() => engine?.stopWalk()}><Icon name="close" size={16} />Exit</button>
       </div>
-      <p className="walk-hint">Drag to look around · click to pause · Esc to leave</p>
+      <p className="walk-hint">{TOUCH ? 'Drag to look around · tap to pause' : 'Drag to look around · click to pause · Esc to leave'}</p>
     </>
   );
 }
@@ -419,7 +427,7 @@ export function Studio() {
     if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__planner = { engine: e, store: useStore };
     // the panels leave room for the model; during a walkthrough the view takes the whole screen
     let full = false;
-    const inset = () => full ? e.setInset(0, 0) : innerWidth >= 760 ? e.setInset(392, 0) : e.setInset(0, Math.round(innerHeight * 0.5)); inset(); addEventListener('resize', inset);
+    const inset = () => full ? e.setInset(0, 0) : !isNarrow() ? e.setInset(392, 0) : e.setInset(0, Math.round(innerHeight * 0.5)); inset(); addEventListener('resize', inset);
     let was = false;
     const offWalk = e.onWalk(s => { if (s.active !== was) { was = s.active; full = s.active; inset(); } setWalk(prev => (prev && prev.active === s.active && prev.playing === s.playing && prev.room === s.room && prev.rate === s.rate && prev.total === s.total) ? prev : s); });
     setReady(true);
@@ -449,7 +457,7 @@ export function Studio() {
         onDrop={e => { const id = e.dataTransfer.getData(FINISH_DRAG); if (!id) return; e.preventDefault(); const msg = engine?.dropFinish(id, e.clientX, e.clientY); if (msg) useStore.getState().say(msg); }} />
       <div className="vignette" aria-hidden="true" />
       {ready && <>
-        {empty && !placing && <div className="coach card"><b>Your office in 3D</b><span>Drag to turn the view, scroll to zoom, right-drag to slide. Pick a piece on the right and click in a room to place it.</span></div>}
+        {empty && !placing && <div className="coach card"><b>Your office in 3D</b><span>{TOUCH ? 'Drag to turn the view, pinch to zoom, drag with two fingers to slide. Pick a piece on the right and tap in a room to place it.' : 'Drag to turn the view, scroll to zoom, right-drag to slide. Pick a piece on the right and click in a room to place it.'}</span></div>}
         <Toolbar />
         <RuleMarks />
         <PointCard />

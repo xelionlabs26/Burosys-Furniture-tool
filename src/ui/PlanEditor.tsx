@@ -9,6 +9,7 @@ import { useStore } from '../state/store.ts';
 import { Icon } from './icons.tsx';
 import { Wordmark } from './Wordmark.tsx';
 import { BoqDialog } from './BoqDialog.tsx';
+import { Tap, tap, TOUCH } from '../device.ts';
 
 type Tool = 'select' | 'room' | OpeningKind | 'scale' | 'measure';
 type Sel = { k: 'room'; id: string; ri: number } | { k: 'op'; id: string } | null;
@@ -52,6 +53,8 @@ export function PlanEditor() {
   const [real, setReal] = useState('');
   const [showItems, setShowItems] = useState(true);
   const wrap = useRef<HTMLDivElement>(null), gest = useRef<Gesture | null>(null), fitted = useRef(false);
+  /** fingers on the drawing, for pinch-zoom; the measurement as it was before the first finger came down */
+  const fingers = useRef(new Map<number, { x: number; y: number }>()), pinch = useRef<{ d: number; mx: number; my: number } | null>(null), measBefore = useRef(meas);
 
   // fit the drawing to the canvas once it has a size
   useEffect(() => {
@@ -89,8 +92,27 @@ export function PlanEditor() {
   const near = (v: number, list: number[]) => { let best = snapTo(v), d = 0.16; for (const c of list) { const dd = Math.abs(c - v); if (dd < d) { d = dd; best = c; } } return best; };
   const update = (id: string, ri: number, q: Rect) => ({ ...plan, rooms: plan.rooms.map(r => r.id === id ? { ...r, rects: r.rects.map((o, i) => i === ri ? q : o) } : r) });
 
+  /** two fingers zoom and slide the drawing; whatever the first finger started is dropped */
+  function pinchStart() {
+    const [a, b] = [...fingers.current.values()];
+    pinch.current = { d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+    gest.current = null; setDraft(null); setBox(null); setMeas(measBefore.current);
+  }
+  function pinchMove() {
+    const [a, b] = [...fingers.current.values()], p = pinch.current; if (!p || !b) return;
+    const d = Math.hypot(a.x - b.x, a.y - b.y), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, r = wrap.current!.getBoundingClientRect();
+    const f = p.d > 0 ? d / p.d : 1, cx = mx - r.left, cy = my - r.top;
+    setView(v => { const k = Math.min(400, Math.max(4, v.k * f)), g = k / v.k; return { k, ox: cx - (cx - (mx - p.mx) - v.ox) * g, oy: cy - (cy - (my - p.my) - v.oy) * g }; });
+    pinch.current = { d, mx, my };
+  }
   function down(e: React.PointerEvent) {
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    if (e.pointerType === 'touch') {
+      fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (fingers.current.size === 2) { pinchStart(); return; }
+      if (fingers.current.size > 2 || pinch.current) return;
+      measBefore.current = meas;
+    }
     const [x, z] = toM(e), t = e.target as SVGElement, pan = (): Gesture => ({ k: 'pan', sx: e.clientX, sy: e.clientY, ox: view.ox, oy: view.oy, moved: false });
     if (e.button !== 0) { gest.current = pan(); return; }
     if (tool === 'room') { gest.current = { k: 'draw', x0: near(x, edges().xs), z0: near(z, edges().zs) }; return; }
@@ -98,7 +120,7 @@ export function PlanEditor() {
     if (tool === 'measure') { setMeas(m => !m || m.b ? { a: catchPoint(x, z) } : { ...m, b: catchPoint(x, z, m.a) }); return; }
     if (tool !== 'select') {
       const hit = nearestWall(walls, x, z, 0.7);
-      if (!hit) { say('Click on a wall to place it'); return; }
+      if (!hit) { say(`${Tap} on a wall to place it`); return; }
       const len = hit.seg.a1 - hit.seg.a0, open = tool === 'open';
       if (open && hit.seg.ext) { say('Outer walls stay. Use this on a wall between two rooms'); return; }
       const o = { id: uid('o'), kind: tool, hz: hit.seg.hz, c: hit.seg.c, u: open ? (hit.seg.a0 + hit.seg.a1) / 2 : snapTo(hit.u), w: open ? len : Math.min(OPENING_KINDS[tool].width, len - 0.5) };
@@ -112,6 +134,7 @@ export function PlanEditor() {
     gest.current = pan();
   }
   function move(e: React.PointerEvent) {
+    if (fingers.current.has(e.pointerId)) { fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pinch.current) { pinchMove(); return; } }
     const g = gest.current, [x, z] = toM(e); setHover({ x, z });
     if (!g) return;
     if (g.k === 'pan') { if (Math.hypot(e.clientX - g.sx, e.clientY - g.sy) > 3) g.moved = true; setView(v => ({ ...v, ox: g.ox + e.clientX - g.sx, oy: g.oy + e.clientY - g.sy })); return; }
@@ -137,7 +160,9 @@ export function PlanEditor() {
     }
     setDraft(update(g.id, g.ri, q));
   }
-  function up() {
+  function up(e: React.PointerEvent) {
+    fingers.current.delete(e.pointerId);
+    if (pinch.current) { if (!fingers.current.size) pinch.current = null; return; }
     const g = gest.current; gest.current = null;
     if (g?.k === 'draw') {
       if (box && box[2] - box[0] >= 0.8 && box[3] - box[1] >= 0.8) {
@@ -193,7 +218,7 @@ export function PlanEditor() {
   return (
     <div className="editor">
       <header className="ed-top">
-        <button className="btn ghost" onClick={() => { if (!plan.rooms.length || confirm('Leave this plan and start again?')) reset(); }}><Icon name="back" size={16} />Start over</button>
+        <button className="btn ghost" onClick={() => { if (!plan.rooms.length || confirm('Leave this plan and start again?')) reset(); }}><Icon name="back" size={16} /><span className="lbl">Start over</span></button>
         <div className="ed-title"><Wordmark small /><b>Check your floor plan</b><span className="muted">Step 1 of 3</span></div>
         <button className="btn primary" disabled={!plan.rooms.length} onClick={build}>Build 3D view<Icon name="arrow" size={16} /></button>
       </header>
@@ -204,20 +229,20 @@ export function PlanEditor() {
           <div className="tools">
             {TOOLS.map(t => <button key={t.id} className={'tool' + (tool === t.id ? ' on' : '')} title={t.tip} onClick={() => { setTool(t.id); setMeas(null); }}><Icon name={t.icon} size={18} /><span>{t.label}</span></button>)}
           </div>
-          <p className="hint">{TOOLS.find(t => t.id === tool)!.tip}. Scroll to zoom, drag empty space to pan.</p>
+          <p className="hint">{TOOLS.find(t => t.id === tool)!.tip.replace(/^Click/, Tap)}. {TOUCH ? 'Pinch to zoom' : 'Scroll to zoom'}, drag empty space to pan.</p>
           {tool === 'room' && <label className="field">Room type<select value={newType} onChange={e => setNewType(e.target.value as RoomType)}>{Object.entries(ROOM_TYPES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select></label>}
           {tool === 'scale' && (
             <div className="panel">
               <b>Set the scale</b>
-              <p className="muted">{!meas ? 'Click the first point, for example one end of a wall you know the length of.' : !meas.b ? 'Now click the second point.' : 'Enter the real distance between the two points.'}</p>
+              <p className="muted">{!meas ? `${Tap} the first point, for example one end of a wall you know the length of.` : !meas.b ? `Now ${tap} the second point.` : 'Enter the real distance between the two points.'}</p>
               {meas?.b && <><label className="field">Real distance (metres)<input autoFocus inputMode="decimal" value={real} onChange={e => setReal(e.target.value)} onKeyDown={e => e.key === 'Enter' && applyScale()} placeholder="e.g. 12.5" /></label><button className="btn primary" onClick={applyScale}>Apply scale</button></>}
             </div>
           )}
           {tool === 'measure' && (
             <div className="panel">
               <b>Measure a gap</b>
-              {meas?.b ? <p className="reading">{fmtLen(Math.hypot(meas.b[0] - meas.a[0], meas.b[1] - meas.a[1]))}</p> : <p className="muted">{!meas ? 'Click the first point. It catches wall faces and furniture edges.' : 'Now click the second point.'}</p>}
-              {meas?.b && <p className="muted">Click again to measure something else.</p>}
+              {meas?.b ? <p className="reading">{fmtLen(Math.hypot(meas.b[0] - meas.a[0], meas.b[1] - meas.a[1]))}</p> : <p className="muted">{!meas ? `${Tap} the first point. It catches wall faces and furniture edges.` : `Now ${tap} the second point.`}</p>}
+              {meas?.b && <p className="muted">{Tap} again to measure something else.</p>}
               <p className="muted">Burosys planning guide: {fmtLen(RULES.seatToWall)} behind a seat, {fmtLen(RULES.backToBack)} between back-to-back rows, {fmtLen(RULES.doorDepth)} clear at doors, {fmtLen(RULES.minGap)} for a walkway.</p>
             </div>
           )}
