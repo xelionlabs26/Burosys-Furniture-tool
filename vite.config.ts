@@ -102,5 +102,7 @@ function productModels(): Plugin {
 
 export default defineConfig({
   plugins: [react(), devApi(), productModels()],
-  build: { target: 'es2022', chunkSizeWarningLimit: 1200 },
+  // keepNames: the DWG reader (@node-projects/acad-ts) finds its DXF classes by class name, so a build
+  // that shortens class names cannot open any DWG. Before changing this, open a DWG in `npm run preview`.
+  build: { target: 'es2022', chunkSizeWarningLimit: 1200, rolldownOptions: { output: { keepNames: true } } },
 });
