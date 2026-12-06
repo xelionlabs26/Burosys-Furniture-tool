@@ -356,6 +356,11 @@ test('a DWG opens as the same drawing as its DXF: units, furniture, labels and c
   }
 });
 
+test('the production build keeps class names, which the DWG reader needs', () => {
+  // the library looks its DXF classes up by class name: a build that shortens names fails on every DWG ("X is not a DXF subclass")
+  assert.match(readFileSync(new URL('../vite.config.ts', import.meta.url), 'utf8'), /keepNames:\s*true/);
+});
+
 test('a file that only looks like a DWG is refused, not read as an empty drawing', async () => {
   await assert.rejects(dwgToDxf(new Uint8Array([...new TextEncoder().encode('AC1032'), ...new Array(200).fill(0)])));
 });
