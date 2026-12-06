@@ -146,6 +146,7 @@ a { color: inherit; }
 .sw:hover { transform: scale(1.08); }
 .sw.on { box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--ink); }
 .picked { font-size: 12.5px; color: var(--ink2); }
+.picked.links { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: var(--soft); border-radius: 10px; padding: 3px; }
 .seg button { height: 32px; border-radius: 8px; font-size: 13px; color: var(--ink2); }
 .seg button.on { background: #fff; color: var(--ink); font-weight: 500; box-shadow: 0 1px 3px rgba(0, 0, 0, .1); }
@@ -153,7 +154,9 @@ a { color: inherit; }
 .dock-foot { padding: 14px 16px 16px; border-top: 1px solid var(--line); display: grid; gap: 10px; background: rgba(255, 255, 255, .5); }
 .total { display: grid; } .total span { font-size: 12px; color: var(--ink3); } .total b { font-size: 24px; font-weight: 700; letter-spacing: -.02em; } .total small { font-size: 12px; color: var(--ink3); }
 
-.toolbar { position: absolute; left: 16px; bottom: 16px; display: flex; align-items: center; gap: 2px; padding: 6px; border-radius: 14px; }
+.toolbar { position: absolute; left: 16px; bottom: 16px; display: flex; align-items: center; gap: 2px; padding: 6px; border-radius: 14px; max-width: calc(100% - 424px); overflow-x: auto; scrollbar-width: none; }
+.toolbar::-webkit-scrollbar { display: none; }
+.toolbar.more { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); }
 .toolbar i { width: 1px; height: 34px; background: var(--line); margin: 0 4px; flex: none; }
 .ib { min-width: 58px; height: 50px; padding: 0 6px; border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--ink2); transition: background var(--t), color var(--t); flex: none; }
 .ib span { font-size: 11px; line-height: 1; white-space: nowrap; }
@@ -260,13 +263,14 @@ a { color: inherit; }
 .tick { width: 60px; height: 60px; border-radius: 50%; display: grid; place-items: center; background: rgba(61, 122, 86, .14); color: var(--ok); }
 
 @media (max-width: 900px) {
-  .start-body { grid-template-columns: 1fr; padding-top: 20px; }
+  .start-body { grid-template-columns: minmax(0, 1fr); padding-top: 20px; }
   .ed-body { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
   .ed-side { border-right: 0; border-bottom: 1px solid var(--line); max-height: 42vh; }
   .ed-title .muted, .ed-title .wordmark { display: none; }
   .quote-body { grid-template-columns: 1fr; } .lead { border-left: 0; border-top: 1px solid var(--line); }
 }
-@media (max-width: 759px) {
+/* narrow: the phone layout, panel under the 3D view. Keep the query the same as NARROW in src/device.ts */
+@media (max-width: 899px) and (orientation: portrait), (max-width: 599px) {
   .dock { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; height: 50dvh; }
   .kpis, .brandline, .total small { display: none; }
   .dock-top { position: absolute; right: 12px; top: 8px; z-index: 1; }
@@ -278,9 +282,11 @@ a { color: inherit; }
   .dock-foot { grid-template-columns: 1fr auto; align-items: center; padding: 10px 12px; }
   .total b { font-size: 19px; } .dock-foot .btn.big { height: 44px; padding: 0 14px; }
   .grid { grid-template-columns: repeat(3, 1fr); }
-  .toolbar { left: 8px; top: 8px; bottom: auto; max-width: calc(100vw - 16px); overflow-x: auto; }
+  .toolbar { left: 8px; top: 8px; bottom: auto; max-width: calc(100vw - 16px); }
   .coach { display: none; }
-  .item-card { left: 8px; right: 8px; top: 62px; width: auto; max-height: 40vh; overflow: auto; }
+  /* the card of a selected piece is a sheet over the panel, so the piece itself stays in view */
+  .item-card { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-height: calc(50dvh - 8px); overflow: auto; overscroll-behavior: contain; }
+  .tools { grid-template-columns: repeat(5, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
@@ -313,7 +319,7 @@ a { color: inherit; }
 .done .tick { animation: rise .4s cubic-bezier(.2, 1.4, .4, 1); }
 .start-copy > *, .start-card { animation: slide-up .6s cubic-bezier(.2, .8, .2, 1) backwards; }
 .start-copy > :nth-child(2) { animation-delay: .06s; } .start-copy > :nth-child(3) { animation-delay: .12s; } .start-card { animation-delay: .1s; }
-@media (max-width: 759px) { .focus { display: none; } .overview img { height: 170px; } }
+@media (max-width: 899px) and (orientation: portrait), (max-width: 599px) { .focus { display: none; } .overview img { height: 170px; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
 /* ── draggable finishes ── */
@@ -337,4 +343,54 @@ a { color: inherit; }
 .wb-exit { display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 999px; font-weight: 600; font-size: 13px; background: var(--soft); }
 .wb-exit:hover { background: rgba(0, 0, 0, .1); }
 .walk-hint { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); font-size: 11.5px; color: rgba(255, 255, 255, .85); text-shadow: 0 1px 3px rgba(0, 0, 0, .6); white-space: nowrap; pointer-events: none; }
-@media (max-width: 759px) { .wb-time { display: none; } .walk-bar { bottom: 30px; } }
+@media (max-width: 899px) and (orientation: portrait), (max-width: 599px) { .wb-time { display: none; } .walk-bar { bottom: 30px; } }
+
+/* ── smaller screens with the panel beside the view: tablets held sideways, phones held sideways ── */
+@media (max-width: 1199px) {
+  .ib { min-width: 48px; padding: 0 4px; } .ib span { font-size: 10.5px; }
+  .ib.wide-only { display: none; } /* Edit plan: the panel has the same button */
+}
+@media (max-height: 560px) and (orientation: landscape) {
+  .dock { top: 8px; right: 8px; bottom: 8px; }
+  .kpis, .focus, .brandline, .total small, .coach { display: none; }
+  .dock-head { padding-top: 10px; gap: 8px; } .dock-body { padding: 10px 12px; }
+  .tabs button { height: 34px; }
+  .dock-foot { grid-template-columns: 1fr auto; align-items: center; padding: 8px 12px; } .total b { font-size: 19px; } .dock-foot .btn.big { height: 42px; padding: 0 14px; }
+  .toolbar { left: 8px; bottom: 8px; max-width: calc(100% - 392px); } .ib { height: 44px; }
+  .item-card { max-height: calc(100dvh - 24px); overflow: auto; }
+}
+/* ── phones ── */
+@media (max-width: 520px) {
+  .start-alt { grid-template-columns: 1fr; }
+  .ed-top { padding: 8px 10px; gap: 8px; } .ed-top .btn { padding: 0 10px; }
+  .ed-top .lbl { display: none; }
+  .ed-title b { white-space: normal; font-size: 14px; line-height: 1.2; }
+  /* the quotation table must fit the screen: a smaller picture, tighter cells */
+  .lines, .lead { padding-left: 14px; padding-right: 14px; }
+  .lines th, .lines td { padding-left: 3px; padding-right: 3px; }
+  .lines td.pic { width: 46px; padding-right: 4px; } .lines td.pic img, .lines td.pic .ph { width: 42px; height: 32px; }
+  .quote header { padding: 14px 14px 12px; }
+}
+/* the bill of quantities on a phone: each line of the drawing is a small card instead of a wide table row */
+@media (max-width: 600px) {
+  .boq-body { padding: 12px 14px 16px; }
+  .boq table.main thead { display: none; }
+  .boq table.main tr { display: block; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .boq table.main td { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 12px; padding: 2px 0; border: 0; text-align: right !important; }
+  .boq table.main td::before { content: attr(data-label); color: var(--ink3); font-size: 12px; text-align: left; }
+  .boq table.main td > b, .boq table.main td > span { grid-column: 2; }
+  .boq table.main td:first-child { display: block; text-align: left !important; } .boq table.main td:first-child::before { content: none; }
+  .boq footer { flex-wrap: wrap; } .boq footer .btn { flex: 1; }
+}
+/* ── fingers: bigger targets, and inputs at 16 px so phones do not zoom in when one is touched ── */
+@media (pointer: coarse) {
+  .chips button { height: 36px; padding: 0 13px; }
+  .x { width: 38px; height: 38px; }
+  .sw { width: 34px; height: 34px; } .item-card .sw { width: 32px; height: 32px; } .swatches { gap: 9px; }
+  .seg button { height: 38px; }
+  .tabs button { height: 42px; }
+  .acts button { padding: 10px 0; }
+  .field input, .field select, .field textarea, .search input, .siteform input, .linkrow input, .focus select { font-size: 16px; }
+  .zoomer button { width: 44px; height: 44px; }
+  .link, .linkish { padding: 4px 0; }
+}

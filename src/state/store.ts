@@ -7,6 +7,7 @@ import { samplePlan } from '../model/planTools.ts';
 import { pointsInRooms, type PointSpot } from '../model/points.ts';
 import { ROOM_TYPES, uid, type Design, type DrawingBoq, type GlassFilm, type Item, type Plan, type Profile, type WallKind, type WallMode } from '../model/types.ts';
 import { deriveWalls, orphanPartitions, roomAt, withWallKind, type WallSeg } from '../model/walls.ts';
+import { TOUCH } from '../device.ts';
 
 export interface Background { url: string; wPx: number; hPx: number; mPerPx: number; name: string; scaleKnown: boolean }
 export type Stage = 'start' | 'plan' | 'studio';
@@ -183,7 +184,7 @@ export const useStore = create<State>((set, get) => {
     selectRoom: id => set({ ...NONE, selRoom: id, placing: get().placing, placingPoint: get().placingPoint }),
     selectWall: id => set({ ...NONE, selWall: id }),
     selectPoint: id => set({ ...NONE, selPoint: id }),
-    setPlacingPoint: on => { set({ ...NONE, placingPoint: on }); if (on) get().say('Click the floor for a floor box, or close to a wall for a wall point. Esc finishes.'); },
+    setPlacingPoint: on => { set({ ...NONE, placingPoint: on }); if (on) get().say(TOUCH ? 'Tap the floor for a floor box, or near a wall for a wall point. Tap Cable point again to finish.' : 'Click the floor for a floor box, or close to a wall for a wall point. Esc finishes.'); },
     setWallKind: (segId, kind, film) => {
       const seg = wallsOf(get().design.plan).find(w => w.id === segId); if (!seg) return;
       edit(d => ({ ...d, plan: withWallKind(d.plan, seg, kind, film) }));
