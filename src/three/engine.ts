@@ -18,6 +18,8 @@ import { buildItem, disposeItem, loadModels, onModelLoaded } from './models.ts';
 import { LensPass, warmEnvironment } from './post.ts';
 import { buildShell, PLINTH, type Shell } from './shell.ts';
 import { PointLayer } from './points.ts';
+import { CableLayer } from './cables.ts';
+import { cableRuns } from '../model/cables.ts';
 import { planTour, poseAt, type Tour } from './walkthrough.ts';
 import { ZoneLayer, type FloorZone } from './zones.ts';
 import { Tap } from '../device.ts';
@@ -94,6 +96,9 @@ export class Engine {
   private zones = new ZoneLayer();
   private points = new PointLayer();
   private pointsOf: { list?: CablePoint[]; sel?: string | null } = {};
+  /** the animated cable runs from the points to the desks, rebuilt when points, furniture or rooms change */
+  private cables = new CableLayer();
+  private cablesOf: { points?: unknown; items?: unknown; plan?: unknown; focus?: string | null } = {};
   /** a bright line along the foot of the selected wall */
   private wallMark = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: ACCENT }));
   private zoneKey = '';
@@ -127,7 +132,7 @@ export class Engine {
     this.sun.castShadow = true; this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.035; this.sun.shadow.radius = 5;
     this.fill.position.set(-14, 16, 18);
     this.ground.rotation.x = -Math.PI / 2; this.ground.position.y = -PLINTH; this.ground.receiveShadow = true;
-    this.scene.add(this.sun, this.sun.target, this.hemi, this.fill, this.ground, this.itemsG, this.roomLights, this.zones.group, this.points.group, this.wallMark);
+    this.scene.add(this.sun, this.sun.target, this.hemi, this.fill, this.ground, this.itemsG, this.roomLights, this.zones.group, this.points.group, this.cables.group, this.wallMark);
     this.wallMark.visible = false;
 
     // scene with soft contact shadows → soft focus and grade → glow round bright lights → anti-aliasing → screen
@@ -431,6 +436,11 @@ export class Engine {
     this.canvas.style.cursor = s.placing || s.placingPoint ? 'crosshair' : '';
     if (this.pointsOf.list !== d.points || this.pointsOf.sel !== s.selPoint) { this.pointsOf = { list: d.points, sel: s.selPoint }; this.points.set(d.points ?? [], s.selPoint); }
     if (!s.placingPoint) this.points.ghost(null);
+    this.cables.group.visible = s.cables || s.placingPoint || !!s.selPoint;
+    const c = this.cablesOf;
+    if (this.cables.group.visible && (c.points !== d.points || c.items !== d.items || c.plan !== d.plan || c.focus !== s.selPoint)) {
+      this.cablesOf = { points: d.points, items: d.items, plan: d.plan, focus: s.selPoint }; this.cables.set(cableRuns(d), s.selPoint);
+    }
     this.syncWallMark();
     this.syncZones();
     this.dirty = true;
@@ -721,6 +731,7 @@ export class Engine {
     if (!moving && this.introPlaying) { this.intro = this.introPlaying = false; this.camRate = 11; }
     let animating = false;
     for (const t of [...this.tweens]) { if (t(dt)) animating = true; else this.tweens.delete(t); }
+    if (this.cables.tick(dt)) animating = true;
     if ((moving || this.dirty || animating || this.fades.size) && this.updateFades(dt)) animating = true;
     if (!moving && !this.dirty && !animating && !this.wallsMoving) return;
     this.placeCamera();

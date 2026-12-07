@@ -91,3 +91,32 @@ test('a partition can stop below the ceiling, keeps its height through changes, 
   // a height at or above the ceiling is just a full-height partition
   p = withWallKind(p, between(p), 'glass', undefined, 3.2); assert.equal(between(p).top, undefined);
 });
+
+test('cable runs: each desk is fed from its nearest point in the same room, along the floor and up into the desk', async () => {
+  const { cableRuns, CABLE_Y } = await import('../src/model/cables.ts');
+  const d = {
+    plan: plan(),
+    items: [
+      { id: 'w1', sku: 'flexi-linear-2', x: 3, z: 2, r: 0, fin: {} },
+      { id: 'w2', sku: 'flexi-linear-2', x: 7, z: 6, r: 0, fin: {} },
+      { id: 'c1', sku: 'loop-cabin', x: 12, z: 6, r: 0, fin: {} },
+      { id: 'ch', sku: 'echo', x: 3, z: 3, r: 0, fin: {} },
+    ],
+    // a floor box in the office, and a wall point in the cabin facing into it (−x)
+    points: [{ id: 'f', x: 4, z: 4 }, { id: 'w', x: 13.95, z: 2, wall: true, r: -Math.PI / 2 }],
+  } as unknown as Design;
+  const runs = cableRuns(d), by = new Map(runs.map(r => [r.item, r]));
+  assert.deepEqual([...by.keys()].sort(), ['c1', 'w1', 'w2'], 'desks and tables, not chairs');
+  // the cabin's own wall point feeds the cabin table, though the office floor box is nearer as the crow flies
+  assert.equal(by.get('w1')!.point, 'f'); assert.equal(by.get('w2')!.point, 'f'); assert.equal(by.get('c1')!.point, 'w');
+  for (const r of runs) {
+    // every leg is straight along one axis, and the run ends up inside the desk
+    for (let i = 1; i < r.path.length; i++) assert.equal(r.path[i].filter((v, k) => Math.abs(v - r.path[i - 1][k]) > 1e-9).length, 1);
+    const end = r.path[r.path.length - 1], it = d.items.find(i => i.id === r.item)!;
+    near(end[0], it.x); near(end[2], it.z); assert.ok(end[1] > 0.5);
+    assert.ok(r.path.slice(0, -1).some(p => p[1] === CABLE_Y), 'runs along the floor');
+  }
+  // the wall point's cable first comes down its stem
+  assert.ok(by.get('c1')!.path[0][1] > by.get('c1')!.path[1][1]);
+  assert.deepEqual(cableRuns({ ...d, points: [] }), []);
+});

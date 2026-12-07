@@ -41,6 +41,8 @@ interface State {
   snap: boolean;
   /** planning rules on: clearances behind seats, between back-to-back rows and at doors are kept */
   rules: boolean;
+  /** the cable runs from the red points to the desks are shown (also while a point is placed or selected) */
+  cables: boolean;
   chairSku: string;
   toast: { text: string; n: number } | null;
   past: string[];
@@ -77,6 +79,7 @@ interface State {
   setWallMode(m: WallMode): void;
   toggleSnap(): void;
   toggleRules(): void;
+  toggleCables(): void;
   /** hide one layout-check entry for good (or bring them all back) */
   ignoreCheck(key: string | null): void;
 
@@ -132,7 +135,7 @@ export const useStore = create<State>((set, get) => {
   return {
     stage: saved ? saved.stage : 'start',
     design: saved ? saved.design : { ...emptyDesign(), profile: loadProfile() },
-    bg: null, planNote: null, sel: null, selRoom: null, selWall: null, selPoint: null, placing: null, placingPoint: false, wallMode: 'cut', snap: true, rules: true, chairSku: 'echo', toast: null, past: [], future: [],
+    bg: null, planNote: null, sel: null, selRoom: null, selWall: null, selPoint: null, placing: null, placingPoint: false, wallMode: 'cut', snap: true, rules: true, cables: false, chairSku: 'echo', toast: null, past: [], future: [],
 
     setStage: stage => { set({ stage, ...NONE }); save(); },
     say: text => set(s => ({ toast: { text, n: (s.toast?.n ?? 0) + 1 } })),
@@ -185,6 +188,7 @@ export const useStore = create<State>((set, get) => {
     setPlacing: sku => { set({ ...NONE, placing: sku }); if (sku && PRODUCT[sku].tuck) set({ chairSku: sku }); },
     setWallMode: wallMode => set({ wallMode }),
     toggleSnap: () => set(s => ({ snap: !s.snap })),
+    toggleCables: () => set(s => ({ cables: !s.cables })),
     toggleRules: () => { set(s => ({ rules: !s.rules })); get().say(get().rules ? 'Planning rules on' : 'Planning rules off: pieces can go anywhere'); },
     ignoreCheck: key => edit(d => ({ ...d, ignoredChecks: key ? [...new Set([...(d.ignoredChecks ?? []), key])] : [] }), false),
 
