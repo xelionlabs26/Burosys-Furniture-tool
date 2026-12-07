@@ -4,7 +4,6 @@
   "outputDirectory": "dist",
   "functions": {
     "api/parse-plan.ts": { "maxDuration": 60 },
-    "api/quotes.ts": { "maxDuration": 30 },
-    "api/chat-reply.ts": { "maxDuration": 30 }
+    "api/quotes.ts": { "maxDuration": 30 }
   }
 }

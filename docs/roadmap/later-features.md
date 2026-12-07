@@ -38,8 +38,8 @@ While a plan is being read (1–2 minutes once furniture detection on images is 
 - **Guard rails:** each industry lists its allowed accent families; legal and finance exclude pink, yellow and bright blue.
 - **Pictures:** render the sample office in each look with a dev script like `tools/make-thumbs.mjs` into `public/styles/<id>.webp`.
 
-### Phase 2: personal replies with AI (built 7 Dec 2026)
-**As built:** `api/chat-reply.ts` and `src/ui/aiReply.ts`. One reply, only when a website is given (without one, the AI has nothing to add to the script). It uses the plan reader's key and model family at low effort, returns a reply and a look id from the offered looks, and is dropped if it has a link or talks money. Logo colours are not read (theme colour only). The plan below is kept for reference.
+### Phase 2: personal replies with AI (dropped 7 Dec 2026)
+**Not built:** the chat stays scripted questions, with no AI (Nitish, 7 Dec). The plan below is kept for reference only.
 
 - **Endpoint:** `/api/chat-reply`, using a fast Claude model and a short system prompt in Burosys's voice.
 - **What it sends:** only the industry, the motive and a website summary. **Never** name, phone or email. Rate-limited.

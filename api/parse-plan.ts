@@ -60,7 +60,7 @@ If the image is not a floor plan, set is_floor_plan to false, return empty rooms
 /*
  * Protection against abuse (each plan is a paid call): POST with JSON only, from our own pages only
  * (Origin; more sites in ALLOWED_ORIGINS), 8 plans per visitor in 10 minutes and a cap per hour
- * (PLAN_MAX_PER_HOUR, 60 by default). The same guards are in chat-reply.ts; each function is built by itself.
+ * (PLAN_MAX_PER_HOUR, 60 by default).
  */
 const one = (v: string | string[] | undefined) => String(Array.isArray(v) ? v[0] : v ?? '').split(',')[0].trim().toLowerCase();
 function fromOurSite(h: Record<string, string | string[] | undefined>): boolean {
