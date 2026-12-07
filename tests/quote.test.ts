@@ -139,7 +139,7 @@ test('saving a quotation: the design comes back by its id, the lead is listed on
     const rows = csv.text.trim().split('\r\n'); assert.equal(rows.length, 2);
     assert.ok(rows[1].includes(number)); assert.ok(rows[1].includes('Asha Rao')); assert.ok(rows[1].includes('+91 98765 43210')); assert.ok(rows[1].includes(`https://planner.test/?d=${id}`));
     assert.ok(rows[1].includes(`"'=HYPERLINK`), 'a note that starts like a formula is written as text');
-    assert.ok(rows[0].includes('Industry,Behind the move,Website,Look,Open the design')); assert.ok(rows[1].includes('Legal & consulting,Growing the team,example.com,Corporate Classic,https://planner.test'));
+    assert.ok(rows[0].includes('Industry,Behind the move,Team size,How they work,Spaces that matter,Moving in,Website,Look,Open the design')); assert.ok(rows[1].includes('Legal & consulting,Growing the team,,,,,example.com,Corporate Classic,https://planner.test'));
     assert.equal((await api('GET', '/api/quotes?leads=csv', undefined, { 'x-leads-key': 'a-long-test-key' })).status, 200);
 
     // without a key set up the list cannot be read at all

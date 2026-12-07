@@ -20,6 +20,7 @@ While a plan is being read (1–2 minutes once furniture detection on images is 
   2. **Industry chips:** Technology, Finance & banking, Legal & consulting, Marketing & media, D2C & retail, Trading & manufacturing, Healthcare, Education, Other.
   3. **A warm reply** from a template per industry, one or two sentences, e.g. Technology: "Tech teams grow fast, so we'll leave room to add desks later."
   4. **"What's behind the move?"** chips: Growing the team / Same team, better space / Bringing teams together. This is where "it seems you're expanding" comes from.
+  4b. **Added 7 Dec** (Nitish chose the set of seven): team size, how the team works, the spaces that matter most (pick any), when they move in. The website moved to the end.
   5. **Website** (optional): "Share your website and we'll match your brand colours." Phase 2 only (see below); in phase 1 it is just stored.
   6. **Styles:** 3–4 looks suited to the industry, with pictures, plus "Show all". The chosen look sets the default finishes when the 3D view opens: floor per room type, wall paint, desk tops, frames, fabrics.
   7. **While still waiting:** "Discover our range" (catalogue cards with collection names), and "Recent Burosys projects" once the client sends pictures (open question Q9).

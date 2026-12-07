@@ -90,6 +90,48 @@ export const MOTIVES: { id: string; label: string; reply: string }[] = [
 ];
 export const MOTIVE: Record<string, (typeof MOTIVES)[number]> = Object.fromEntries(MOTIVES.map(m => [m.id, m]));
 
+/** An answer to one of the chat's questions: the chip's label and the short reply it gets. */
+export interface Choice { id: string; label: string; reply: string }
+const table = (list: Choice[]): Record<string, Choice> => Object.fromEntries(list.map(c => [c.id, c]));
+
+export const TEAM_SIZES: Choice[] = [
+  { id: '1-10', label: '1–10', reply: 'A small team. We will make every square metre work hard.' },
+  { id: '11-25', label: '11–25', reply: 'A team that size fits well on one floor, with room to meet.' },
+  { id: '26-50', label: '26–50', reply: 'At that size, good zones for focus and for meetings make a real difference.' },
+  { id: '51-100', label: '51–100', reply: 'A big team. Clear walkways and enough meeting rooms will matter.' },
+  { id: '100+', label: '100+', reply: 'A large office. Burosys fits out floors like this often.' },
+];
+export const WORK_STYLES: Choice[] = [
+  { id: 'desks', label: 'At their own desks', reply: 'Then good desks and chairs come first. Everyone gets a proper place to work.' },
+  { id: 'mixed', label: 'A mix of desks and meetings', reply: 'A good balance. We will keep meeting rooms close to the desks.' },
+  { id: 'meetings', label: 'Mostly in meetings', reply: 'Then meeting rooms and quiet places to talk come first.' },
+  { id: 'hybrid', label: 'Hybrid, some days from home', reply: 'With people in on different days, shared desks and good meeting rooms go a long way.' },
+];
+/** the spaces a team cares about most; any number can be picked */
+export const SPACES: Choice[] = [
+  { id: 'cabins', label: 'Private cabins', reply: 'cabins' },
+  { id: 'meeting', label: 'Meeting rooms', reply: 'meeting rooms' },
+  { id: 'workstations', label: 'Open workstations', reply: 'workstations' },
+  { id: 'breakout', label: 'Breakout and lounge', reply: 'breakout areas' },
+  { id: 'pantry', label: 'Pantry', reply: 'pantry' },
+  { id: 'reception', label: 'Reception', reply: 'reception' },
+];
+export const MOVE_TIMES: Choice[] = [
+  { id: 'month', label: 'Within a month', reply: 'That is soon. Our team can help you move quickly.' },
+  { id: '1-3', label: 'In 1–3 months', reply: 'Good timing. That is enough time to plan it well.' },
+  { id: '3-6', label: 'In 3–6 months', reply: 'Plenty of time to try a few layouts and looks.' },
+  { id: 'exploring', label: 'Just exploring', reply: 'No rush. Try as many layouts as you like.' },
+];
+export const TEAM_SIZE = table(TEAM_SIZES), WORK_STYLE = table(WORK_STYLES), SPACE = table(SPACES), MOVE_TIME = table(MOVE_TIMES);
+
+/** the reply to the spaces picked: "We will plan the cabins and meeting rooms with extra care." */
+export function spacesReply(ids: string[]): string {
+  const names = ids.flatMap(id => (Object.hasOwn(SPACE, id) ? [SPACE[id].reply] : []));
+  if (!names.length) return '';
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  return `We will plan the ${list} with extra care.`;
+}
+
 /** the looks for an industry: those that suit it first, then the others it may still have; looks with a finish it avoids are left out */
 export function stylesFor(industry?: string): { suited: Style[]; more: Style[] } {
   const ind = industry ? INDUSTRY[industry] : undefined;
@@ -126,8 +168,10 @@ export function applyStyle(d: Design, id: string): Design {
   return { ...d, items, floors: Object.fromEntries(d.plan.rooms.map(r => [r.id, s.floors[r.type]])), wallFinish: s.wall, profile: { ...d.profile, style: id } };
 }
 
-/** the profile in a few words for the quotation: "A technology team · Warm Minimal look" */
+/** the profile in a few words for the quotation: "A technology team of 26–50 · Warm Minimal look" */
 export function profileLine(p: Profile | undefined): string {
   const team = p?.industry && p.industry !== 'other' ? INDUSTRY[p.industry]?.team : '', look = p?.style ? STYLE[p.style]?.name : '';
-  return [team ? team[0].toUpperCase() + team.slice(1) : '', look ? `${look} look` : ''].filter(Boolean).join(' · ');
+  const size = p?.size && Object.hasOwn(TEAM_SIZE, p.size) ? TEAM_SIZE[p.size].label : '';
+  const who = team ? team[0].toUpperCase() + team.slice(1) + (size ? ` of ${size}` : '') : size ? `A team of ${size}` : '';
+  return [who, look ? `${look} look` : ''].filter(Boolean).join(' · ');
 }

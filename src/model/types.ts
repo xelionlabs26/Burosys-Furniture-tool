@@ -81,6 +81,11 @@ export interface Profile {
   /** ids from `src/catalog/styles.ts`: INDUSTRIES, MOTIVES, STYLES */
   industry?: string;
   motive?: string;
+  /** ids from TEAM_SIZES, WORK_STYLES, SPACES and MOVE_TIMES in `styles.ts` */
+  size?: string;
+  work?: string;
+  spaces?: string[];
+  when?: string;
   /** the company's website, as typed */
   website?: string;
   style?: string;

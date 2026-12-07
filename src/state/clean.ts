@@ -1,6 +1,6 @@
 import { FINISHES } from '../catalog/finishes.ts';
 import { cadProduct } from '../catalog/products.ts';
-import { INDUSTRY, MOTIVE, STYLE } from '../catalog/styles.ts';
+import { INDUSTRY, MOTIVE, MOVE_TIME, SPACE, STYLE, TEAM_SIZE, WORK_STYLE } from '../catalog/styles.ts';
 import { GLASS_FILMS, OPENING_KINDS, ROOM_TYPES, WALL_KINDS, uid } from '../model/types.ts';
 import type { BoqLine, CablePoint, Design, DrawingBoq, Item, Opening, Partition, Plan, Profile, Rect, Room } from '../model/types.ts';
 import { BOQ_KINDS } from '../quote/boq.ts';
@@ -91,6 +91,10 @@ export function cleanProfile(v: unknown): Profile | undefined {
   const p: Profile = {};
   if (key(INDUSTRY, v.industry)) p.industry = v.industry;
   if (key(MOTIVE, v.motive)) p.motive = v.motive;
+  if (key(TEAM_SIZE, v.size)) p.size = v.size;
+  if (key(WORK_STYLE, v.work)) p.work = v.work;
+  const spaces = [...new Set(list(v.spaces, 20).filter((s): s is string => key(SPACE, s)))]; if (spaces.length) p.spaces = spaces;
+  if (key(MOVE_TIME, v.when)) p.when = v.when;
   if (key(STYLE, v.style)) p.style = v.style;
   const site = str(v.website, 200); if (site) p.website = site;
   if (v.skipped === true) p.skipped = true;

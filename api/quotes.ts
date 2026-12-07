@@ -78,8 +78,9 @@ const Summary = z.object({
   total: z.number().min(0).max(1e12), seats: z.number().int().min(0).max(1e5), pieces: z.number().int().min(0).max(1e5), area: z.number().min(0).max(1e6), onRequest: z.number().int().min(0).max(1e5),
   lines: z.array(z.object({ name: S(120), qty: z.number().int().min(1).max(1e5) })).max(300),
 });
-/** what the customer said about their team, in words: industry, what is behind the move, website, the look chosen */
-const About = z.object({ industry: S(60).optional(), motive: S(60).optional(), website: S(120).optional(), look: S(60).optional() });
+/** what the customer said about their team, in words: industry, what is behind the move, team size, how they work, the spaces that matter, when they move, website, the look chosen */
+const About = z.object({ industry: S(60).optional(), motive: S(60).optional(), size: S(30).optional(), work: S(60).optional(), spaces: S(200).optional(), when: S(40).optional(), website: S(120).optional(), look: S(60).optional() });
+const ABOUT: [keyof z.infer<typeof About>, string][] = [['industry', 'Industry'], ['motive', 'Behind the move'], ['size', 'Team size'], ['work', 'How they work'], ['spaces', 'Spaces that matter'], ['when', 'Moving in'], ['website', 'Website'], ['look', 'Look']];
 const Body = z.object({ number: z.string().regex(/^BQ-\d{6}-[A-Z0-9]{4}$/), design: Design, lead: Lead, summary: Summary, about: About.optional() });
 
 // one browser saves a handful of quotations in an hour, not hundreds (per server instance: a first line of defence only)
@@ -115,7 +116,7 @@ async function alertSales(lead: z.infer<typeof Lead>, s: z.infer<typeof Summary>
     `Total before GST: ${inr(s.total)}${s.onRequest ? ` (+ ${s.onRequest} item${s.onRequest === 1 ? '' : 's'} on request)` : ''}`,
     `${s.seats} seats, ${s.pieces} pieces, ${Math.round(s.area)} sq m`,
     ...s.lines.slice(0, 30).map(l => `  ${l.qty} × ${l.name}`), ...(s.lines.length > 30 ? [`  and ${s.lines.length - 30} more`] : []),
-    ...(about && Object.values(about).some(Boolean) ? ['', ...(about.industry ? [`Industry: ${about.industry}`] : []), ...(about.motive ? [`Behind the move: ${about.motive}`] : []), ...(about.website ? [`Website: ${about.website}`] : []), ...(about.look ? [`Look: ${about.look}`] : [])] : []),
+    ...(about && Object.values(about).some(Boolean) ? ['', ...ABOUT.flatMap(([k, name]) => (about[k] ? [`${name}: ${about[k]}`] : []))] : []),
     '', `Open the design: ${link}`,
   ].join('\n');
   try {
@@ -154,10 +155,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const names = (await listNames('leads/')).filter(n => n.endsWith('.json')).sort().reverse().slice(0, 5000), leads: Record<string, unknown>[] = [];
       for (let i = 0; i < names.length; i += 25) leads.push(...(await Promise.all(names.slice(i, i + 25).map(n => getJson(n).catch(() => null)))).filter((l): l is Record<string, unknown> => !!l && typeof l === 'object'));
       const site = siteOf(req);
-      const rows = [['Date (India time)', 'Quotation', 'Name', 'Company', 'City', 'Phone', 'Email', 'May send offers', 'Total incl. GST (INR)', 'Seats', 'Pieces', 'Floor area (sq m)', 'Pieces on request', 'Items', 'Note', 'Industry', 'Behind the move', 'Website', 'Look', 'Open the design'],
+      const rows = [['Date (India time)', 'Quotation', 'Name', 'Company', 'City', 'Phone', 'Email', 'May send offers', 'Total incl. GST (INR)', 'Seats', 'Pieces', 'Floor area (sq m)', 'Pieces on request', 'Items', 'Note', ...ABOUT.map(([, name]) => name), 'Open the design'],
         ...leads.map(l => [istTime(l.created), l.number, l.name, l.company, l.city, phoneOut(l.phone), l.email, l.offers ? 'Yes' : 'No', l.total, l.seats, l.pieces, typeof l.area === 'number' ? Math.round(l.area) : '', l.onRequest,
           Array.isArray(l.lines) ? (l.lines as { name: string; qty: number }[]).map(x => `${x.qty} × ${x.name}`).join('; ') : '', l.notes,
-          ...(a => [a.industry, a.motive, a.website, a.look])((l.about ?? {}) as Record<string, unknown>), l.id ? `${site}/?d=${l.id}` : ''])];
+          ...(a => ABOUT.map(([k]) => a[k]))((l.about ?? {}) as Record<string, unknown>), l.id ? `${site}/?d=${l.id}` : ''])];
       res.setHeader('content-type', 'text/csv; charset=utf-8'); res.setHeader('content-disposition', `attachment; filename="burosys-leads-${new Date().toISOString().slice(0, 10)}.csv"`);
       res.statusCode = 200; res.end('﻿' + rows.map(r => r.map(cell).join(',')).join('\r\n') + '\r\n'); return;
     }
