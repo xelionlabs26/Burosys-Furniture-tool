@@ -53,7 +53,7 @@ const Design = z.object({
     height: z.number().min(2).max(8),
     rooms: z.array(z.object({ id: Id, name: S(60), type: z.enum(['open', 'cabin', 'meeting', 'conference', 'reception', 'lounge', 'pantry', 'utility', 'corridor']), rects: z.array(z.tuple([N, N, N, N])).min(1).max(60) })).min(1).max(400),
     openings: z.array(z.object({ id: Id, kind: z.enum(['door', 'glassdoor', 'window', 'glazing', 'open']), hz: z.boolean(), c: N, u: N, w: N })).max(2000),
-    partitions: z.array(z.object({ id: Id, hz: z.boolean(), c: N, u: N, kind: z.enum(['glass', 'gypsum']), film: z.enum(['band', 'frost', 'clear']).optional() })).max(1000).optional(),
+    partitions: z.array(z.object({ id: Id, hz: z.boolean(), c: N, u: N, kind: z.enum(['glass', 'gypsum']), film: z.enum(['band', 'frost', 'clear']).optional(), top: z.number().finite().min(0.6).max(6).optional() })).max(1000).optional(),
   }),
   items: z.array(z.object({ id: Id, sku: K(60), x: N, z: N, r: N, fin: z.record(K(40), K(40)) })).max(4000),
   floors: z.record(K(60), K(40)),

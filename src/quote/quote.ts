@@ -13,15 +13,15 @@ export interface Quote { lines: QuoteLine[]; extras: ExtraLine[]; subtotal: numb
 
 /** partitions on the plan, added up by kind: running length along the wall, doors included */
 export function partitionLines(d: Design): ExtraLine[] {
-  const runs = new Map<string, { name: string; finish: string; run: number }>();
+  const runs = new Map<string, { name: string; finish: string; run: number; h: number }>();
   for (const s of deriveWalls(d.plan)) {
     if (!s.kind) continue;
     const film = s.film ?? 'band', finish = s.kind === 'glass' ? `Black aluminium frame · ${film === 'clear' ? 'Clear glass' : `${GLASS_FILMS[film]} film`}` : 'Painted';
-    const key = `${s.kind}|${finish}`, l = runs.get(key) ?? { name: WALL_KINDS[s.kind].label, finish, run: 0 };
+    const h = s.top ?? d.plan.height, key = `${s.kind}|${finish}|${h.toFixed(2)}`;
+    const l = runs.get(key) ?? { name: WALL_KINDS[s.kind].label, finish: s.top ? `${finish} · stops at ${h.toFixed(1)} m` : finish, run: 0, h };
     l.run += s.a1 - s.a0; runs.set(key, l);
   }
-  const H = d.plan.height;
-  return [...runs].sort((a, b) => a[0].localeCompare(b[0])).map(([key, l]) => ({ key, name: l.name, finish: l.finish, qtyText: `${l.run.toFixed(1)} m`, note: `${l.run.toFixed(1)} m run × ${H.toFixed(1)} m high = ${(l.run * H).toFixed(1)} sq m (${(l.run * H * 10.764).toFixed(0)} sq ft), doors included` }));
+  return [...runs].sort((a, b) => a[0].localeCompare(b[0])).map(([key, l]) => ({ key, name: l.name, finish: l.finish, qtyText: `${l.run.toFixed(1)} m`, note: `${l.run.toFixed(1)} m run × ${l.h.toFixed(1)} m high = ${(l.run * l.h).toFixed(1)} sq m (${(l.run * l.h * 10.764).toFixed(0)} sq ft), doors included` }));
 }
 
 export function buildQuote(d: Design): Quote {

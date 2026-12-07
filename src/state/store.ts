@@ -70,7 +70,7 @@ interface State {
   setPlacing(sku: string | null): void;
   setPlacingPoint(on: boolean): void;
   /** build a wall as a glass or gypsum partition, or back as a plain wall (null) */
-  setWallKind(segId: string, kind: WallKind | null, film?: GlassFilm): void;
+  setWallKind(segId: string, kind: WallKind | null, film?: GlassFilm, top?: number | null): void;
   addPoint(p: PointSpot): string;
   movePoint(id: string, p: PointSpot): void;
   removePoint(id: string): void;
@@ -175,9 +175,9 @@ export const useStore = create<State>((set, get) => {
     selectWall: id => set({ ...NONE, selWall: id }),
     selectPoint: id => set({ ...NONE, selPoint: id }),
     setPlacingPoint: on => { set({ ...NONE, placingPoint: on }); if (on) get().say(TOUCH ? 'Tap the floor for a floor box, or near a wall for a wall point. Tap Cable point again to finish.' : 'Click the floor for a floor box, or close to a wall for a wall point. Esc finishes.'); },
-    setWallKind: (segId, kind, film) => {
+    setWallKind: (segId, kind, film, top) => {
       const seg = wallsOf(get().design.plan).find(w => w.id === segId); if (!seg) return;
-      edit(d => ({ ...d, plan: withWallKind(d.plan, seg, kind, film) }));
+      edit(d => ({ ...d, plan: withWallKind(d.plan, seg, kind, film, top) }));
     },
     addPoint: p => { const id = uid('c'); edit(d => ({ ...d, points: [...(d.points ?? []), { id, ...p }] })); return id; },
     movePoint: (id, p) => edit(d => ({ ...d, points: (d.points ?? []).map(q => q.id === id ? { id, ...p } : q) }), false),

@@ -20,6 +20,8 @@ export interface WallSeg {
   /** set when the wall is built as a partition (`part` is the partition's id) */
   kind?: WallKind;
   film?: GlassFilm;
+  /** a partition that stops below the ceiling: its height */
+  top?: number;
   part?: string;
 }
 
@@ -99,7 +101,7 @@ export function deriveWalls(plan: Plan): WallSeg[] {
     // drop overlaps: the earlier opening wins
     s.ops = s.ops.filter((o, i, arr) => i === 0 || o.s >= arr[i - 1].s + arr[i - 1].w + 0.05);
     const p = plan.partitions?.find(q => onWall(q, s));
-    if (p) { s.kind = p.kind; s.part = p.id; if (p.kind === 'glass') s.film = p.film ?? 'band'; }
+    if (p) { s.kind = p.kind; s.part = p.id; if (p.kind === 'glass') s.film = p.film ?? 'band'; if (p.top != null && p.top < plan.height - 0.01) s.top = p.top; }
   }
   return segs;
 }
@@ -111,12 +113,14 @@ export function orphanPartitions(plan: Plan, segs = deriveWalls(plan)): Partitio
   return (plan.partitions ?? []).filter(p => !used.has(p.id));
 }
 
-/** The plan with one wall built as a partition, or back as a plain wall (`kind` null). */
-export function withWallKind(plan: Plan, seg: WallSeg, kind: WallKind | null, film?: GlassFilm): Plan {
+/** The plan with one wall built as a partition, or back as a plain wall (`kind` null). `top`: where it stops (null: at the ceiling; left out: as it was). */
+export function withWallKind(plan: Plan, seg: WallSeg, kind: WallKind | null, film?: GlassFilm, top?: number | null): Plan {
   const rest = (plan.partitions ?? []).filter(p => !onWall(p, seg));
   if (!kind) return { ...plan, partitions: rest };
   const p: Partition = { id: `p${seg.id}`, hz: seg.hz, c: seg.c, u: R((seg.a0 + seg.a1) / 2), kind };
   if (kind === 'glass') p.film = film ?? seg.film ?? 'band';
+  const t = top === undefined ? seg.top : top ?? undefined;
+  if (t != null && t < plan.height - 0.01) p.top = t;
   return { ...plan, partitions: [...rest, p] };
 }
 

@@ -59,7 +59,7 @@ function cleanPlan(v: unknown): Plan | null {
   const pid = ids();
   const partitions = list(v.partitions, 4000).flatMap((p): Partition[] =>
     obj(p) && key(WALL_KINDS, p.kind) && typeof p.hz === 'boolean' && num(p.c) && num(p.u)
-      ? [{ id: pid(p.id, 'p'), hz: p.hz, c: p.c, u: p.u, kind: p.kind, ...(key(GLASS_FILMS, p.film) ? { film: p.film } : {}) }] : []);
+      ? [{ id: pid(p.id, 'p'), hz: p.hz, c: p.c, u: p.u, kind: p.kind, ...(key(GLASS_FILMS, p.film) ? { film: p.film } : {}), ...(num(p.top) && p.top >= 0.6 && p.top < 6 ? { top: p.top } : {}) }] : []);
   const height = num(v.height) ? Math.min(6, Math.max(2.2, v.height)) : 2.9;
   return { height, rooms, openings, ...(partitions.length ? { partitions } : {}) };
 }

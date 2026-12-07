@@ -77,3 +77,17 @@ test('cable points outside the rooms are dropped when the plan changes', () => {
   assert.deepEqual(pointsInRooms(pts, p.rooms.slice(0, 1)).map(q => q.id), ['a']);
   assert.deepEqual(pointsInRooms(undefined, p.rooms), []);
 });
+
+test('a partition can stop below the ceiling, keeps its height through changes, and is quoted at that height', () => {
+  let p = withWallKind(plan(), between(plan()), 'glass', 'band', 2.1);
+  assert.equal(between(p).top, 2.1); assert.equal(p.partitions![0].top, 2.1);
+  // a new film or kind keeps the height; null takes it back up to the ceiling
+  p = withWallKind(p, between(p), 'glass', 'clear'); assert.equal(between(p).top, 2.1);
+  p = withWallKind(p, between(p), 'gypsum'); assert.equal(between(p).top, 2.1);
+  const lines = partitionLines({ plan: p } as Design);
+  assert.equal(lines.length, 1); assert.match(lines[0].finish, /stops at 2\.1 m/); assert.match(lines[0].note, /× 2\.1 m high = 16\.8 sq m/);
+  p = withWallKind(p, between(p), 'gypsum', undefined, null); assert.equal(between(p).top, undefined); assert.equal(p.partitions![0].top, undefined);
+  assert.match(partitionLines({ plan: p } as Design)[0].note, /× 3\.0 m high/);
+  // a height at or above the ceiling is just a full-height partition
+  p = withWallKind(p, between(p), 'glass', undefined, 3.2); assert.equal(between(p).top, undefined);
+});

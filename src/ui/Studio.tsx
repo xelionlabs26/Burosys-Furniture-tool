@@ -4,7 +4,7 @@ import { CATEGORIES, PRODUCT, PRODUCTS, SITE, type CategoryId, type Product } fr
 import { stylesFor } from '../catalog/styles.ts';
 import { buildQuote, inr } from '../quote/quote.ts';
 import { RULE_TITLES, explain, fmtLen, openChecks, type RuleId, type Violation } from '../model/rules.ts';
-import { GLASS_FILMS, WALL_KINDS, type GlassFilm, type WallKind } from '../model/types.ts';
+import { GLASS_FILMS, PARTITION_TOPS, WALL_KINDS, type GlassFilm, type WallKind } from '../model/types.ts';
 import { useStore, wallsOf, worldOf } from '../state/store.ts';
 import { Engine, type RuleMark, type WalkState } from '../three/engine.ts';
 import { loadModels, onModelLoaded, pictureOf, prefetchModel, renderThumbs } from '../three/models.ts';
@@ -233,6 +233,7 @@ function Dock({ onQuote, onBoq, onTeam }: { onQuote: () => void; onBoq: () => vo
               <div className="seg">{([[null, 'Wall'], ['glass', 'Glass'], ['gypsum', 'Gypsum']] as [WallKind | null, string][]).map(([k, n]) => <button key={n} className={(wall.kind ?? null) === k ? 'on' : ''} onClick={() => a.setWallKind(wall.id, k)}>{n}</button>)}</div>
               <p className="hint">{wall.kind ? `${WALL_KINDS[wall.kind].label}: ${WALL_KINDS[wall.kind].note.toLowerCase()}.` : 'A built wall, painted in the wall colour above.'}{wallMode !== 'up' ? ' The selected wall stands at full height; set the walls to “All up” in the View tab to keep them all up.' : ''}</p>
               {wall.kind === 'glass' && <><div className="rolehead"><span>Film on the glass</span></div><div className="seg">{(Object.entries(GLASS_FILMS) as [GlassFilm, string][]).map(([k, n]) => <button key={k} className={(wall.film ?? 'band') === k ? 'on' : ''} onClick={() => a.setWallKind(wall.id, 'glass', k)}>{n}</button>)}</div></>}
+              {wall.kind && <><div className="rolehead"><span>Height</span></div><div className="seg tops">{([null, ...PARTITION_TOPS.filter(t => t < design.plan.height - 0.01)] as (number | null)[]).map(t => <button key={t ?? 'full'} className={(wall.top ?? null) === t ? 'on' : ''} onClick={() => a.setWallKind(wall.id, wall.kind!, undefined, t)}>{t == null ? 'To the ceiling' : fmtLen(t)}</button>)}</div></>}
             </> : <p className="picked muted">{Tap} a wall to make it a glass or gypsum partition.</p>}
           </section>
           <section>
