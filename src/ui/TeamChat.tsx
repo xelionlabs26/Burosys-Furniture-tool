@@ -4,6 +4,7 @@ import { INDUSTRIES, INDUSTRY, MOTIVE, MOTIVES, STYLE, styleSwatches, stylesFor,
 import { cleanWebsite } from '../quote/lead.ts';
 import { inr } from '../quote/quote.ts';
 import { useStore } from '../state/store.ts';
+import { aiReply, type AiReply } from './aiReply.ts';
 import { swatchCss } from '../three/textures.ts';
 import { Icon } from './icons.tsx';
 
@@ -34,8 +35,10 @@ function useRange(on: boolean): { sku: string; url: string }[] {
 
 /**
  * A short, friendly conversation about the visitor's team: industry, what is behind the move, website,
- * then looks that suit them. It is scripted (no AI), never asks about budget and never blocks: every
- * answer is optional and is kept in `design.profile` as it is given.
+ * then looks that suit them. It is scripted, never asks about budget and never blocks: every answer is
+ * optional and is kept in `design.profile` as it is given. When a website is given, one reply is written
+ * by AI from the industry, the reason and the home page (`aiReply`), and its suggested look comes first;
+ * the chat says so before the website is asked for. Without it, or if that fails, the script carries on.
  *
  * `waiting`: shown while a plan is being read. `ready`: that plan is now ready to open.
  */
@@ -45,17 +48,28 @@ export function TeamChat({ waiting = false, ready = false, onAnswer, onOpen }: {
   // someone who has chosen a look before is not asked the two side questions again
   const [asked, setAsked] = useState({ motive: !!profile.style || !!profile.motive, site: !!profile.style || !!profile.website });
   const [site, setSite] = useState(''), [siteErr, setSiteErr] = useState(false), [all, setAll] = useState(false);
+  // the AI reply: asked only for a website typed in this chat, never for one remembered from before
+  const [fresh, setFresh] = useState(false), [ai, setAi] = useState<AiReply | 'busy' | null>(null);
   const range = useRange(waiting && !!profile.style);
   const ind = profile.industry ? INDUSTRY[profile.industry] : undefined, motive = profile.motive ? MOTIVE[profile.motive] : undefined, look = profile.style ? STYLE[profile.style] : undefined;
   const { suited, more } = stylesFor(profile.industry);
   const answer = (patch: Parameters<typeof setProfile>[0]) => { setProfile(patch); onAnswer?.(); };
-  const addSite = (e: React.FormEvent) => { e.preventDefault(); const w = cleanWebsite(site); if (!w) { setSiteErr(true); return; } answer({ website: w }); setAsked(a => ({ ...a, site: true })); };
+  const addSite = (e: React.FormEvent) => { e.preventDefault(); const w = cleanWebsite(site); if (!w) { setSiteErr(true); return; } answer({ website: w }); setAsked(a => ({ ...a, site: true })); setFresh(true); };
 
   // keep the newest line in view as the conversation grows
-  const end = useRef<HTMLDivElement>(null), lines = [profile.industry, asked.motive, asked.site, profile.style, ready, all].join('|');
+  const end = useRef<HTMLDivElement>(null), lines = [profile.industry, asked.motive, asked.site, profile.style, ready, all, !!ai].join('|');
   useEffect(() => { end.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, [lines]);
 
   const step = !ind ? 'industry' : !asked.motive ? 'motive' : !asked.site ? 'site' : 'looks';
+  useEffect(() => {
+    if (step !== 'looks' || !fresh || !ind || !profile.website) { setAi(null); return; }
+    let live = true; setAi('busy');
+    aiReply({ industry: ind.label, motive: motive?.label, website: profile.website, looks: [...suited, ...more] }).then(r => { if (live) setAi(r); });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- asked again only when an answer changes
+  }, [step, fresh, profile.industry, profile.motive, profile.website]);
+  const said = ai && ai !== 'busy' ? ai : null, pick = said?.look ? STYLE[said.look] : undefined;
+  const shown = [...suited, ...(all ? more : [])], offered = pick ? [pick, ...shown.filter(s => s !== pick)] : shown;
   return (
     <div className="chat" role="log" aria-live="polite" aria-label="About your team">
       <p className="bot">{waiting ? 'While I read your plan, tell me a little about your team.' : 'Tell me a little about your team, and I will suggest looks that suit you.'} What kind of work do you do?</p>
@@ -78,13 +92,16 @@ export function TeamChat({ waiting = false, ready = false, onAnswer, onOpen }: {
               <input value={site} onChange={e => { setSite(e.target.value); setSiteErr(false); }} placeholder="yourcompany.com" inputMode="url" autoComplete="url" aria-label="Company website" aria-invalid={siteErr} />
               <button className="btn sm primary" disabled={!site.trim()}>Add</button><button type="button" className="btn sm" onClick={() => setAsked(a => ({ ...a, site: true }))}>Skip</button>
               {siteErr && <span className="why">That does not look like a website. Try yourcompany.com, or skip.</span>}
+              <small className="ainote">If you add it, an AI service reads your home page to suggest a look. Only your website, industry and reason for the move are sent to it.</small>
             </form>
           : <p className="me"><span>{profile.website || 'Skipped'}</span></p>}
       </>}
 
-      {step === 'looks' && <>
-        <p className="bot">{look ? `You chose ${look.name}.` : `These looks suit ${ind!.team}.`} {look ? 'Pick another any time.' : hasPlan ? 'Pick one to see your office in it.' : 'Pick one and your office opens in it.'}</p>
-        <div className="looks">{[...suited, ...(all ? more : [])].map(s => <LookCard key={s.id} style={s} on={profile.style === s.id} onPick={() => { chooseStyle(s.id); onAnswer?.(); }} />)}</div>
+      {step === 'looks' && ai === 'busy' && <p className="bot typing" aria-label="Looking at your website"><i /><i /><i /></p>}
+      {step === 'looks' && ai !== 'busy' && <>
+        {said && <p className="bot">{said.reply}</p>}
+        <p className="bot">{look ? `You chose ${look.name}.` : said ? '' : `These looks suit ${ind!.team}.`} {look ? 'Pick another any time.' : hasPlan ? 'Pick one to see your office in it.' : 'Pick one and your office opens in it.'}</p>
+        <div className="looks">{offered.map(s => <LookCard key={s.id} style={s} on={profile.style === s.id} onPick={() => { chooseStyle(s.id); onAnswer?.(); }} />)}</div>
         {!all && more.length > 0 && <button type="button" className="link" onClick={() => setAll(true)}>Show all looks</button>}
         {look && <p className="bot">{look.name} it is. {hasPlan ? 'Your office is in this look now.' : 'Your office will open in this look.'} You can change any colour later under Finishes.</p>}
         {look && waiting && !ready && range.length > 0 && <>
