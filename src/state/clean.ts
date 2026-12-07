@@ -104,7 +104,8 @@ function cleanBoq(v: unknown): DrawingBoq | undefined {
     const placed: Record<string, number> = {};
     if (obj(l.placed)) for (const [sku, n] of Object.entries(l.placed)) if (!builtin(sku) && num(n)) placed[sku] = n;
     return [{ kind: l.kind, w: l.w as number, d: l.d as number, qty: l.qty as number, seats: l.seats as number, placed, fit: l.fit as BoqLine['fit'],
-      ...(str(l.block, 120) ? { block: str(l.block, 120) } : {}), ...(num(l.unseated) ? { unseated: l.unseated } : {}) }];
+      ...(str(l.block, 120) ? { block: str(l.block, 120) } : {}), ...(num(l.unseated) ? { unseated: l.unseated } : {}),
+      ...(Array.isArray(l.at) ? { at: list(l.at, 5000).flatMap((p): [number, number][] => Array.isArray(p) && p.length === 2 && num(p[0]) && num(p[1]) ? [[p[0], p[1]]] : []) } : {}) }];
   });
   const blocks = list(v.blocks, 5000).flatMap(b => obj(b) && str(b.name, 120) && num(b.count) ? [{ name: str(b.name, 120)!, count: b.count as number }] : []);
   return { file: str(v.file, 200) ?? 'drawing', lines, blocks };

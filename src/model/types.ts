@@ -120,6 +120,8 @@ export interface BoqLine {
   fit: 'match' | 'drawn' | 'none';
   /** people drawn at these pieces that the placed products have no seat for */
   unseated?: number;
+  /** where each one is drawn, in plan metres (one point per piece, so `at.length` is `qty`); gives the count per room */
+  at?: [number, number][];
 }
 export interface DrawingBoq {
   file: string;

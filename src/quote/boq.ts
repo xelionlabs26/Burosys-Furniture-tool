@@ -1,5 +1,6 @@
 import { cadProduct } from '../catalog/products.ts';
-import type { BoqKind, BoqLine, DrawingBoq } from '../model/types.ts';
+import type { BoqKind, BoqLine, DrawingBoq, Room } from '../model/types.ts';
+import { roomAt } from '../model/walls.ts';
 
 /** what each kind of line is called on screen and in the CSV */
 export const BOQ_KINDS: Record<BoqKind, string> = {
@@ -45,10 +46,32 @@ export function boqTotals(b: DrawingBoq): BoqTotals {
   return { pieces, chairs, seatsPlaced, unknown, products };
 }
 
+export interface BoqRoom { room: string; lines: { kind: BoqKind; label: string; size: string; w: number; d: number; block?: string; qty: number }[]; total: number }
+export const OUTSIDE = 'Not in a room';
+
+/**
+ * What is drawn in each room: every drawn piece is counted in the room it stands in today (rooms can be
+ * renamed or redrawn in the 2D editor). Rooms in plan order, then pieces outside every room. Empty when
+ * the drawing was opened before the planner kept where each piece stands.
+ */
+export function boqByRoom(b: DrawingBoq, rooms: Room[]): BoqRoom[] {
+  if (!b.lines.some(l => l.at?.length)) return [];
+  const by = new Map<string, Map<BoqLine, number>>();
+  for (const l of b.lines) for (const [x, z] of l.at ?? []) {
+    const name = roomAt(rooms, x, z)?.name ?? OUTSIDE, m = by.get(name) ?? by.set(name, new Map()).get(name)!;
+    m.set(l, (m.get(l) ?? 0) + 1);
+  }
+  const order = [...new Set([...rooms.map(r => r.name), OUTSIDE])];
+  return order.filter(n => by.has(n)).map(room => {
+    const lines = [...by.get(room)!].map(([l, qty]) => ({ kind: l.kind, label: BOQ_KINDS[l.kind], size: boqSize(l), w: l.w, d: l.d, ...(l.block ? { block: l.block } : {}), qty }));
+    return { room, lines, total: lines.reduce((a, l) => a + l.qty, 0) };
+  });
+}
+
 const cell = (v: string | number) => { const s = String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 
 /** the bill of quantities as a CSV file that opens in Excel (the leading mark tells Excel it is UTF-8) */
-export function boqCsv(b: DrawingBoq): string {
+export function boqCsv(b: DrawingBoq, rooms: Room[] = []): string {
   const rows: (string | number)[][] = [
     ['Bill of quantities from the drawing', b.file],
     [],
@@ -58,6 +81,8 @@ export function boqCsv(b: DrawingBoq): string {
     ['Burosys products placed', '', '', '', 'Quantity', '', '', 'Note'],
     ...boqTotals(b).products.map(p => [p.name, '', '', '', p.qty, '', '', p.onRequest ? 'Price on request' : '']),
   ];
+  const per = boqByRoom(b, rooms);
+  if (per.length) rows.push([], ['By room', 'CAD block', 'Width (mm)', 'Depth (mm)', 'Quantity'], ...per.flatMap(r => r.lines.map(l => [`${r.room}: ${l.label}`, l.block ?? '', l.w, l.kind === 'round' ? '' : l.d, l.qty])));
   if (b.blocks.length) rows.push([], ['Blocks placed on the plan (as BCOUNT in AutoCAD counts them)', '', '', '', 'Quantity'], ...b.blocks.map(k => [k.name, '', '', '', k.count]));
   return '﻿' + rows.map(r => r.map(cell).join(',')).join('\r\n') + '\r\n';
 }

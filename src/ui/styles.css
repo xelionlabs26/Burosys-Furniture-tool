@@ -255,6 +255,7 @@ a { color: inherit; }
 .boq th { text-align: left; font-size: 11.5px; font-weight: 500; color: var(--ink3); padding: 6px; border-bottom: 1px solid rgba(0, 0, 0, .25); }
 .boq td { padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; } .boq td b { display: block; font-weight: 600; } .boq td span { font-size: 11.5px; color: var(--ink3); overflow-wrap: anywhere; }
 .boq td.size { white-space: nowrap; font-variant-numeric: tabular-nums; } .boq tr.drawn td:last-child b, .boq tr.none td:last-child b { font-weight: 500; color: var(--ink2); }
+.boq table.rooms tr.room td { padding-top: 12px; border-bottom-color: rgba(0, 0, 0, .25); } .boq table.rooms tr:not(.room) td:first-child { padding-left: 14px; }
 .boq h3 { font-size: 14px; margin-top: 4px; } .boq details { border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line); padding: 10px 12px; }
 .boq summary { font-size: 13px; font-weight: 600; cursor: pointer; } .boq details[open] summary { margin-bottom: 8px; } .boq details .fine { margin-bottom: 6px; }
 .boq footer { display: flex; justify-content: flex-end; gap: 10px; padding: 12px 20px; border-top: 1px solid var(--line); background: #fff; }

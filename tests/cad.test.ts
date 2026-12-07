@@ -6,7 +6,7 @@ import { cleanText, decodeDxf, dwgVersion, isBinaryDxf, parseDxf } from '../src/
 import { dwgToDxf } from '../src/ingest/cad/dwg.ts';
 import { blockBox, boxOf, declaredUnit, flatten } from '../src/ingest/cad/geom.ts';
 import { blockCounts } from '../src/ingest/cad/furniture.ts';
-import { boqCsv, boqNote, boqTotals } from '../src/quote/boq.ts';
+import { boqByRoom, boqCsv, boqNote, boqTotals } from '../src/quote/boq.ts';
 import { openCad, readPlanContents, readRooms, type CadDrawing, type CatalogItem } from '../src/ingest/cad/index.ts';
 import { nameRooms, parseLabel } from '../src/ingest/cad/labels.ts';
 import { keepInRooms, regularize } from '../src/model/planTools.ts';
@@ -385,7 +385,8 @@ test('bill of quantities: each type drawn is one line, with its count and what w
     rect(F, 5, 3, 7.4, 4.2), ch(5.6, 4.55, 180), ch(6.8, 4.55, 180), ch(5.6, 2.65, 0), ch(6.8, 2.65, 0),
     rect(F, 14, 8, 15.5, 8.45),
   ]);
-  const of = (k: string) => report.boq.filter(l => l.kind === k);
+  // where each one stands is checked in the per-room test
+  const of = (k: string) => report.boq.filter(l => l.kind === k).map(({ at: _, ...l }) => l);
   assert.deepEqual(of('run'), [{ kind: 'run', w: 2400, d: 600, qty: 2, seats: 2, placed: { 'flexi-linear-2': 2 }, fit: 'match' }]);
   assert.deepEqual(of('sharing'), [{ kind: 'sharing', w: 2400, d: 1200, qty: 1, seats: 4, placed: { 'flexi-sharing-4': 1 }, fit: 'match' }]);
   assert.deepEqual(of('chair'), [{ kind: 'chair', w: 500, d: 550, block: 'CH1', qty: 8, seats: 1, placed: { echo: 8 }, fit: 'match' }]);
@@ -489,4 +490,20 @@ test('the client reference layout reads as expected', { skip: drawings.includes(
   assert.ok(items.some(i => i.sku === 'cad-table-3200x1220'), 'the conference table is kept at its drawn size');
   const plan = readRooms(cad, main, toPlan, items)!;
   assert.ok(plan.rooms.length >= 14 && plan.openings.length >= 20);
+});
+
+test('the bill of quantities counts each drawn piece in the room it stands in', () => {
+  // a row of two on the left of the dividing wall, a sharing desk for four on the right
+  const { furniture: { report }, toPlan, cad, a } = office([rect(F, 1, 1, 3.4, 1.6), ch(1.6, 1.95, 180), ch(2.8, 1.95, 180), rect(F, 14, 3, 16.4, 4.2), ch(14.6, 4.55, 180), ch(15.8, 4.55, 180), ch(14.6, 2.65, 0), ch(15.8, 2.65, 0)]);
+  const plan = readRooms(cad, a, toPlan)!;
+  assert.ok(plan && plan.rooms.length >= 2);
+  for (const l of report.boq) assert.equal(l.at?.length, l.qty, 'one point per drawn piece');
+  const boq = { file: 'test.dxf', lines: report.boq, blocks: report.blocks }, per = boqByRoom(boq, plan.rooms);
+  const left = per.find(r => r.lines.some(l => l.kind === 'run'))!, right = per.find(r => r.lines.some(l => l.kind === 'sharing'))!;
+  assert.notEqual(left.room, right.room);
+  assert.equal(left.lines.find(l => l.kind === 'chair')!.qty, 2); assert.equal(right.lines.find(l => l.kind === 'chair')!.qty, 4);
+  assert.equal(per.reduce((n, r) => n + r.total, 0), report.boq.reduce((n, l) => n + l.qty, 0), 'every drawn piece is counted once');
+  assert.match(boqCsv(boq, plan.rooms), /By room/);
+  // a bill of quantities kept from before (no points) has no count by room
+  assert.deepEqual(boqByRoom({ ...boq, lines: boq.lines.map(({ at: _, ...l }) => l) }, plan.rooms), []);
 });

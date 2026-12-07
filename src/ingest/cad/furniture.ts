@@ -320,8 +320,8 @@ export function findFurniture(model: CadModel, flat: Flat, area: Box, u: number,
     const fit: BoqLine['fit'] = !skus.length ? 'none' : report.planning > planning ? 'drawn' : 'match', w = mm(s.w), d = mm(s.round ? s.w : s.d);
     // one line per type: same reading, size, block, people and products
     const key = [kind, w, d, s.fromBlock ?? '', drawn.length, [...new Set(skus)].sort().join('+')].join('|');
-    const l = lines.get(key) ?? lines.set(key, { kind, w, d, ...(s.fromBlock ? { block: s.fromBlock } : {}), qty: 0, seats: drawn.length, placed: {}, fit }).get(key)!;
-    l.qty++; for (const k of skus) l.placed[k] = (l.placed[k] ?? 0) + 1;
+    const l = lines.get(key) ?? lines.set(key, { kind, w, d, ...(s.fromBlock ? { block: s.fromBlock } : {}), qty: 0, seats: drawn.length, placed: {}, fit, at: [] }).get(key)!;
+    l.qty++; l.at!.push([s.c[0], s.c[1]]); for (const k of skus) l.placed[k] = (l.placed[k] ?? 0) + 1;
     const left = drawn.filter(ch => !sat.has(ch)).length; if (left) l.unseated = (l.unseated ?? 0) + left;
   }
   // chairs with no desk: waiting areas, training rows
@@ -330,7 +330,7 @@ export function findFurniture(model: CadModel, flat: Flat, area: Box, u: number,
   for (const ch of seats) (byBlock.get(ch.name) ?? byBlock.set(ch.name, []).get(ch.name)!).push(ch);
   for (const [name, list] of byBlock) {
     const n = list.filter(ch => sat.has(ch)).length;
-    lines.set('chair|' + name, { kind: 'chair', w: mm(list[0].w), d: mm(list[0].d), block: name, qty: list.length, seats: 1, placed: chair && n ? { [chair.sku]: n } : {}, fit: n ? 'match' : 'none' });
+    lines.set('chair|' + name, { kind: 'chair', w: mm(list[0].w), d: mm(list[0].d), block: name, qty: list.length, seats: 1, placed: chair && n ? { [chair.sku]: n } : {}, fit: n ? 'match' : 'none', at: list.map(ch => [ch.c[0], ch.c[1]]) });
   }
   const ORDER: BoqKind[] = ['run', 'sharing', 'cabin', 'desk', 'meeting', 'round', 'storage', 'sofa', 'chair', 'other'];
   report.boq = [...lines.values()].sort((p, q) => ORDER.indexOf(p.kind) - ORDER.indexOf(q.kind) || q.qty - p.qty || q.w - p.w);

@@ -418,7 +418,7 @@ function WalkBar({ walk }: { walk: WalkState }) {
 export function Studio() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [ready, setReady] = useState(false), [quoteOpen, setQuoteOpen] = useState(false), [boqOpen, setBoqOpen] = useState(false), [teamOpen, setTeamOpen] = useState(false);
-  const boq = useStore(s => s.design.boq);
+  const boq = useStore(s => s.design.boq), rooms = useStore(s => s.design.plan.rooms);
   const empty = useStore(s => s.design.items.length === 0), placing = useStore(s => s.placing);
   const [walk, setWalk] = useState<WalkState | null>(null), walking = !!walk?.active;
 
@@ -464,7 +464,7 @@ export function Studio() {
         <RotateHandle />
         <ItemCard />
         <Dock onQuote={() => setQuoteOpen(true)} onBoq={() => setBoqOpen(true)} onTeam={() => setTeamOpen(true)} />
-        {boqOpen && boq && <BoqDialog boq={boq} onClose={() => setBoqOpen(false)} />}
+        {boqOpen && boq && <BoqDialog boq={boq} rooms={rooms} onClose={() => setBoqOpen(false)} />}
         {quoteOpen && <QuoteDialog onClose={() => setQuoteOpen(false)} />}
         {teamOpen && <TeamDialog onClose={() => setTeamOpen(false)} />}
         {walking && walk && <WalkBar walk={walk} />}
