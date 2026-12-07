@@ -31,6 +31,8 @@ export interface ImportReport {
   shortRows: { drawn: number; placed: number; sku: string }[];
   /** pieces placed at their drawn size because nothing in the catalogue is close */
   planning: number;
+  /** of those, rows drawn with people closer together than our workstations seat them (all drawn seats kept) */
+  tight: number;
   bySku: Record<string, number>;
   /** the bill of quantities: each type of furniture drawn, how many, and what was placed for it */
   boq: BoqLine[];
@@ -209,7 +211,7 @@ export function findFurniture(model: CadModel, flat: Flat, area: Box, u: number,
   }
 
   /* 7. shapes to catalogue pieces */
-  const placed: Placed[] = [], report: ImportReport = { chairsDrawn: seats.length, chairsPlaced: 0, shapes: 0, skipped: 0, shortRows: [], planning: 0, bySku: {}, boq: [], blocks: blockCounts(model, area) };
+  const placed: Placed[] = [], report: ImportReport = { chairsDrawn: seats.length, chairsPlaced: 0, shapes: 0, skipped: 0, shortRows: [], planning: 0, tight: 0, bySku: {}, boq: [], blocks: blockCounts(model, area) };
   const put = (sku: string, c: V, front: V, kind: PieceKind) => { placed.push({ sku, x: c[0], y: c[1], front: Math.atan2(front[1], front[0]), kind }); report.bySku[sku] = (report.bySku[sku] ?? 0) + 1; };
   const chair = catalog.find(p => p.tuck && p.cat === 'task') ?? catalog.find(p => p.tuck);
   const done = new Set<Chair>();
@@ -269,8 +271,10 @@ export function findFurniture(model: CadModel, flat: Flat, area: Box, u: number,
       // a row of people along one side
       const opts = catalog.filter(p => p.cat === 'workstations' && p.slots?.length && p.slots.every(q => q[1] > 0));
       let best: { p: CatalogItem; k: number; score: number } | null = null;
-      // FLEXI is 1200 × 600 mm per user (Burosys's sheet): a row drawn tighter still gets at least one module, at its real size
+      // FLEXI is 1200 × 600 mm per user (Burosys's sheet). A row drawn tighter than our modules seat it keeps every drawn
+      // seat on a desk at its drawn size, priced on request, so the count of people matches the drawing
       for (const p of opts) { const per = p.slots!.length, k = Math.min(Math.ceil(n / per), Math.max(Math.floor((s.w + 0.45) / p.w), n >= per ? 1 : 0)); if (k < 1) continue; const score = Math.abs(k * per - n) * 10 + Math.abs(k * p.w - s.w); if (!best || score < best.score) best = { p, k, score }; }
+      if (best && best.k * best.p.slots!.length < n) { best = null; report.tight++; }
       if (best) {
         let got = 0;
         for (let i = 0; i < best.k; i++) { const c: V = [s.c[0] + s.a[0] * (i - (best.k - 1) / 2) * best.p.w, s.c[1] + s.a[1] * (i - (best.k - 1) / 2) * best.p.w]; put(best.p.sku, c, front, 'run'); }
@@ -286,7 +290,9 @@ export function findFurniture(model: CadModel, flat: Flat, area: Box, u: number,
       // two rows facing each other across a shared desk
       const opts = catalog.filter(p => p.cat === 'workstations' && p.slots?.some(q => q[1] > 0) && p.slots.some(q => q[1] < 0) && Math.abs(p.d - s.d) <= 0.35);
       const p = opts[0], per = p ? p.slots!.length / 2 : 1, k = p ? Math.min(Math.ceil(Math.max(nA, nB) / per), Math.max(Math.floor((s.w + 0.45) / p.w), Math.max(nA, nB) >= per ? 1 : 0)) : 0;
-      if (p && k >= 1) {
+      const fits = !!p && k >= 1 && k * per >= Math.max(nA, nB);
+      if (p && k >= 1 && !fits) report.tight++;
+      if (fits) {
         let got = 0; const cs: V[] = [];
         for (let i = 0; i < k; i++) { const c: V = [s.c[0] + s.a[0] * (i - (k - 1) / 2) * p.w, s.c[1] + s.a[1] * (i - (k - 1) / 2) * p.w]; cs.push(c); put(p.sku, c, front, 'sharing'); }
         for (const c of cs) got += fill(p, c, front, [...s.A, ...s.B]);

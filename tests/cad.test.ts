@@ -8,8 +8,10 @@ import { blockBox, boxOf, declaredUnit, flatten } from '../src/ingest/cad/geom.t
 import { blockCounts } from '../src/ingest/cad/furniture.ts';
 import { boqByRoom, boqCsv, boqNote, boqTotals } from '../src/quote/boq.ts';
 import { openCad, readPlanContents, readRooms, type CadDrawing, type CatalogItem } from '../src/ingest/cad/index.ts';
+import { obb, overlap, wallBox } from '../src/model/obb.ts';
+import { clearOfWalls, keepInRooms, regularize } from '../src/model/planTools.ts';
+import { deriveWalls, solidRuns } from '../src/model/walls.ts';
 import { nameRooms, parseLabel } from '../src/ingest/cad/labels.ts';
-import { keepInRooms, regularize } from '../src/model/planTools.ts';
 import { arc, binary, circle, dxf, insert, line, poly, rect, text } from './helpers/dxf.ts';
 
 const near = (a: number, b: number, tol = 0.01) => assert.ok(Math.abs(a - b) <= tol, `${a} is not within ${tol} of ${b}`);
@@ -146,11 +148,23 @@ test('two rows drawn back to back are one sharing workstation', () => {
   assert.deepEqual(skus(items), ['echo', 'echo', 'echo', 'echo', 'flexi-sharing-4']);
 });
 
-test('a row drawn tighter than our sizes is filled with what fits, and the gap is reported', () => {
+test('a row drawn tighter than our sizes keeps every seat, on a desk at the drawn size', () => {
+  // three people on 2.4 m (0.8 m each): FLEXI at 1200 mm a person seats two, so the drawn desk is kept with all three
   const { furniture: { items, report } } = office([rect(F, 1, 6, 3.4, 6.6), ch(1.4, 6.95, 180), ch(2.2, 6.95, 180), ch(3.0, 6.95, 180)]);
-  assert.deepEqual(skus(items), ['echo', 'echo', 'flexi-linear-2']);
-  assert.deepEqual(report.shortRows, [{ drawn: 3, placed: 2, sku: 'flexi-linear-2' }]);
-  assert.equal(report.chairsDrawn, 3); assert.equal(report.chairsPlaced, 2);
+  assert.deepEqual(skus(items), ['cad-desk-2400x600', 'echo', 'echo', 'echo']);
+  assert.deepEqual(report.shortRows, []);
+  assert.equal(report.tight, 1); assert.equal(report.planning, 1);
+  assert.equal(report.chairsDrawn, 3); assert.equal(report.chairsPlaced, 3);
+  // the chairs stay where they were drawn, facing the desk
+  const desk = items.find(i => i.sku.startsWith('cad-desk'))!;
+  for (const c of items.filter(i => i.sku === 'echo')) { assert.ok(c.z < desk.z); near(Math.cos(c.r), 1); }
+});
+
+test('a sharing desk drawn tighter than our sizes keeps every seat too', () => {
+  // eight people round 3.55 × 1.2 m: one FLEXI sharing module seats four
+  const { furniture: { items, report } } = office([rect(F, 5, 3, 8.55, 4.2), ...[5.45, 6.35, 7.25, 8.1].flatMap(x => [ch(x, 4.55, 180), ch(x, 2.65, 0)])]);
+  assert.deepEqual(skus(items), ['cad-table-3550x1200', ...Array(8).fill('echo')]);
+  assert.equal(report.tight, 1); assert.equal(report.chairsPlaced, 8);
 });
 
 test('a short row drawn for two still gets FLEXI at its real size, not a planning piece', () => {
@@ -482,14 +496,24 @@ test('the client reference layout reads as expected', { skip: drawings.includes(
   near((main.x1 - main.x0) * cad.unit, 28.2, 0.3); near((main.y1 - main.y0) * cad.unit, 16.9, 0.3);
   const { furniture: { items, report } } = readPlanContents(cad, main, catalog, toPlan);
   assert.equal(report.chairsDrawn, 84);
-  assert.ok(report.chairsPlaced >= 70);
+  assert.equal(report.chairsPlaced, 84, 'every drawn seat is placed');
   const count = (sku: string) => items.filter(i => i.sku === sku).length;
   assert.equal(count('loop-cabin'), 6);
-  assert.equal(count('flexi-sharing-4'), 3);
-  assert.ok(count('flexi-linear-2') >= 8);
+  // rows drawn at about 900 mm a person keep their drawn size; the ones FLEXI seats get FLEXI
+  assert.equal(count('flexi-sharing-4'), 2);
+  assert.equal(count('flexi-linear-2'), 2);
+  assert.equal(report.tight, 5);
+  assert.ok(items.some(i => i.sku === 'cad-desk-6600x610'), 'the seven-seat row in the stretch room is kept whole');
   assert.ok(items.some(i => i.sku === 'cad-table-3200x1220'), 'the conference table is kept at its drawn size');
   const plan = readRooms(cad, main, toPlan, items)!;
   assert.ok(plan.rooms.length >= 14 && plan.openings.length >= 20);
+  // drawn tight to the walls' inner faces, the pieces end up standing clear of the 3D walls (as Start.tsx places them)
+  const tidy = regularize(plan, 0.18, false), size = (sku: string) => PRODUCT[sku] ?? cadProduct(sku);
+  const into = (list: typeof items) => list.filter(it => { const p = size(it.sku); return p && !p.tuck && deriveWalls(tidy).some(s => solidRuns(s).some(([a0, a1]) => overlap(obb(it.x, it.z, it.r, p.w, p.d, 0.01), wallBox(s, a0, a1)))); });
+  const before = keepInRooms(items, tidy), after = clearOfWalls(before, tidy, size);
+  assert.ok(into(before).length > 10, `${into(before).length} pieces reach into walls as drawn`);
+  // one storage unit is drawn across a wall and stays as drawn
+  assert.ok(into(after).length <= 1, JSON.stringify(into(after).map(i => i.sku)));
 });
 
 test('the bill of quantities counts each drawn piece in the room it stands in', () => {

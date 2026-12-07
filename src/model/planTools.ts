@@ -1,5 +1,6 @@
 import { OPENING_KINDS, uid, type Opening, type OpeningKind, type Plan, type Rect, type Room, type RoomType } from './types.ts';
-import { deriveWalls, nearestWall } from './walls.ts';
+import type { Footprint } from './placement.ts';
+import { deriveWalls, nearestWall, solidRuns } from './walls.ts';
 
 const GRID = 0.05;
 export const snapTo = (v: number, g = GRID) => Math.round(Math.round(v / g) * g * 1000) / 1000;
@@ -220,4 +221,53 @@ export function keepInRooms<T extends { x: number; z: number }>(items: T[], plan
     const m = 0.03, cl = (v: number, a: number, b: number) => (b - a > m * 2 ? Math.min(b - m, Math.max(a + m, v)) : (a + b) / 2);
     return { ...it, x: cl(it.x, best[0], best[2]), z: cl(it.z, best[1], best[3]) };
   });
+}
+
+/**
+ * A drawing traces a room to the inside face of its walls, but the 3D wall stands on the room's edge line with its own
+ * thickness, so a desk drawn tight against a wall reaches a few centimetres into it. Move each such piece straight out,
+ * along the wall's normal, until it stands at the wall's face; the chairs at a desk move with it. Pieces that would have
+ * to move more than `reach`, or that no short move gets clear of every wall, are left as drawn.
+ */
+export function clearOfWalls<T extends { sku: string; x: number; z: number; r: number }>(items: T[], plan: Plan, sizeOf: (sku: string) => Footprint | null | undefined, reach = 0.4): T[] {
+  const walls = deriveWalls(plan).flatMap(s => solidRuns(s).map(([a0, a1]) => ({ hz: s.hz, c: s.c, t: s.t, a0, a1 })));
+  if (!walls.length) return items;
+  const out = items.map(it => ({ ...it })), size = out.map(it => sizeOf(it.sku) ?? null);
+  // which desk each chair belongs to: the nearest surface whose outline, grown by a seat's depth, holds the chair
+  const owner = out.map((ch, i) => {
+    if (!size[i]?.tuck) return -1;
+    let best = -1, bd = Infinity;
+    out.forEach((d, j) => {
+      const f = size[j]; if (!f?.surface) return;
+      const c = Math.cos(d.r), s = Math.sin(d.r), dx = ch.x - d.x, dz = ch.z - d.z, lx = c * dx - s * dz, lz = s * dx + c * dz;
+      if (Math.abs(lx) > f.w / 2 + 0.15 || Math.abs(lz) > f.d / 2 + 0.9) return;
+      const dist = Math.hypot(dx, dz); if (dist < bd) { bd = dist; best = j; }
+    });
+    return best;
+  });
+  const moved = out.map(() => [0, 0] as [number, number]);
+  type W = (typeof walls)[number];
+  // whether a footprint of half sizes ex, ez at (x, z) reaches into a wall's solid, along it and across it
+  const into = (w: W, x: number, z: number, ex: number, ez: number) => {
+    const [u, n, eu, en] = w.hz ? [x, z, ex, ez] : [z, x, ez, ex];
+    return Math.min(u + eu, w.a1) - Math.max(u - eu, w.a0) > 0.02 && Math.min(n + en, w.c + w.t / 2) - Math.max(n - en, w.c - w.t / 2) > 0.005;
+  };
+  out.forEach((it, i) => {
+    const f = size[i]; if (!f || f.flat || owner[i] >= 0) return;
+    const c = Math.abs(Math.cos(it.r)), s = Math.abs(Math.sin(it.r)), ex = c * f.w / 2 + s * f.d / 2, ez = s * f.w / 2 + c * f.d / 2;
+    const hit = walls.filter(w => into(w, it.x, it.z, ex, ez)); if (!hit.length) return;
+    // every way out of each wall it reaches into, along x and along z; try them alone and together, shortest first,
+    // and keep the first that clears every wall. A piece drawn across a wall, or too big for its corner, stays as drawn
+    const xs = new Set([0]), zs = new Set([0]);
+    for (const w of hit) {
+      const [x0, x1] = w.hz ? [w.a0, w.a1] : [w.c - w.t / 2, w.c + w.t / 2], [z0, z1] = w.hz ? [w.c - w.t / 2, w.c + w.t / 2] : [w.a0, w.a1];
+      for (const v of [x0 - ex - 0.005 - it.x, x1 + ex + 0.005 - it.x]) if (Math.abs(v) <= reach) xs.add(v);
+      for (const v of [z0 - ez - 0.005 - it.z, z1 + ez + 0.005 - it.z]) if (Math.abs(v) <= reach) zs.add(v);
+    }
+    const tries = [...xs].flatMap(x => [...zs].map(z => [x, z] as [number, number])).filter(([x, z]) => x || z).sort((p, q) => Math.hypot(...p) - Math.hypot(...q));
+    const ok = tries.find(([x, z]) => !walls.some(w => into(w, it.x + x, it.z + z, ex, ez)));
+    if (ok) { it.x += ok[0]; it.z += ok[1]; moved[i] = ok; }
+  });
+  out.forEach((ch, i) => { const j = owner[i]; if (j >= 0) { ch.x += moved[j][0]; ch.z += moved[j][1]; } });
+  return out;
 }
