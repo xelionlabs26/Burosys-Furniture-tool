@@ -1,5 +1,5 @@
 import { cadProduct } from '../catalog/products.ts';
-import type { BoqKind, BoqLine, DrawingBoq, Room } from '../model/types.ts';
+import type { BoqKind, BoqLine, DrawingBoq, Item, Room } from '../model/types.ts';
 import { roomAt } from '../model/walls.ts';
 
 /** what each kind of line is called on screen and in the CSV */
@@ -31,6 +31,34 @@ export const boqNote = (l: BoqLine) =>
   : l.unseated ? `Our sizes seat ${l.unseated} fewer ${l.unseated === 1 ? 'person' : 'people'} here than the drawing.` : '';
 
 export interface BoqTotals { pieces: number; chairs: number; seatsPlaced: number; unknown: number; products: { sku: string; name: string; qty: number; onRequest: boolean }[] }
+
+/**
+ * The drawing as opened, with what is placed for each drawn piece now: after a choice in the review
+ * panel, or a piece deleted by hand. Kind, size, quantity and seats never change. A design from before
+ * pieces knew their drawn piece (Item.src) keeps the counts made when it was opened.
+ */
+export function boqNow(b: DrawingBoq, items: Item[]): DrawingBoq {
+  if (!items.some(i => i.src) || !b.lines.some(l => l.ids?.length)) return b;
+  const tuck = (sku: string) => !!cadProduct(sku)?.tuck;
+  const pieces = new Map<string, string[]>(), chairs = new Map<string, number>();
+  for (const i of items) if (i.src) { if (tuck(i.sku)) chairs.set(i.src, (chairs.get(i.src) ?? 0) + 1); else (pieces.get(i.src) ?? pieces.set(i.src, []).get(i.src)!).push(i.sku); }
+  const chairSku = items.find(i => i.src && tuck(i.sku))?.sku;
+  const lines = b.lines.map((l): BoqLine => {
+    if (!l.ids?.length) return l;
+    if (l.kind === 'chair') {
+      // the chairs at a desk now go to the chair types drawn there, in order, up to the number drawn
+      let n = 0;
+      for (const src of l.ids) { const left = chairs.get(src) ?? 0; if (left > 0) { n++; chairs.set(src, left - 1); } }
+      return { ...l, placed: n && chairSku ? { [chairSku]: n } : {}, fit: n ? 'match' : 'none' };
+    }
+    const placed: Record<string, number> = {};
+    for (const src of l.ids) for (const sku of pieces.get(src) ?? []) placed[sku] = (placed[sku] ?? 0) + 1;
+    const skus = Object.keys(placed), seated = l.ids.reduce((a, src) => a + Math.min(l.seats, items.filter(i => i.src === src && tuck(i.sku)).length), 0);
+    const { unseated: _, ...rest } = l, short = l.seats * l.qty - seated;
+    return { ...rest, placed, fit: !skus.length ? 'none' : skus.some(s => s.startsWith('cad-')) ? 'drawn' : 'match', ...(short > 0 ? { unseated: short } : {}) };
+  });
+  return { ...b, lines };
+}
 
 /** the counts people ask for first: pieces, chairs, and how many of each product */
 export function boqTotals(b: DrawingBoq): BoqTotals {

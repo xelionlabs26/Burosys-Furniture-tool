@@ -98,3 +98,35 @@ test('a saved design keeps its choices, and nothing it should not', () => {
   assert.equal(c.boq!.chosen![src], undefined);
   assert.equal(c.items[0].src, undefined);
 });
+
+test('the panel lists each type of drawn piece with its ways, seats and prices', async () => {
+  const { reviewOf, reviewSummary } = await import('../src/quote/review.ts');
+  const d = opened(), r = reviewOf(d);
+  assert.equal(r.seatsDrawn, 5); assert.equal(r.seatsPlaced, 5); assert.equal(r.asDrawn, 1);
+  assert.equal(reviewSummary(r), '5 seats drawn, 5 placed. 1 row is shown at the drawn size.');
+  const tight = r.lines.find(l => l.section === 'tight')!, fits = r.lines.find(l => l.section === 'fits')!;
+  assert.deepEqual(tight.options.map(o => [o.choice, o.on]), [['drawn', true], ['flexi', false]]);
+  assert.equal(tight.options[0].detail, '3 seats on a 2400 × 600 mm desk at the drawn size. Price on request.');
+  assert.equal(tight.options[0].price, null);
+  assert.equal(tight.options[1].title, '1 × FLEXI non-sharing workstation, 2 users');
+  assert.equal(tight.options[1].detail, '2 seats. 1 person fewer than your drawing.');
+  assert.ok(tight.options[1].price! > 0);
+  assert.deepEqual(fits.options.map(o => [o.choice, o.on]), [['drawn', false], ['flexi', true]]);
+  // after choosing FLEXI for the tight row, four of the five drawn seats are placed
+  const { swapDrawn: swap } = await import('../src/state/drawn.ts');
+  const after = reviewOf(swap(d, tight.srcs[0], 'flexi')!);
+  assert.equal(reviewSummary(after), '5 seats drawn, 4 placed.');
+});
+
+test('the bill of quantities shows what is placed for each drawn piece now', async () => {
+  const { boqNow, boqTotals } = await import('../src/quote/boq.ts');
+  const d = opened(), src = tightOf(d), run = (b: DrawingBoq) => b.lines.filter(l => l.kind === 'run');
+  const same = boqNow(d.boq!, d.items), counts = (b: DrawingBoq) => b.lines.map(l => [l.placed, l.fit, l.unseated ?? 0]);
+  assert.deepEqual(counts(same), counts(d.boq!), 'nothing changed: the counts made when the drawing was opened');
+  const now = boqNow(d.boq!, swapDrawn(d, src, 'flexi')!.items);
+  assert.deepEqual(run(now).map(l => l.placed).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))), [{ 'flexi-linear-2': 1 }, { 'flexi-linear-2': 1 }]);
+  assert.equal(run(now).find(l => l.ids!.includes(src))!.unseated, 1);
+  assert.equal(boqTotals(now).seatsPlaced, 4);
+  // kind, size and quantity are the drawing's
+  assert.deepEqual(now.lines.map(l => [l.kind, l.w, l.d, l.qty]), d.boq!.lines.map(l => [l.kind, l.w, l.d, l.qty]));
+});

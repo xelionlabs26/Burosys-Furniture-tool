@@ -87,7 +87,7 @@ interface State {
   checkpoint(): void;
   addItem(sku: string, x: number, z: number, r: number): string;
   /** the review panel: furnish one drawn piece another way, or every one that can be, in one undo step */
-  furnishDrawn(src: string, choice: DrawnChoice): void;
+  furnishDrawn(src: string | string[], choice: DrawnChoice): void;
   furnishAllDrawn(choice: Exclude<DrawnChoice, 'removed'>): void;
   moveItem(id: string, x: number, z: number, r: number): void;
   rotateItem(id: string, dr: number): void;
@@ -198,7 +198,9 @@ export const useStore = create<State>((set, get) => {
 
     checkpoint: () => set(s => ({ past: [...s.past.slice(-79), JSON.stringify(s.design)], future: [] })),
     furnishDrawn: (src, choice) => {
-      const d = swapDrawn(get().design, src, choice); if (!d) return;
+      let d: Design | null = get().design;
+      for (const s of typeof src === 'string' ? [src] : src) d = d && swapDrawn(d, s, choice);
+      if (!d) return;
       edit(() => d); const sel = get().sel; if (sel && !d.items.some(i => i.id === sel)) set({ sel: null });
     },
     furnishAllDrawn: choice => {

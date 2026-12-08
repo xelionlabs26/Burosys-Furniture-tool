@@ -9,6 +9,7 @@ import { useStore } from '../state/store.ts';
 import { Icon } from './icons.tsx';
 import { Wordmark } from './Wordmark.tsx';
 import { BoqDialog } from './BoqDialog.tsx';
+import { FurnitureReview } from './FurnitureReview.tsx';
 import { Tap, tap, TOUCH } from '../device.ts';
 
 type Tool = 'select' | 'room' | OpeningKind | 'scale' | 'measure';
@@ -35,7 +36,9 @@ const TOOLS: { id: Tool; label: string; icon: string; tip: string }[] = [
 
 export function PlanEditor() {
   const plan = useStore(s => s.design.plan), items = useStore(s => s.design.items), cablePoints = useStore(s => s.design.points), bg = useStore(s => s.bg), note = useStore(s => s.planNote), boq = useStore(s => s.design.boq);
-  const [boqOpen, setBoqOpen] = useState(false);
+  const [boqOpen, setBoqOpen] = useState(false), [reviewOpen, setReviewOpen] = useState(false);
+  /** pieces outlined after "Show" in the review panel, until the next click on the plan */
+  const [marked, setMarked] = useState<string[]>([]);
   const canUndo = useStore(s => s.past.length > 0), canRedo = useStore(s => s.future.length > 0);
   const { setPlan, setBg, enterStudio, undo, redo, reset, say } = useStore.getState();
   const [draft, setDraft] = useState<Plan | null>(null);
@@ -106,6 +109,7 @@ export function PlanEditor() {
     pinch.current = { d, mx, my };
   }
   function down(e: React.PointerEvent) {
+    if (marked.length) setMarked([]);
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
     if (e.pointerType === 'touch') {
       fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -189,7 +193,7 @@ export function PlanEditor() {
   };
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).closest('input,select,textarea') || boqOpen) return;
+      if ((e.target as HTMLElement).closest('input,select,textarea') || boqOpen || reviewOpen) return;
       if ((e.key === 'Delete' || e.key === 'Backspace') && sel) { e.preventDefault(); remove(); }
       else if (e.key === 'Escape') { setTool('select'); setMeas(null); }
       else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
@@ -225,6 +229,7 @@ export function PlanEditor() {
       <div className="ed-body">
         <aside className="ed-side">
           {note && <p className="note"><Icon name="info" size={16} /><span>{note}</span></p>}
+          {boq?.alts && <button className="btn sm wide" onClick={() => setReviewOpen(true)}><Icon name="check" size={16} />Review furniture from your drawing</button>}
           {boq && <button className="btn sm wide" onClick={() => setBoqOpen(true)}><Icon name="list" size={16} />Bill of quantities from your drawing</button>}
           <div className="tools">
             {TOOLS.map(t => <button key={t.id} className={'tool' + (tool === t.id ? ' on' : '')} title={t.tip} onClick={() => { setTool(t.id); setMeas(null); }}><Icon name={t.icon} size={18} /><span>{t.label}</span></button>)}
@@ -311,6 +316,11 @@ export function PlanEditor() {
                 ? <circle key={it.id} cx={X(it.x)} cy={Z(it.z)} r={(p.w / 2) * view.k} className={p.tuck ? 'chair' : undefined} />
                 : <polygon key={it.id} points={pts.map(q => `${X(q[0]).toFixed(1)},${Z(q[1]).toFixed(1)}`).join(' ')} className={p.tuck ? 'chair' : undefined} />)}
             </g>}
+            {marked.length > 0 && <g pointerEvents="none" className="furn-marked">
+              {pieces.filter(q => q.it.src && marked.includes(q.it.src)).map(({ it, p, pts }) => p.round
+                ? <circle key={it.id} cx={X(it.x)} cy={Z(it.z)} r={(p.w / 2) * view.k + 3} />
+                : <polygon key={it.id} points={pts.map(q => `${X(q[0]).toFixed(1)},${Z(q[1]).toFixed(1)}`).join(' ')} />)}
+            </g>}
             {cablePoints?.map(c => <circle key={c.id} cx={X(c.x)} cy={Z(c.z)} r="5" fill="#e5261c" stroke="#fff" strokeWidth="1.5" pointerEvents="none"><title>Cable point</title></circle>)}
             {cur.rooms.map(r => { const q = r.rects.reduce((a, c) => rectArea(c) > rectArea(a) ? c : a), w = (q[2] - q[0]) * view.k, h = (q[3] - q[1]) * view.k; if (w < 54 || h < 30) return null;
               return <text key={'t' + r.id} x={X((q[0] + q[2]) / 2)} y={Z((q[1] + q[3]) / 2)} textAnchor="middle" pointerEvents="none" className="rlabel"><tspan x={X((q[0] + q[2]) / 2)} dy="-0.2em" className="rname">{w < r.name.length * 6.6 ? r.name.slice(0, Math.max(3, Math.floor(w / 7))) + '…' : r.name}</tspan>{h > 46 && <tspan x={X((q[0] + q[2]) / 2)} dy="1.35em">{(q[2] - q[0]).toFixed(2)} × {(q[3] - q[1]).toFixed(2)} m</tspan>}</text>; })}
@@ -330,7 +340,8 @@ export function PlanEditor() {
           <div className="zoomer"><button onClick={() => setView(v => ({ ...v, k: Math.min(400, v.k * 1.25) }))} aria-label="Zoom in"><Icon name="plus" size={16} /></button><button onClick={() => setView(v => ({ ...v, k: Math.max(4, v.k / 1.25) }))} aria-label="Zoom out"><Icon name="minus" size={16} /></button></div>
         </div>
       </div>
-      {boqOpen && boq && <BoqDialog boq={boq} rooms={plan.rooms} onClose={() => setBoqOpen(false)} />}
+      {boqOpen && boq && <BoqDialog boq={boq} rooms={plan.rooms} items={items} onClose={() => setBoqOpen(false)} />}
+      {reviewOpen && <FurnitureReview onClose={() => setReviewOpen(false)} onShow={srcs => { setReviewOpen(false); setShowItems(true); setMarked(srcs); }} />}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react';
-import type { DrawingBoq, Room } from '../model/types.ts';
-import { BOQ_KINDS, OUTSIDE, boqByRoom, boqCsv, boqNote, boqPlaced, boqSize, boqTotals } from '../quote/boq.ts';
+import type { DrawingBoq, Item, Room } from '../model/types.ts';
+import { BOQ_KINDS, OUTSIDE, boqByRoom, boqCsv, boqNote, boqNow, boqPlaced, boqSize, boqTotals } from '../quote/boq.ts';
 import { Icon } from './icons.tsx';
 
 const plural = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one : many}`;
@@ -10,7 +10,9 @@ const plural = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? o
  * how many, and the Burosys product placed for it. It is a count of the drawing, so it does not
  * change when pieces are moved or swapped afterwards; the quotation counts what is on the plan now.
  */
-export function BoqDialog({ boq, rooms, onClose }: { boq: DrawingBoq; rooms: Room[]; onClose: () => void }) {
+export function BoqDialog({ boq: opened, rooms, items, onClose }: { boq: DrawingBoq; rooms: Room[]; items: Item[]; onClose: () => void }) {
+  // the drawing as opened, with what is placed for each drawn piece now (the review panel's choices)
+  const boq = useMemo(() => boqNow(opened, items), [opened, items]);
   const t = useMemo(() => boqTotals(boq), [boq]), per = useMemo(() => boqByRoom(boq, rooms), [boq, rooms]);
   useEffect(() => { const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); }; addEventListener('keydown', key); return () => removeEventListener('keydown', key); }, [onClose]);
   const named = boq.lines.filter(l => l.kind !== 'other'), other = boq.lines.filter(l => l.kind === 'other');
@@ -25,8 +27,8 @@ export function BoqDialog({ boq, rooms, onClose }: { boq: DrawingBoq; rooms: Roo
         <header><div><h2>Bill of quantities from your drawing</h2><p>{plural(t.pieces, 'desk, table and storage piece', 'desks, tables and storage pieces')} · {plural(t.chairs, 'chair')} drawn · {plural(t.seatsPlaced, 'chair')} placed</p></div><button className="x" onClick={onClose} aria-label="Close"><Icon name="close" /></button></header>
         <div className="boq-body">
           {boq.from === 'picture'
-            ? <p className="fine">We read this from your picture of the plan, <b>{boq.file}</b>, when it was opened. Check the counts before you rely on them. Changes you make afterwards are in the quotation, not here.</p>
-            : <p className="fine">This is what is drawn in <b>{boq.file}</b>, counted when the file was opened. Changes you make afterwards are in the quotation, not here.</p>}
+            ? <p className="fine">We read this from your picture of the plan, <b>{boq.file}</b>, when it was opened. Check the counts before you rely on them. The last column shows what is placed for each now, after any choices in “Review furniture”. Moved and added pieces are in the quotation, not here.</p>
+            : <p className="fine">This is what is drawn in <b>{boq.file}</b>, counted when the file was opened. The last column shows what is placed for each now, after any choices in “Review furniture”. Moved and added pieces are in the quotation, not here.</p>}
           <table className="main">
             <thead><tr><th>Drawn in the layout</th><th>Size</th><th className="n">Qty</th><th className="n">Seats at each</th><th>Burosys product placed</th></tr></thead>
             <tbody>{named.map((l, i) => { const note = boqNote(l); return (
