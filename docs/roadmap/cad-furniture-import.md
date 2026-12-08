@@ -206,6 +206,8 @@ New folder `src/ingest/cad/`; everything is pure TypeScript except where noted, 
 
 ## 7. Review screen, then placing
 
+> **Superseded (8 Dec 2026).** The import now places furniture straight away (§12 and `CLAUDE.md`). The review panel is planned again in §13, on top of what is built. The text below is kept for the record.
+
 After reading a DXF with furniture, the plan opens with a **"Furniture in your drawing"** panel before placing anything:
 
 - A summary line: "Found 64 pieces: 54 matched, 6 close, 4 not matched." Then the seats-per-room check: "Stretch workstation: 27 seats (label says 27) ✓".
@@ -321,3 +323,65 @@ Built 5 Dec 2026, after Nitish approved the dependency (`@node-projects/acad-ts`
 - Not tried: BricsCAD, ZWCAD and IntelliCAD files, password-protected DWGs, drawings whose walls are in an xref, and files over about 6 MB (reading happens on the page's main thread, so a very large DWG will freeze the spinner for a few seconds; a Web Worker fixes that if it comes up).
 
 **If a DWG fails:** the user sees "We could not read this DWG file…" and is asked for a DXF or PDF. The paid fallback (Autodesk APS) from §3 is not needed unless real client files fail.
+
+## 13. Review panel (next): build plan
+
+Written 8 Dec 2026. The import already places furniture when a CAD file opens. What is missing is a place where the customer sees what we did with each drawn piece and can change it. This matters more since 7 Dec: a row drawn tighter than FLEXI's 1200 mm a person keeps every seat on a desk at the drawn size, priced on request. On the reference layout that is 5 rows. The customer may prefer FLEXI with fewer seats, or the other way round.
+
+### 13.1 What the customer sees
+
+A panel called **"Furniture from your drawing"**. It opens from:
+- a "Review furniture" button in the 2D editor's note after a CAD file opens (beside "Bill of quantities");
+- the same link in the 3D studio, under "Bill of quantities from your drawing".
+
+It shows:
+1. **A summary line.** "84 seats drawn, 84 placed. 5 rows are shown at the drawn size."
+2. **"Rows tighter than our workstations"** (first, open). One line per drawn row: its size, the seats drawn, and two choices:
+   - **As drawn:** "3 seats on a 2700 × 610 mm desk. Price on request."
+   - **FLEXI:** "1 × FLEXI 2-user workstation, 2 seats. INR 42,400." Under it, in plain words: "1 person fewer than your drawing."
+   The current choice is ticked. A row with several drawn copies (the BoQ's `qty`) has "Apply to all 2".
+3. **"Sizes we don't make"** (open). Planning pieces that are not tight rows: tables, storage and desks at a size the catalogue has nothing close to. Choices: **As drawn** (price on request), **the nearest product of the same kind** (name, size, price, and how much it differs, e.g. "200 mm shorter"), **Remove**.
+4. **"Matched"** (closed). Everything else, grouped by product, with a quantity. Each group has "Use instead…" with products of the same kind. This step can come last; it is the least asked for.
+5. Two buttons at the top: **"Use FLEXI wherever it fits"** and **"Keep everything as drawn"**.
+
+Each line has a **Show** link. In 2D it outlines the pieces of that line in the editor; in 3D it selects them and frames the camera on them, as the Layout check does.
+
+Every change is one undoable edit. A changed row goes back to **where it was drawn**, even if the customer had moved it; the panel says so in small print. The seat count and the total price update straight away.
+
+### 13.2 Data
+
+The link from a placed piece back to its drawn piece does not exist today. Add it.
+
+- `Item.src?: string`: the drawn piece an item was placed for, for example `"d17"`. Chairs placed for a desk carry the desk's `src`. Pieces the customer adds by hand have none.
+- In `findFurniture` (`src/ingest/cad/furniture.ts`), number every drawn shape (`d0`, `d1`, …) and put the number on each `Placed` (`src`). `readPlanContents` and `itemsOf` in `Start.tsx` copy it to the item.
+- `BoqLine.ids?: string[]`, one per drawn piece, in the same order as `at`.
+- **The other choice for each drawn piece.** While placing, `one(s)` decides between FLEXI and as drawn. Make it work out both whenever the shape is a run or a sharing desk: run the FLEXI branch and the as-drawn branch, each into its own list, and keep the one the rules pick today. Store the other as `report.alts[src] = { flexi?: Seed[]; drawn?: Seed[] }`, where `Seed = { sku, x, z, r }` in plan metres. For "sizes we don't make", store the nearest catalogue product of the kind the same way (`near`).
+- Keep them with the design: `DrawingBoq.alts?: Record<string, { flexi?: Seed[]; drawn?: Seed[]; near?: Seed[] }>`, and `DrawingBoq.chosen?: Record<string, 'flexi' | 'drawn' | 'near' | 'removed'>` for what the customer picked.
+- `cleanDesign` (`src/state/clean.ts`) checks them like everything from outside: known ids only, `Object.hasOwn`, finite numbers, a sku that is in the catalogue or that `cadProduct` reads, at most 40 seeds per drawn piece. `api/quotes.ts` saves the design without `boq`, so the alternatives stay in the browser only. That is fine: the saved design has the pieces that were chosen.
+
+### 13.3 The swap
+
+A store action `useDrawn(src, choice)` (`src/state/store.ts`):
+1. Take the seeds for that choice. For the choice the import made, rebuild the seeds from the BoQ (keep them in `alts` too, so both ways are always there).
+2. Remove the design's items with `src === src`.
+3. Add the seeds as items with that `src`, through the same `fitted()` as `Start.tsx` (`keepInRooms`, then `clearOfWalls`) against the current plan. Give each new piece its finishes with `finishAt`, so a chosen look is kept.
+4. Record the choice in `boq.chosen`. All of this in one `edit`, so one undo takes it back.
+
+`BoqDialog` keeps showing the drawing as opened (kind, size, quantity, seats never change). Its "placed" column reads the current items by `src` when they have one, so it never contradicts the panel. Older designs without `src` show `line.placed` as today.
+
+### 13.4 Step-by-step for Claude Code
+
+Work on the feature branch. After each step: `npm test`, `npm run build`, commit.
+
+1. **`src` on placed pieces.** Number the shapes in `findFurniture`, carry `src` through `Placed`, `readPlanContents`, `itemsOf`, `Item` and `cleanDesign`. Add `BoqLine.ids`. Test: in the synthetic office of `tests/cad.test.ts`, a row and its two chairs share one `src`; a loose chair has its own.
+2. **Both choices for runs and sharing desks.** Split the FLEXI branch and the as-drawn branch of `one(s)` into two small functions that return seeds without touching `placed`, so both can run. Fill `report.alts`. Tests: a tight row has `alts.flexi` (FLEXI and 2 chairs) and places the drawn desk with 3 chairs; a row FLEXI fits has `alts.drawn`. On the reference layout (skipped without `samples/`): 5 tight rows, each with a FLEXI choice; placing is unchanged (84 chairs).
+3. **Nearest product for planning pieces.** For each planning piece, the catalogue product of the same kind closest by `|w − pw| + |d − pd|` (tables, desks, storage). Test with the round table already in the tests.
+4. **Store action** `useDrawn`, with undo. Tests in a new `tests/review.test.ts`: swap to FLEXI and back gives the same items as the import (ids aside); undo restores; a moved piece goes back to the drawn spot; a design saved and reloaded through `cleanDesign` keeps `alts` and `chosen`.
+5. **The panel** `src/ui/FurnitureReview.tsx`, opened from `PlanEditor.tsx` and `Studio.tsx`. Pure helpers that build its lines go in `src/quote/review.ts` (labels, prices, "1 person fewer") so they are tested without React. Prices come from `products.ts`; planning pieces say "Price on request".
+6. **Show.** In 2D, outline the line's pieces. In 3D, select them and frame the camera (reuse what the Layout check's click does).
+7. **Check in the app** with Playwright against `npm run dev`. Open `samples/reference-layout.dxf`, open the panel, switch the 7-seat row to FLEXI, see seats go from 84 to 81 and the total change, undo, switch all with "Use FLEXI wherever it fits". Do it at 1280×860 and at phone size (390×844, touch): on a phone the panel is a full-height sheet. Look at the screenshots; do not send ones that show room names from the drawing.
+8. **Docs.** Update `CLAUDE.md` (the CAD bullets and the roadmap table) and this section. Merge only when Nitish says "merge".
+
+### 13.5 Later, not in this step
+- A learnt dictionary of block names ("this block is always an LHS 1200"), from what customers choose (§6 step 5.3). Only worth it once several customers use the same blocks.
+- The same panel for furniture read from PDFs and pictures ([`furniture-from-images.md`](furniture-from-images.md)), where checking matters even more.

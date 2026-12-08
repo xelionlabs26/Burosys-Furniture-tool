@@ -92,6 +92,8 @@ export class Engine {
   private intro = true;
   private introPlaying = false;
   private still = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  /** where the last piece was placed, on screen: the next one shows only once the pointer moves away from it */
+  private placedAt: { x: number; y: number } | null = null;
   private ghost: { g: THREE.Group; sku: string; x: number; z: number; r: number; ok: boolean; manual: boolean; shown: boolean; why: string | null; breaks: Violation[] } | null = null;
   private zones = new ZoneLayer();
   private points = new PointLayer();
@@ -545,7 +547,7 @@ export class Engine {
     const g = buildItem(PRODUCT[sku], {}); g.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.material = GHOST_OK; m.castShadow = false; } }); g.visible = false; this.scene.add(g);
     this.ghost = { g, sku, x: 0, z: 0, r: 0, ok: false, manual: false, shown: false, why: null, breaks: [] };
   }
-  rotateGhost(dr: number) { if (!this.ghost) return; this.ghost.r += dr; this.ghost.manual = true; this.updateGhost(this.ghost.x, this.ghost.z); }
+  rotateGhost(dr: number) { if (!this.ghost) return; this.ghost.r += dr; this.ghost.manual = true; if (!this.placedAt) this.updateGhost(this.ghost.x, this.ghost.z); }
   /** turn a chair towards the desk or table it is being put at */
   private faceSurface(sku: string, x: number, z: number): number | null {
     if (!PRODUCT[sku].tuck) return null;
@@ -653,7 +655,7 @@ export class Engine {
       this.pan(mx - dg.lx, my - dg.ly); dg.lx = mx; dg.ly = my; return;
     }
     if (!dg && s.placingPoint) { this.points.ghost(this.spotAt(e)); this.dirty = true; return; }
-    if (!dg) { if (this.ghost) { const p = this.floorPoint(e); if (p) this.updateGhost(p.x, p.z); } else if (this.pickPoint(e)) { this.setHover(null); this.canvas.style.cursor = 'grab'; } else { const id = this.pickItem(e); this.setHover(id); this.canvas.style.cursor = id ? 'grab' : ''; } return; }
+    if (!dg) { if (this.ghost) { if (this.awayFromPlaced(e)) { const p = this.floorPoint(e); if (p) this.updateGhost(p.x, p.z); } } else if (this.pickPoint(e)) { this.setHover(null); this.canvas.style.cursor = 'grab'; } else { const id = this.pickItem(e); this.setHover(id); this.canvas.style.cursor = id ? 'grab' : ''; } return; }
     const far = Math.hypot(e.clientX - dg.sx, e.clientY - dg.sy) > 5;
     if (dg.kind === 'point') {
       if (!dg.moved && !far) return;
@@ -673,7 +675,12 @@ export class Engine {
     const dx = e.clientX - dg.lx, dy = e.clientY - dg.ly; dg.lx = e.clientX; dg.ly = e.clientY;
     if (dg.kind === 'pan') this.pan(dx, dy);
     else if (dg.moved) { this.goal.az -= dx * 0.006; this.goal.el = clamp(this.goal.el + dy * 0.005, 0.22, 1.5); this.dirty = true; }
-    if (this.ghost && !dg.moved) { const p = this.floorPoint(e); if (p) this.updateGhost(p.x, p.z); }
+    if (this.ghost && !dg.moved && this.awayFromPlaced(e)) { const p = this.floorPoint(e); if (p) this.updateGhost(p.x, p.z); }
+  }
+  /** false while the pointer is still on the piece it has just placed */
+  private awayFromPlaced(e: PointerEvent): boolean {
+    if (this.placedAt && Math.hypot(e.clientX - this.placedAt.x, e.clientY - this.placedAt.y) < 40) return false;
+    this.placedAt = null; return true;
   }
   private up(e: PointerEvent, cancelled = false) {
     this.pointers.delete(e.pointerId); const dg = this.drag; this.pinch = 0;
@@ -695,7 +702,11 @@ export class Engine {
     if (this.ghost) {
       const p = this.floorPoint(e); if (p) this.updateGhost(p.x, p.z);
       const gh = this.ghost;
-      if (gh.shown && gh.ok) { s.addItem(gh.sku, gh.x, gh.z, gh.g.rotation.y); this.updateGhost(gh.x, gh.z); }
+      if (gh.shown && gh.ok) {
+        s.addItem(gh.sku, gh.x, gh.z, gh.g.rotation.y);
+        // the next piece would stand on this one and show red; it appears again once the pointer moves on
+        gh.shown = false; gh.g.visible = false; this.placedAt = { x: e.clientX, y: e.clientY }; this.syncZones(); this.dirty = true;
+      }
       else s.say(gh.why === 'rule' && gh.breaks[0] ? `${explain(gh.breaks[0])} Hold Alt to place it anyway.` : 'That spot is taken — try a clear area inside a room');
       return;
     }

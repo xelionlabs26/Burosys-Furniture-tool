@@ -229,3 +229,19 @@ test('a wall that runs past the end of a desk is not a wall behind the seat', ()
   const close = checkDesign(world([item(LIN, 10 - 0.05 - 1.2 + 0.1, 7.9 - 0.6 - 0.32, 0, 'a')])).filter(v => v.rule === 'seat-wall');
   assert.equal(close.length, 1); near(close[0].measured, 0.6);
 });
+
+test('a cabin table fits a 3 × 3 m cabin with its door in a corner', () => {
+  // the client's small-office drawing (8 Dec): a 3.00 × 2.95 m cabin beside the open office,
+  // its 0.88 m door at the top of the wall it shares with the office
+  const plan: Plan = { height: 2.9, rooms: [
+    { id: 'c1', name: 'Cabin 1', type: 'cabin', rects: [[0, 0, 3, 2.975]] },
+    { id: 'c2', name: 'Cabin 2', type: 'cabin', rects: [[0, 2.975, 3, 5.95]] },
+    { id: 'o', name: 'Open office', type: 'open', rects: [[3, 0, 9, 5.95]] },
+  ], openings: [{ id: 'd2', kind: 'door', hz: false, c: 3, u: 3.5, w: 0.88 }] };
+  const w = world([], true, plan), spots: string[] = [];
+  for (let x = 0.5; x <= 2.5; x += 0.05) for (let z = 3.5; z <= 5.5; z += 0.05) for (const r of [0, Math.PI / 2, Math.PI, -Math.PI / 2])
+    if (!blockedBy(w, { id: 'new', sku: 'loop-cabin' }, x, z, r)) spots.push(`${x.toFixed(2)},${z.toFixed(2)},${r.toFixed(2)}`);
+  assert.ok(spots.length > 0, 'the LOOP cabin table has somewhere to stand');
+  // and the clear space inside the cabin is still kept: nothing stands right in front of the door
+  assert.equal(blockedBy(w, { id: 'new', sku: STORE }, 2.7, 3.7, Math.PI / 2), 'rule');
+});
