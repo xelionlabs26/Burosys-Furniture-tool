@@ -3,7 +3,8 @@ import { PRODUCT, PRODUCTS, cadProduct, defaultFinish } from '../catalog/product
 import { nameRooms } from '../ingest/cad/labels.ts';
 import { DetectError, detectFurniture, detectPlan, readPlanFile, refineDetection, type PlanChoice, type PlanImage } from '../ingest/files.ts';
 import { furnitureFromAnswer } from '../ingest/imageFurniture.ts';
-import { clearOfWalls, detectedToPlan, keepInRooms, regularize } from '../model/planTools.ts';
+import { detectedToPlan, regularize } from '../model/planTools.ts';
+import { fitDrawn } from '../state/drawn.ts';
 import { uid, type DrawingBoq, type Item, type Plan } from '../model/types.ts';
 import { useStore } from '../state/store.ts';
 import { Icon } from './icons.tsx';
@@ -31,7 +32,7 @@ function boqOf(img: PlanImage, picture = false): DrawingBoq | undefined {
   return { file: img.bg.name, lines: r.boq, blocks: r.blocks, ...(picture ? { from: 'picture' as const } : {}), ...choices };
 }
 /** the drawn furniture, inside the rooms and standing clear of the 3D walls */
-const fitted = (items: Item[], plan: Plan) => clearOfWalls(keepInRooms(items, plan), plan, sku => PRODUCT[sku] ?? cadProduct(sku));
+const fitted = (items: Item[], plan: Plan) => fitDrawn(items, plan);
 /** one plain sentence about what was found in the drawing; `picture` when the AI reader read it from a picture */
 function furnitureNote(img: PlanImage, items: Item[], picture = false): string {
   const r = img.furniture?.report; if (!r || !items.length) return '';

@@ -5,10 +5,11 @@ import { blockedBy, freeSpotNear, type World } from '../model/placement.ts';
 import { explain, newRuleBreaks } from '../model/rules.ts';
 import { samplePlan } from '../model/planTools.ts';
 import { pointsInRooms, type PointSpot } from '../model/points.ts';
-import { ROOM_TYPES, uid, type Design, type DrawingBoq, type GlassFilm, type Item, type Plan, type Profile, type WallKind, type WallMode } from '../model/types.ts';
+import { ROOM_TYPES, uid, type Design, type DrawingBoq, type DrawnChoice, type GlassFilm, type Item, type Plan, type Profile, type WallKind, type WallMode } from '../model/types.ts';
 import { deriveWalls, orphanPartitions, roomAt, withWallKind, type WallSeg } from '../model/walls.ts';
 import { TOUCH } from '../device.ts';
 import { cleanDesign, cleanProfile } from './clean.ts';
+import { swapAll, swapDrawn } from './drawn.ts';
 
 export interface Background { url: string; wPx: number; hPx: number; mPerPx: number; name: string; scaleKnown: boolean }
 export type Stage = 'start' | 'plan' | 'studio';
@@ -85,6 +86,9 @@ interface State {
 
   checkpoint(): void;
   addItem(sku: string, x: number, z: number, r: number): string;
+  /** the review panel: furnish one drawn piece another way, or every one that can be, in one undo step */
+  furnishDrawn(src: string, choice: DrawnChoice): void;
+  furnishAllDrawn(choice: Exclude<DrawnChoice, 'removed'>): void;
   moveItem(id: string, x: number, z: number, r: number): void;
   rotateItem(id: string, dr: number): void;
   removeItem(id: string): void;
@@ -193,6 +197,14 @@ export const useStore = create<State>((set, get) => {
     ignoreCheck: key => edit(d => ({ ...d, ignoredChecks: key ? [...new Set([...(d.ignoredChecks ?? []), key])] : [] }), false),
 
     checkpoint: () => set(s => ({ past: [...s.past.slice(-79), JSON.stringify(s.design)], future: [] })),
+    furnishDrawn: (src, choice) => {
+      const d = swapDrawn(get().design, src, choice); if (!d) return;
+      edit(() => d); const sel = get().sel; if (sel && !d.items.some(i => i.id === sel)) set({ sel: null });
+    },
+    furnishAllDrawn: choice => {
+      const d = swapAll(get().design, choice); if (d === get().design) return;
+      edit(() => d); const sel = get().sel; if (sel && !d.items.some(i => i.id === sel)) set({ sel: null });
+    },
     addItem: (sku, x, z, r) => { const id = uid('f'); edit(d => ({ ...d, items: [...d.items, { id, sku, x, z, r, fin: finishAt(d, PRODUCT[sku], x, z) }] })); return id; },
     moveItem: (id, x, z, r) => edit(d => ({ ...d, items: d.items.map(i => i.id === id ? { ...i, x, z, r } : i) }), false),
     rotateItem: (id, dr) => {
