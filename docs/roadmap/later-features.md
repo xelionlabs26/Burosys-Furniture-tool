@@ -8,7 +8,7 @@ Order when the time comes: **15 phase A** (with item 14, because the QR code nee
 
 ## Item 11: waiting-time chat and styles (with item 12, colours by industry)
 
-**Status (5 Dec 2026): phase 1 is built** (build outline steps 1 to 4): `src/catalog/styles.ts`, `src/ui/TeamChat.tsx`, the look applied in the store (`chooseStyle`, `applyStyle`, `finishAt`), the profile on the quotation and in the lead. Differences from the design below: the chat replaces the left side of the start screen instead of a popup; the website question is asked for the sales team, with no promise about brand colours; pictures come from `npm run style-pics`; step 5 (analytics) waits for analytics; phase 2 is not started.
+**Status (5 Dec 2026): phase 1 is built** (build outline steps 1 to 4): `src/catalog/styles.ts`, `src/ui/TeamChat.tsx`, the look applied in the store (`chooseStyle`, `applyStyle`, `finishAt`), the profile on the quotation and in the lead. Differences from the design below: the chat replaces the left side of the start screen instead of a popup; the website question is asked for the sales team, with no promise about brand colours; pictures come from `npm run style-pics`; phase 2 is not started.
 
 ### What the client wants
 While a plan is being read (1–2 minutes once furniture detection on images is added), keep the visitor engaged. A friendly popup or bottom bar asks their industry and website, replies warmly ("Burosys would love to help with your move"), offers office styles that suit them, and invites them to browse the catalogue or past projects. **Never ask about budget.** A legal office should not get blue, pink and yellow; a tech company or agency might.
@@ -53,8 +53,7 @@ While a plan is being read (1–2 minutes once furniture detection on images is 
 2. A `WaitingChat` component, used by `Start.tsx` during `busy` and by the Furnish dock as a card.
 3. Apply the chosen style when the studio opens: `setFloor` for all rooms, `setWallFinish`, and default finishes for new pieces.
 4. The profile on the quotation.
-5. Analytics events per step.
-6. Phase 2: AI replies and website reading.
+5. Phase 2: AI replies and website reading.
 
 ---
 
