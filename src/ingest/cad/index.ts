@@ -1,5 +1,6 @@
 import { parseDxf, type CadModel, type Pt } from './dxf.ts';
-import type { Opening, Plan, Rect, Room } from '../../model/types.ts';
+import type { DrawnAlts, Opening, Plan, Rect, Room } from '../../model/types.ts';
+import { altsIn, type Placed } from '../place.ts';
 import { apply, blockBox, boxOf, declaredUnit, flatten, type Box, type Flat } from './geom.ts';
 import { roomsFromCad, type DoorHint } from './rooms.ts';
 import { findFurniture, type CatalogItem, type ImportReport } from './furniture.ts';
@@ -55,8 +56,9 @@ export function strokesOf(cad: CadDrawing, area: Box): Stroke[] {
 }
 
 /** a piece of furniture on the plan: metres, x right, z down, r as in Item */
-export interface FurnitureDraft { sku: string; x: number; z: number; r: number }
-export interface CadFurniture { items: FurnitureDraft[]; report: ImportReport }
+export interface FurnitureDraft { sku: string; x: number; z: number; r: number; src?: string }
+/** `alts`: the ways each drawn piece can be furnished, in plan coordinates (the review panel) */
+export interface CadFurniture { items: FurnitureDraft[]; report: ImportReport; alts: Record<string, DrawnAlts> }
 export interface PlanLabel { text: string; x: number; z: number }
 
 /**
@@ -68,16 +70,17 @@ export function readPlanContents(cad: CadDrawing, area: Box, catalog: CatalogIte
   // the bill of quantities keeps where each drawn piece stands, in plan metres, for the count per room
   const cm = (v: number) => Math.round(v * 100) / 100;
   for (const l of report.boq) if (l.at) l.at = l.at.map(([x, y]) => { const [px, pz] = toPlan(x / cad.unit, y / cad.unit); return [cm(px), cm(pz)]; });
-  const items = placed.map(p => {
+  const conv = (p: Placed) => {
     const [x, z] = toPlan(p.x / cad.unit, p.y / cad.unit);
     // the drawing's y runs up and the plan's z runs down; a product's front (+z) at drawing angle a is r = a + 90°
     const r = p.front + Math.PI / 2;
     return { sku: p.sku, x, z, r: Math.atan2(Math.sin(r), Math.cos(r)) };
-  });
+  };
+  const items = placed.map(p => ({ ...conv(p), ...(p.src ? { src: p.src } : {}) }));
   const labels = cad.flat.texts
     .filter(t => t.at[0] >= area.x0 && t.at[0] <= area.x1 && t.at[1] >= area.y0 && t.at[1] <= area.y1 && /[a-z]{3}/i.test(t.text) && !NOT_WALLS.test(t.layer.replace(/text|txt|anno/gi, '')))
     .map(t => { const [x, z] = toPlan(t.at[0], t.at[1]); return { text: t.text, x, z }; });
-  return { furniture: { items, report }, labels };
+  return { furniture: { items, report, alts: altsIn(report.alts, conv) }, labels };
 }
 
 const DOOR = /door|^d-?\d{3,4}$|^dr-?\d/i;

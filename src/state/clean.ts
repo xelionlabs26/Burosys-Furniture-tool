@@ -2,7 +2,7 @@ import { FINISHES } from '../catalog/finishes.ts';
 import { cadProduct } from '../catalog/products.ts';
 import { INDUSTRY, MOTIVE, MOVE_TIME, SPACE, STYLE, TEAM_SIZE, WORK_STYLE } from '../catalog/styles.ts';
 import { GLASS_FILMS, OPENING_KINDS, ROOM_TYPES, WALL_KINDS, uid } from '../model/types.ts';
-import type { BoqLine, CablePoint, Design, DrawingBoq, Item, Opening, Partition, Plan, Profile, Rect, Room } from '../model/types.ts';
+import type { BoqLine, CablePoint, Design, DrawingBoq, DrawnAlts, DrawnChoice, Item, Opening, Partition, Plan, Profile, Rect, Room, Seed } from '../model/types.ts';
 import { BOQ_KINDS } from '../quote/boq.ts';
 
 /**
@@ -64,6 +64,39 @@ function cleanPlan(v: unknown): Plan | null {
   return { height, rooms, openings, ...(partitions.length ? { partitions } : {}) };
 }
 
+/** a drawn piece's name: d0, d1, … or c0, c1, … */
+const SRC = /^[dc]\d{1,5}$/;
+/** at most this many pieces in one way of furnishing a drawn piece */
+const MAX_SEEDS = 40;
+function cleanSeeds(v: unknown): Seed[] | undefined {
+  if (!Array.isArray(v) || v.length > MAX_SEEDS) return undefined;
+  const out: Seed[] = [];
+  for (const s of v) {
+    const sku = obj(s) ? str(s.sku, 80) : undefined;
+    if (!obj(s) || !sku || builtin(sku) || RETIRED.has(sku) || !num(s.x) || !num(s.z) || !num(s.r)) return undefined;
+    // as for items: a product from the models folder may register a moment later; a drawn-size piece is rebuilt from its sku
+    if (sku.startsWith('cad-')) cadProduct(sku);
+    out.push({ sku, x: s.x, z: s.z, r: s.r });
+  }
+  return out;
+}
+const CHOICES: Record<DrawnChoice, true> = { flexi: true, drawn: true, near: true, removed: true };
+/** the review panel's choices: drawn pieces named as the import names them, every way checked like an item */
+function cleanChoices(v: Obj, known: Set<string>): Pick<DrawingBoq, 'alts' | 'chosen'> {
+  if (!obj(v.alts)) return {};
+  const alts: Record<string, DrawnAlts> = {}, chosen: Record<string, DrawnChoice> = {};
+  for (const [src, a] of Object.entries(v.alts).slice(0, 5000)) {
+    if (!SRC.test(src) || !known.has(src) || !obj(a)) continue;
+    const o: DrawnAlts = {};
+    for (const k of ['flexi', 'drawn', 'near'] as const) if (Object.hasOwn(a, k)) { const s = cleanSeeds(a[k]); if (s) o[k] = s; }
+    if (!Object.keys(o).length) continue;
+    alts[src] = o;
+    const c = obj(v.chosen) && Object.hasOwn(v.chosen, src) ? v.chosen[src] : undefined;
+    if (key(CHOICES, c) && (c === 'removed' || o[c])) chosen[src] = c;
+  }
+  return Object.keys(alts).length ? { alts, chosen } : {};
+}
+
 function cleanItems(v: unknown): Item[] {
   const id = ids();
   return list(v, 5000).flatMap((i): Item[] => {
@@ -75,7 +108,7 @@ function cleanItems(v: unknown): Item[] {
     if (sku.startsWith('cad-')) cadProduct(sku);
     const fin: Record<string, string> = {};
     if (obj(i.fin)) for (const [role, f] of Object.entries(i.fin)) if (!builtin(role) && key(FINISHES, f)) fin[role] = f;
-    return [{ id: id(i.id, 'i'), sku, x: i.x, z: i.z, r: num(i.r) ? i.r : 0, fin }];
+    return [{ id: id(i.id, 'i'), sku, x: i.x, z: i.z, r: num(i.r) ? i.r : 0, fin, ...(typeof i.src === 'string' && SRC.test(i.src) ? { src: i.src } : {}) }];
   });
 }
 
@@ -109,10 +142,12 @@ function cleanBoq(v: unknown): DrawingBoq | undefined {
     if (obj(l.placed)) for (const [sku, n] of Object.entries(l.placed)) if (!builtin(sku) && num(n)) placed[sku] = n;
     return [{ kind: l.kind, w: l.w as number, d: l.d as number, qty: l.qty as number, seats: l.seats as number, placed, fit: l.fit as BoqLine['fit'],
       ...(str(l.block, 120) ? { block: str(l.block, 120) } : {}), ...(num(l.unseated) ? { unseated: l.unseated } : {}),
-      ...(Array.isArray(l.at) ? { at: list(l.at, 5000).flatMap((p): [number, number][] => Array.isArray(p) && p.length === 2 && num(p[0]) && num(p[1]) ? [[p[0], p[1]]] : []) } : {}) }];
+      ...(Array.isArray(l.at) ? { at: list(l.at, 5000).flatMap((p): [number, number][] => Array.isArray(p) && p.length === 2 && num(p[0]) && num(p[1]) ? [[p[0], p[1]]] : []) } : {}),
+      ...(Array.isArray(l.ids) ? { ids: list(l.ids, 5000).map(s => typeof s === 'string' && SRC.test(s) ? s : '') } : {}) }];
   });
   const blocks = list(v.blocks, 5000).flatMap(b => obj(b) && str(b.name, 120) && num(b.count) ? [{ name: str(b.name, 120)!, count: b.count as number }] : []);
-  return { file: str(v.file, 200) ?? 'drawing', lines, blocks, ...(v.from === 'picture' ? { from: 'picture' as const } : {}) };
+  const known = new Set(lines.flatMap(l => l.ids ?? []).filter(Boolean));
+  return { file: str(v.file, 200) ?? 'drawing', lines, blocks, ...(v.from === 'picture' ? { from: 'picture' as const } : {}), ...cleanChoices(v, known) };
 }
 
 export function cleanDesign(v: unknown): Design | null {

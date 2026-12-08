@@ -22,11 +22,13 @@ const catalog = () => PRODUCTS.filter(p => !p.hidden);
 
 /** furniture read from a CAD layout, as pieces of the design */
 function itemsOf(img: PlanImage): Item[] {
-  return (img.furniture?.items ?? []).flatMap(f => { const p = PRODUCT[f.sku] ?? cadProduct(f.sku); return p ? [{ id: uid('f'), sku: f.sku, x: f.x, z: f.z, r: f.r, fin: defaultFinish(p) }] : []; });
+  return (img.furniture?.items ?? []).flatMap(f => { const p = PRODUCT[f.sku] ?? cadProduct(f.sku); return p ? [{ id: uid('f'), sku: f.sku, x: f.x, z: f.z, r: f.r, fin: defaultFinish(p), ...(f.src ? { src: f.src } : {}) }] : []; });
 }
 /** the count of what is drawn in a CAD layout, kept with the design */
 function boqOf(img: PlanImage, picture = false): DrawingBoq | undefined {
-  const r = img.furniture?.report; return r?.boq.length ? { file: img.bg.name, lines: r.boq, blocks: r.blocks, ...(picture ? { from: 'picture' as const } : {}) } : undefined;
+  const f = img.furniture, r = f?.report; if (!f || !r?.boq.length) return undefined;
+  const choices = Object.keys(f.alts).length ? { alts: f.alts, chosen: { ...r.chosen } } : {};
+  return { file: img.bg.name, lines: r.boq, blocks: r.blocks, ...(picture ? { from: 'picture' as const } : {}), ...choices };
 }
 /** the drawn furniture, inside the rooms and standing clear of the 3D walls */
 const fitted = (items: Item[], plan: Plan) => clearOfWalls(keepInRooms(items, plan), plan, sku => PRODUCT[sku] ?? cadProduct(sku));
