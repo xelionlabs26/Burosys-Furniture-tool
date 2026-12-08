@@ -18,7 +18,7 @@ Next demo: Tuesday 8 or Wednesday 9 Dec 2026. The client said "UX first, then UI
 5. Items 16–17 are out of scope for now (6 Dec 2026)
 
 **Next, planned 8 Dec 2026** (in this order):
-1. The CAD review panel: see and change what was placed for each drawn piece (`cad-furniture-import.md` §13).
+1. The CAD review panel: see and change what was placed for each drawn piece (`cad-furniture-import.md` §13). **Built 8 Dec 2026.**
 2. Walking routes and the planning zones in the 2D editor (`clearance-rules.md` §13).
 3. Furniture from PDF and picture plans (`furniture-from-images.md`): **built first, 8 Dec 2026**, because Nitish chose it after a picture plan opened empty. Its accuracy still needs the measuring run (§5 of that plan).
 

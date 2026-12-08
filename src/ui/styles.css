@@ -100,6 +100,7 @@ a { color: inherit; }
 .mlabel { font: 700 13px var(--sans); fill: #c23a16; stroke: #fff; stroke-width: 4px; paint-order: stroke; stroke-linejoin: round; }
 .furn polygon, .furn circle { fill: rgba(28, 27, 25, .1); stroke: rgba(28, 27, 25, .55); stroke-width: 1; }
 .furn .chair { fill: rgba(28, 27, 25, .05); stroke: rgba(28, 27, 25, .35); }
+.furn-marked polygon, .furn-marked circle { fill: var(--acc-soft); stroke: var(--acc); stroke-width: 2.5; }
 .panel .reading { font: 700 22px var(--sans); color: var(--ink); }
 .rname { font-weight: 600; fill: var(--ink); font-size: 12.5px; }
 .ed-empty { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); text-align: center; display: grid; gap: 6px; max-width: 360px; padding: 18px 22px; background: rgba(255, 255, 255, .92); border-radius: 14px; box-shadow: 0 0 0 1px var(--line); pointer-events: none; }
@@ -261,6 +262,20 @@ a { color: inherit; }
 .boq h3 { font-size: 14px; margin-top: 4px; } .boq details { border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line); padding: 10px 12px; }
 .boq summary { font-size: 13px; font-weight: 600; cursor: pointer; } .boq details[open] summary { margin-bottom: 8px; } .boq details .fine { margin-bottom: 6px; }
 .boq footer { display: flex; justify-content: flex-end; gap: 10px; padding: 12px 20px; border-top: 1px solid var(--line); background: #fff; }
+/* the review panel: furniture from the drawing, each drawn piece with its choices */
+.review { width: min(760px, 100%); }
+.rv-all { display: flex; gap: 8px; flex-wrap: wrap; }
+.rv-lines { list-style: none; display: grid; gap: 12px; margin: 0; padding: 0; }
+.rv-lines li { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+.rv-what { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font-size: 13px; }
+.rv-what span { color: var(--ink3); font-size: 12px; } .rv-what .linkish { margin-left: auto; font-size: 12.5px; }
+.rv-opts { display: grid; gap: 6px; }
+.rv-opt { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 10px; align-items: start; text-align: left; padding: 9px 11px; border-radius: 10px; background: #fff; box-shadow: inset 0 0 0 1px var(--line); cursor: pointer; transition: box-shadow var(--t); }
+.rv-opt:hover { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .3); } .rv-opt.on { box-shadow: inset 0 0 0 1.5px var(--ink); cursor: default; }
+.rv-opt i { width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px rgba(0, 0, 0, .25); display: grid; place-items: center; margin-top: 1px; }
+.rv-opt.on i { background: var(--ink); color: #fff; box-shadow: none; }
+.rv-opt b { display: block; font-size: 13px; font-weight: 600; } .rv-opt small { display: block; font-size: 12px; color: var(--ink3); margin-top: 2px; line-height: 1.4; }
+.rv-opt em { font-style: normal; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .linkish { font-size: 13px; color: var(--ink2); text-decoration: underline; text-underline-offset: 3px; text-align: left; display: inline-flex; gap: 6px; align-items: center; } .linkish:hover { color: var(--ink); }
 .done { padding: 40px 24px 32px; display: grid; gap: 12px; justify-items: center; text-align: center; }
 .done p { color: var(--ink2); max-width: 46ch; } .done .row2 { margin-top: 8px; }
@@ -377,6 +392,8 @@ a { color: inherit; }
 }
 /* the bill of quantities on a phone: each line of the drawing is a small card instead of a wide table row */
 @media (max-width: 600px) {
+  .scrim:has(.review) { padding: 0; place-items: stretch; } .review { width: 100%; max-height: 100dvh; height: 100dvh; border-radius: 0; }
+  .rv-opt { padding: 10px; gap: 8px; }
   .boq-body { padding: 12px 14px 16px; }
   .boq table.main thead { display: none; }
   .boq table.main tr { display: block; padding: 8px 0; border-bottom: 1px solid var(--line); }

@@ -1,4 +1,4 @@
-import type { BoqKind, BoqLine } from '../model/types.ts';
+import type { BoqKind, BoqLine, DrawnAlts, Seed } from '../model/types.ts';
 
 /**
  * Placing catalogue products for furniture read from a drawing. The readers (CAD line work in
@@ -20,7 +20,12 @@ export interface CatalogItem {
 }
 
 export type PieceKind = 'run' | 'sharing' | 'cabin' | 'meeting' | 'desk' | 'round' | 'storage' | 'sofa' | 'chair';
-export interface Placed { sku: string; x: number; y: number; front: number; kind: PieceKind }
+/** `src` names the drawn piece it was placed for (d0, d1, … for desks and tables; c0, c1, … for a chair at no desk) */
+export interface Placed { sku: string; x: number; y: number; front: number; kind: PieceKind; src?: string }
+/** what was placed for a drawn piece: our product (flexi), the drawn size (drawn), the nearest product of its kind (near), or nothing */
+export type Choice = 'flexi' | 'drawn' | 'near' | 'removed';
+/** every way a drawn piece can be furnished, including the one placed */
+export type Alts = Partial<Record<Exclude<Choice, 'removed'>, Placed[]>>;
 export interface ImportReport {
   /** chairs drawn in the layout, and how many of them were placed */
   chairsDrawn: number; chairsPlaced: number;
@@ -37,6 +42,9 @@ export interface ImportReport {
   boq: BoqLine[];
   /** every block placed on the plan and how many times, as AutoCAD's BCOUNT lists them */
   blocks: { name: string; count: number }[];
+  /** for drawn pieces that can be furnished more than one way: each way, and the one placed */
+  alts: Record<string, Alts>;
+  chosen: Record<string, Choice>;
 }
 
 export type V = [number, number];
@@ -85,8 +93,11 @@ export interface PlaceContext {
 
 /** catalogue pieces for the shapes found in a drawing; `seats` are all the chairs, seated at a shape or not */
 export function placeShapes(all: Shape[], seats: Chair[], ctx: PlaceContext): { placed: Placed[]; report: ImportReport } {
-  const placed: Placed[] = [], report: ImportReport = { chairsDrawn: seats.length, chairsPlaced: 0, shapes: 0, skipped: 0, shortRows: [], planning: 0, tight: 0, bySku: {}, boq: [], blocks: ctx.blocks ?? [] };
-  const put = (sku: string, c: V, front: V, kind: PieceKind) => { placed.push({ sku, x: c[0], y: c[1], front: Math.atan2(front[1], front[0]), kind }); report.bySku[sku] = (report.bySku[sku] ?? 0) + 1; };
+  const placed: Placed[] = [], report: ImportReport = { chairsDrawn: seats.length, chairsPlaced: 0, shapes: 0, skipped: 0, shortRows: [], planning: 0, tight: 0, bySku: {}, boq: [], blocks: ctx.blocks ?? [], alts: {}, chosen: {} };
+  /** the drawn piece being placed, and what else it could be (set while placing it) */
+  let cur = '', pick: Choice | null = null, other: Alts = {};
+  const seed = (sku: string, c: V, front: V, kind: PieceKind): Placed => ({ sku, x: c[0], y: c[1], front: Math.atan2(front[1], front[0]), kind, src: cur });
+  const put = (sku: string, c: V, front: V, kind: PieceKind) => { placed.push(seed(sku, c, front, kind)); report.bySku[sku] = (report.bySku[sku] ?? 0) + 1; };
   const { catalog, wallGap } = ctx;
   const chair = catalog.find(p => p.tuck && p.cat === 'task') ?? catalog.find(p => p.tuck);
   const done = new Set<Chair>();
@@ -109,7 +120,32 @@ export function placeShapes(all: Shape[], seats: Chair[], ctx: PlaceContext): { 
     }
     return n;
   };
-  const generic = (kind: string, s: Shape, extra = '') => { report.planning++; return `cad-${kind}-${mm(s.w)}x${mm(s.d)}${extra}`; };
+  const sized = (kind: string, s: Shape, extra = '') => `cad-${kind}-${mm(s.w)}x${mm(s.d)}${extra}`;
+  const generic = (kind: string, s: Shape, extra = '') => { report.planning++; return sized(kind, s, extra); };
+  /* the choice not taken, worked out without placing it */
+  /** a drawn chair kept where it is, as `keep` would place it */
+  const kept = (ch: Chair, toward?: V): Placed => seed(chair?.sku ?? '', ch.c, toward && dot(toward, ch.front) > 0.9 ? toward : ch.front, 'chair');
+  /** k of a workstation along the shape, with a person at every place */
+  const modules = (p: CatalogItem, k: number, s: Shape, front: V, kind: PieceKind): Placed[] => {
+    const out: Placed[] = [];
+    for (let i = 0; i < k; i++) {
+      const c: V = [s.c[0] + s.a[0] * (i - (k - 1) / 2) * p.w, s.c[1] + s.a[1] * (i - (k - 1) / 2) * p.w];
+      out.push(seed(p.sku, c, front, kind));
+      if (chair) for (const [x, z, r] of p.slots ?? []) out.push(seed(chair.sku, at(c, front, x, z), at([0, 0], front, Math.sin(r), Math.cos(r)), 'chair'));
+    }
+    return out;
+  };
+  /** the catalogue product closest in size to a piece shown at its drawn size, in its place, with the drawn chairs */
+  const nearOf = (kind: BoqKind, s: Shape, main: Placed, chairs: Placed[]): Placed[] | null => {
+    const list = kind === 'cabin' ? catalog.filter(q => q.cat === 'desks') : kind === 'meeting' ? catalog.filter(q => q.cat === 'tables' && !q.round)
+      : kind === 'round' ? catalog.filter(q => q.cat === 'tables' && q.round) : kind === 'storage' ? catalog.filter(q => q.cat === 'storage') : [];
+    const p = list.sort((x, y) => Math.abs(x.w - s.w) + Math.abs(x.d - s.d) - Math.abs(y.w - s.w) - Math.abs(y.d - s.d))[0];
+    if (!p || !chair && chairs.length) return null;
+    const front: V = [Math.cos(main.front), Math.sin(main.front)], [tx, tz] = p.topAt ?? [0, 0], c0 = at([main.x, main.y], front, -tx, -tz);
+    // storage: as many units as fit along the drawn length
+    const k = kind === 'storage' ? Math.max(1, Math.floor((s.w + 0.12) / p.w)) : 1, along: V = s.round ? [1, 0] : s.a;
+    return [...Array.from({ length: k }, (_, i) => ({ ...main, sku: p.sku, x: c0[0] + along[0] * (i - (k - 1) / 2) * p.w, y: c0[1] + along[1] * (i - (k - 1) / 2) * p.w })), ...chairs];
+  };
   const neg = (v: V): V => [-v[0], -v[1]];
 
   /** place what one drawn shape stands for; returns what it was read as */
@@ -149,7 +185,8 @@ export function placeShapes(all: Shape[], seats: Chair[], ctx: PlaceContext): { 
       // FLEXI is 1200 × 600 mm per user (Burosys's sheet). A row drawn tighter than our modules seat it keeps every drawn
       // seat on a desk at its drawn size, priced on request, so the count of people matches the drawing
       for (const p of opts) { const per = p.slots!.length, k = Math.min(Math.ceil(n / per), Math.max(Math.floor((s.w + 0.45) / p.w), n >= per ? 1 : 0)); if (k < 1) continue; const score = Math.abs(k * per - n) * 10 + Math.abs(k * p.w - s.w); if (!best || score < best.score) best = { p, k, score }; }
-      if (best && best.k * best.p.slots!.length < n) { best = null; report.tight++; }
+      if (best && best.k * best.p.slots!.length < n) { other.flexi = modules(best.p, best.k, s, front, 'run'); pick = 'drawn'; best = null; report.tight++; }
+      else if (best) { other.drawn = [seed(sized('desk', s), s.c, front, 'desk'), ...mine.map(ch => kept(ch, neg(front)))]; pick = 'flexi'; }
       if (best) {
         let got = 0;
         for (let i = 0; i < best.k; i++) { const c: V = [s.c[0] + s.a[0] * (i - (best.k - 1) / 2) * best.p.w, s.c[1] + s.a[1] * (i - (best.k - 1) / 2) * best.p.w]; put(best.p.sku, c, front, 'run'); }
@@ -166,7 +203,8 @@ export function placeShapes(all: Shape[], seats: Chair[], ctx: PlaceContext): { 
       const opts = catalog.filter(p => p.cat === 'workstations' && p.slots?.some(q => q[1] > 0) && p.slots.some(q => q[1] < 0) && Math.abs(p.d - s.d) <= 0.35);
       const p = opts[0], per = p ? p.slots!.length / 2 : 1, k = p ? Math.min(Math.ceil(Math.max(nA, nB) / per), Math.max(Math.floor((s.w + 0.45) / p.w), Math.max(nA, nB) >= per ? 1 : 0)) : 0;
       const fits = !!p && k >= 1 && k * per >= Math.max(nA, nB);
-      if (p && k >= 1 && !fits) report.tight++;
+      if (p && k >= 1 && !fits) { report.tight++; other.flexi = modules(p, k, s, front, 'sharing'); pick = 'drawn'; }
+      if (fits) { other.drawn = [seed(sized('table', s), s.c, front, 'desk'), ...[...s.A, ...s.B].map(ch => kept(ch))]; pick = 'flexi'; }
       if (fits) {
         let got = 0; const cs: V[] = [];
         for (let i = 0; i < k; i++) { const c: V = [s.c[0] + s.a[0] * (i - (k - 1) / 2) * p.w, s.c[1] + s.a[1] * (i - (k - 1) / 2) * p.w]; cs.push(c); put(p.sku, c, front, 'sharing'); }
@@ -194,26 +232,45 @@ export function placeShapes(all: Shape[], seats: Chair[], ctx: PlaceContext): { 
     } else { put(generic('table', s), s.c, front, 'meeting'); s.A.forEach(ch => keep(ch, neg(s.b))); s.B.forEach(ch => keep(ch, s.b)); s.E.forEach(ch => keep(ch)); }
     return 'meeting';
   };
-  const lines = new Map<string, BoqLine>();
-  for (const s of all) {
+  const lines = new Map<string, BoqLine>(), srcOf = new Map<Chair, string>();
+  all.forEach((s, i) => {
     const from = placed.length, planning = report.planning, drawn = [...s.A, ...s.B, ...s.E];
-    const kind = one(s), skus = placed.slice(from).filter(p => p.kind !== 'chair').map(p => p.sku);
+    cur = `d${i}`; pick = null; other = {}; for (const ch of drawn) srcOf.set(ch, cur);
+    const kind = one(s), made = placed.slice(from), skus = made.filter(p => p.kind !== 'chair').map(p => p.sku);
+    // a piece at its drawn size can also be the nearest product of its kind, or nothing
+    if (!pick && report.planning > planning) pick = 'drawn';
+    if (pick) {
+      const main = made.find(p => p.kind !== 'chair');
+      if (pick === 'drawn' && !other.flexi && main) { const near = nearOf(kind, s, main, made.filter(p => p.kind === 'chair')); if (near) other.near = near; }
+      report.alts[cur] = { ...other, [pick]: made }; report.chosen[cur] = pick;
+    }
     const fit: BoqLine['fit'] = !skus.length ? 'none' : report.planning > planning ? 'drawn' : 'match', w = mm(s.w), d = mm(s.round ? s.w : s.d);
     // one line per type: same reading, size, block, people and products
     const key = [kind, w, d, s.fromBlock ?? '', drawn.length, [...new Set(skus)].sort().join('+')].join('|');
-    const l = lines.get(key) ?? lines.set(key, { kind, w, d, ...(s.fromBlock ? { block: s.fromBlock } : {}), qty: 0, seats: drawn.length, placed: {}, fit, at: [] }).get(key)!;
-    l.qty++; l.at!.push([s.c[0], s.c[1]]); for (const k of skus) l.placed[k] = (l.placed[k] ?? 0) + 1;
+    const l = lines.get(key) ?? lines.set(key, { kind, w, d, ...(s.fromBlock ? { block: s.fromBlock } : {}), qty: 0, seats: drawn.length, placed: {}, fit, at: [], ids: [] }).get(key)!;
+    l.qty++; l.at!.push([s.c[0], s.c[1]]); l.ids!.push(cur); for (const k of skus) l.placed[k] = (l.placed[k] ?? 0) + 1;
     const left = drawn.filter(ch => !sat.has(ch)).length; if (left) l.unseated = (l.unseated ?? 0) + left;
-  }
+  });
   // chairs with no desk: waiting areas, training rows
-  for (const ch of seats) if (!ch.shape) keep(ch);
+  seats.filter(ch => !ch.shape).forEach((ch, i) => { cur = `c${i}`; srcOf.set(ch, cur); keep(ch); });
   const byBlock = new Map<string, Chair[]>();
   for (const ch of seats) (byBlock.get(ch.name) ?? byBlock.set(ch.name, []).get(ch.name)!).push(ch);
   for (const [name, list] of byBlock) {
     const n = list.filter(ch => sat.has(ch)).length;
-    lines.set('chair|' + name, { kind: 'chair', w: mm(list[0].w), d: mm(list[0].d), ...(name ? { block: name } : {}), qty: list.length, seats: 1, placed: chair && n ? { [chair.sku]: n } : {}, fit: n ? 'match' : 'none', at: list.map(ch => [ch.c[0], ch.c[1]]) });
+    lines.set('chair|' + name, { kind: 'chair', w: mm(list[0].w), d: mm(list[0].d), ...(name ? { block: name } : {}), qty: list.length, seats: 1, placed: chair && n ? { [chair.sku]: n } : {}, fit: n ? 'match' : 'none', at: list.map(ch => [ch.c[0], ch.c[1]]), ids: list.map(ch => srcOf.get(ch) ?? '') });
   }
   const ORDER: BoqKind[] = ['run', 'sharing', 'cabin', 'desk', 'meeting', 'round', 'storage', 'sofa', 'chair', 'other'];
   report.boq = [...lines.values()].sort((p, q) => ORDER.indexOf(p.kind) - ORDER.indexOf(q.kind) || q.qty - p.qty || q.w - p.w);
   return { placed, report };
+}
+
+/** every choice in plan coordinates, through the reader's own conversion of a placed piece */
+export function altsIn(alts: Record<string, Alts>, conv: (p: Placed) => Seed): Record<string, DrawnAlts> {
+  const out: Record<string, DrawnAlts> = {};
+  for (const [src, a] of Object.entries(alts)) {
+    const o: DrawnAlts = {};
+    for (const k of ['flexi', 'drawn', 'near'] as const) if (a[k]) o[k] = a[k]!.map(conv);
+    out[src] = o;
+  }
+  return out;
 }

@@ -1,6 +1,6 @@
 import { deriveWalls, roomAt } from '../model/walls.ts';
 import type { Plan } from '../model/types.ts';
-import { placeShapes, type CatalogItem, type Chair, type Shape, type V } from './place.ts';
+import { altsIn, placeShapes, type CatalogItem, type Chair, type Placed, type Shape, type V } from './place.ts';
 import type { CadFurniture } from './cad/index.ts';
 
 /**
@@ -93,6 +93,7 @@ export function furnitureFromAnswer(ans: FurnitureAnswer, plan: Plan, imgW: numb
   const cm = (v: number) => Math.round(v * 100) / 100;
   for (const l of report.boq) if (l.at) l.at = l.at.map(([x, y]) => [cm(x), cm(-y)]);
   // y up to z down: a product's front (+z) at angle a with y up is r = a + 90°, as for CAD
-  const items = placed.map(p => { const r = p.front + Math.PI / 2; return { sku: p.sku, x: p.x, z: -p.y, r: Math.atan2(Math.sin(r), Math.cos(r)) }; });
-  return { items, report };
+  const conv = (p: Placed) => { const r = p.front + Math.PI / 2; return { sku: p.sku, x: p.x, z: -p.y, r: Math.atan2(Math.sin(r), Math.cos(r)) }; };
+  const items = placed.map(p => ({ ...conv(p), ...(p.src ? { src: p.src } : {}) }));
+  return { items, report, alts: altsIn(report.alts, conv) };
 }

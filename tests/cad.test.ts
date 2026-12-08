@@ -158,6 +158,29 @@ test('a row drawn tighter than our sizes keeps every seat, on a desk at the draw
   // the chairs stay where they were drawn, facing the desk
   const desk = items.find(i => i.sku.startsWith('cad-desk'))!;
   for (const c of items.filter(i => i.sku === 'echo')) { assert.ok(c.z < desk.z); near(Math.cos(c.r), 1); }
+  // the other choice is kept for the review panel: one FLEXI 2-user desk, with its two places taken
+  const { alts } = office([rect(F, 1, 6, 3.4, 6.6), ch(1.4, 6.95, 180), ch(2.2, 6.95, 180), ch(3.0, 6.95, 180)]).furniture;
+  assert.equal(report.chosen[desk.src!], 'drawn');
+  assert.deepEqual(skus(alts[desk.src!].flexi!), ['echo', 'echo', 'flexi-linear-2']);
+  assert.deepEqual(skus(alts[desk.src!].drawn!), skus(items));
+  const flexi = alts[desk.src!].flexi!.find(i => i.sku === 'flexi-linear-2')!;
+  near(flexi.x, desk.x); near(flexi.z, desk.z); near(flexi.r, desk.r);
+});
+
+test('each placed piece knows the drawn piece it was placed for', () => {
+  const { furniture: { items, report, alts } } = office([rect(F, 1, 1, 3.4, 1.6), ch(1.6, 1.95, 180), ch(2.8, 1.95, 180), ch(10, 5, 0)]);
+  const desk = items.find(i => i.sku === 'flexi-linear-2')!, chairs = items.filter(i => i.sku === 'echo');
+  assert.match(desk.src!, /^d\d+$/);
+  // the row's two chairs share its name; the chair standing alone has its own
+  assert.equal(chairs.filter(c => c.src === desk.src).length, 2);
+  const alone = chairs.find(c => c.src !== desk.src)!;
+  assert.match(alone.src!, /^c\d+$/);
+  // the bill of quantities names them in the same order as where they stand
+  assert.deepEqual(report.boq.find(l => l.kind === 'run')!.ids, [desk.src]);
+  assert.ok(report.boq.find(l => l.kind === 'chair')!.ids!.includes(alone.src!));
+  // a row FLEXI seats can also be shown at its drawn size
+  assert.equal(report.chosen[desk.src!], 'flexi');
+  assert.deepEqual(skus(alts[desk.src!].drawn!), ['cad-desk-2400x600', 'echo', 'echo']);
 });
 
 test('a sharing desk drawn tighter than our sizes keeps every seat too', () => {
@@ -165,6 +188,9 @@ test('a sharing desk drawn tighter than our sizes keeps every seat too', () => {
   const { furniture: { items, report } } = office([rect(F, 5, 3, 8.55, 4.2), ...[5.45, 6.35, 7.25, 8.1].flatMap(x => [ch(x, 4.55, 180), ch(x, 2.65, 0)])]);
   assert.deepEqual(skus(items), ['cad-table-3550x1200', ...Array(8).fill('echo')]);
   assert.equal(report.tight, 1); assert.equal(report.chairsPlaced, 8);
+  const src = items[0].src!;
+  assert.equal(report.chosen[src], 'drawn');
+  assert.deepEqual(skus(office([rect(F, 5, 3, 8.55, 4.2), ...[5.45, 6.35, 7.25, 8.1].flatMap(x => [ch(x, 4.55, 180), ch(x, 2.65, 0)])]).furniture.alts[src].flexi!), ['echo', 'echo', 'echo', 'echo', 'flexi-sharing-4']);
 });
 
 test('a short row drawn for two still gets FLEXI at its real size, not a planning piece', () => {
@@ -400,7 +426,7 @@ test('bill of quantities: each type drawn is one line, with its count and what w
     rect(F, 14, 8, 15.5, 8.45),
   ]);
   // where each one stands is checked in the per-room test
-  const of = (k: string) => report.boq.filter(l => l.kind === k).map(({ at: _, ...l }) => l);
+  const of = (k: string) => report.boq.filter(l => l.kind === k).map(({ at: _, ids: __, ...l }) => l);
   assert.deepEqual(of('run'), [{ kind: 'run', w: 2400, d: 600, qty: 2, seats: 2, placed: { 'flexi-linear-2': 2 }, fit: 'match' }]);
   assert.deepEqual(of('sharing'), [{ kind: 'sharing', w: 2400, d: 1200, qty: 1, seats: 4, placed: { 'flexi-sharing-4': 1 }, fit: 'match' }]);
   assert.deepEqual(of('chair'), [{ kind: 'chair', w: 500, d: 550, block: 'CH1', qty: 8, seats: 1, placed: { echo: 8 }, fit: 'match' }]);
@@ -494,7 +520,7 @@ test('the client reference layout reads as expected', { skip: drawings.includes(
   assert.equal(cad.plans.length, 2);
   const main = cad.plans.reduce((p, q) => (q.y0 > p.y0 ? q : p)), { toPlan } = planOf(cad, cad.plans.indexOf(main));
   near((main.x1 - main.x0) * cad.unit, 28.2, 0.3); near((main.y1 - main.y0) * cad.unit, 16.9, 0.3);
-  const { furniture: { items, report } } = readPlanContents(cad, main, catalog, toPlan);
+  const { furniture } = readPlanContents(cad, main, catalog, toPlan), { items, report } = furniture;
   assert.equal(report.chairsDrawn, 84);
   assert.equal(report.chairsPlaced, 84, 'every drawn seat is placed');
   const count = (sku: string) => items.filter(i => i.sku === sku).length;
@@ -503,6 +529,10 @@ test('the client reference layout reads as expected', { skip: drawings.includes(
   assert.equal(count('flexi-sharing-4'), 2);
   assert.equal(count('flexi-linear-2'), 2);
   assert.equal(report.tight, 5);
+  // the review panel: each of the five tight rows can also be FLEXI, and each piece at a size we don't make can be our nearest
+  const chosen = Object.entries(report.chosen);
+  assert.equal(chosen.filter(([src, c]) => c === 'drawn' && furniture.alts[src].flexi).length, 5);
+  assert.ok(chosen.some(([src]) => furniture.alts[src].near?.some(s => s.sku === 'loop-meeting')), 'the conference table can be a LOOP meeting table');
   assert.ok(items.some(i => i.sku === 'cad-desk-6600x610'), 'the seven-seat row in the stretch room is kept whole');
   assert.ok(items.some(i => i.sku === 'cad-table-3200x1220'), 'the conference table is kept at its drawn size');
   const plan = readRooms(cad, main, toPlan, items)!;

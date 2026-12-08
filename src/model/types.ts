@@ -72,6 +72,8 @@ export interface Item {
   r: number;
   /** finish chosen per role, e.g. { top: 'oak', frame: 'black' } */
   fin: Record<string, string>;
+  /** the drawn piece it was placed for (e.g. "d17"), when it came from the customer's drawing */
+  src?: string;
 }
 
 export type WallMode = 'cut' | 'up' | 'down';
@@ -129,6 +131,8 @@ export interface BoqLine {
   unseated?: number;
   /** where each one is drawn, in plan metres (one point per piece, so `at.length` is `qty`); gives the count per room */
   at?: [number, number][];
+  /** the drawn piece each of those is (Item.src), in the same order as `at` */
+  ids?: string[];
 }
 export interface DrawingBoq {
   file: string;
@@ -137,7 +141,17 @@ export interface DrawingBoq {
   blocks: { name: string; count: number }[];
   /** read by the AI reader from a picture or PDF of the plan: less exact than a CAD file */
   from?: 'picture';
+  /** drawn pieces that can be furnished more than one way: each way, in plan metres (the review panel) */
+  alts?: Record<string, DrawnAlts>;
+  /** what is furnished for each of those now */
+  chosen?: Record<string, DrawnChoice>;
 }
+
+/** a piece to place: plan metres, r as in Item */
+export interface Seed { sku: string; x: number; z: number; r: number }
+/** for a drawn piece: our workstations (flexi), the drawn size (drawn), the nearest product of its kind (near), or nothing */
+export type DrawnChoice = 'flexi' | 'drawn' | 'near' | 'removed';
+export type DrawnAlts = Partial<Record<Exclude<DrawnChoice, 'removed'>, Seed[]>>;
 
 export const ROOM_TYPES: Record<RoomType, { label: string; floor: string; hue: string }> = {
   open: { label: 'Open office', floor: 'carpet-grey', hue: '#7d9bb5' },
