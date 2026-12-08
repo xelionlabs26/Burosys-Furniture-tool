@@ -47,6 +47,8 @@ function toMetres(maxDim: number): number {
 const pretty = (s: string) => s.replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^./, c => c.toUpperCase());
 
 const METAL = /metal|alumin|silver|chrome|steel|rvs|corrog/i, GLASS = /glass|translucent/i;
+/** the most light a matt surface reflects, in linear colour (about #e4e4e4) */
+const WHITE = 0.78;
 
 /**
  * Exporters such as SimLab's (used from SketchUp) give every material a metalness of 0.5, which makes
@@ -60,6 +62,10 @@ function fixMaterial(m: THREE.Material) {
   if (Math.abs(s.metalness - 0.5) < 0.001) {
     const metal = METAL.test(s.name); s.metalness = metal ? 0.7 : 0; s.roughness = metal ? 0.35 : 0.62;
   }
+  // Pure white (#fff) reflects all the light that falls on it, which no real surface does. In the sun it
+  // blows out to a glowing patch. Real white laminate and paint reflect about 80 %, so lighter colours
+  // are toned down to that, keeping their hue. Metals and textured materials are left as they are.
+  if (s.metalness < 0.5 && !s.map) { const top = Math.max(s.color.r, s.color.g, s.color.b); if (top > WHITE) s.color.multiplyScalar(WHITE / top); }
   // a cut-out mask on an image without transparency only costs time
   if (s.alphaTest > 0 && !(s.map && (s.map.format === THREE.RGBAFormat) && /png/i.test((s.map.userData as { mimeType?: string }).mimeType ?? ''))) s.alphaTest = 0;
 }
