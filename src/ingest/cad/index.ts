@@ -65,6 +65,9 @@ export interface PlanLabel { text: string; x: number; z: number }
  */
 export function readPlanContents(cad: CadDrawing, area: Box, catalog: CatalogItem[], toPlan: (x: number, y: number) => [number, number]): { furniture: CadFurniture; labels: PlanLabel[] } {
   const { placed, report } = findFurniture(cad.model, cad.flat, area, cad.unit, catalog);
+  // the bill of quantities keeps where each drawn piece stands, in plan metres, for the count per room
+  const cm = (v: number) => Math.round(v * 100) / 100;
+  for (const l of report.boq) if (l.at) l.at = l.at.map(([x, y]) => { const [px, pz] = toPlan(x / cad.unit, y / cad.unit); return [cm(px), cm(pz)]; });
   const items = placed.map(p => {
     const [x, z] = toPlan(p.x / cad.unit, p.y / cad.unit);
     // the drawing's y runs up and the plan's z runs down; a product's front (+z) at drawing angle a is r = a + 90°

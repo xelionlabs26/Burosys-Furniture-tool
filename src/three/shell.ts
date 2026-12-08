@@ -105,7 +105,9 @@ export function buildShell(plan: Plan, walls: WallSeg[], floors: Record<string, 
 
   const views: WallView[] = walls.map(seg => {
     const d0 = seg.a0 + postAt(seg, seg.a0) / 2, d1 = seg.a1 - postAt(seg, seg.a1) / 2;
-    const make = (h: number) => {
+    const make = (asked: number) => {
+      // a partition that stops below the ceiling is never drawn taller than its own top
+      const h = seg.top != null ? Math.min(asked, seg.top) : asked;
       const g = new THREE.Group();
       const box = (a0: number, a1: number, y0: number, y1: number, mat: THREE.Material, thick = seg.t, shadow = true) => {
         if (a1 - a0 < 0.005 || y1 - y0 < 0.005) return;
@@ -115,7 +117,7 @@ export function buildShell(plan: Plan, walls: WallSeg[], floors: Record<string, 
         m.userData.segId = seg.id; parts.push(m);
         if (mat === wallMat) { m.userData.wall = true; wallMeshes.push(m); }
       };
-      const full = h >= H - 0.01;
+      const full = h >= H - 0.01, atTop = full || (seg.top != null && h >= seg.top - 0.001);
       /** a sheet of glass with its film; the film's bands sit at fixed heights whatever the wall's height */
       const sheet = (a0: number, a1: number, y0: number, y1: number, film: GlassFilm) => {
         if (a1 - a0 < 0.01 || y1 - y0 < 0.01) return;
@@ -128,7 +130,7 @@ export function buildShell(plan: Plan, walls: WallSeg[], floors: Record<string, 
       /** a run of a glass partition: floor and head tracks in black aluminium, panes butt-jointed about every 1.1 m */
       const glassRun = (a0: number, a1: number, y0: number, y1: number) => {
         if (a1 - a0 < 0.02 || y1 - y0 < 0.02) return;
-        const bot = y0 === 0 ? TRACK : y0, top = full && y1 >= h - 0.001 ? y1 - TRACK : y1;
+        const bot = y0 === 0 ? TRACK : y0, top = atTop && y1 >= h - 0.001 ? y1 - TRACK : y1;
         if (y0 === 0) box(a0, a1, 0, TRACK, frameMat, GFRAME);
         if (top < y1) box(a0, a1, top, y1, frameMat, GFRAME);
         sheet(a0, a1, bot, top, seg.film ?? 'band');

@@ -42,6 +42,8 @@ export interface Partition {
   u: number;
   kind: WallKind;
   film?: GlassFilm;
+  /** where the partition stops, in metres from the floor; none means it runs up to the ceiling */
+  top?: number;
 }
 
 export interface Plan {
@@ -79,6 +81,11 @@ export interface Profile {
   /** ids from `src/catalog/styles.ts`: INDUSTRIES, MOTIVES, STYLES */
   industry?: string;
   motive?: string;
+  /** ids from TEAM_SIZES, WORK_STYLES, SPACES and MOVE_TIMES in `styles.ts` */
+  size?: string;
+  work?: string;
+  spaces?: string[];
+  when?: string;
   /** the company's website, as typed */
   website?: string;
   style?: string;
@@ -120,6 +127,8 @@ export interface BoqLine {
   fit: 'match' | 'drawn' | 'none';
   /** people drawn at these pieces that the placed products have no seat for */
   unseated?: number;
+  /** where each one is drawn, in plan metres (one point per piece, so `at.length` is `qty`); gives the count per room */
+  at?: [number, number][];
 }
 export interface DrawingBoq {
   file: string;
@@ -141,10 +150,12 @@ export const ROOM_TYPES: Record<RoomType, { label: string; floor: string; hue: s
 };
 
 export const WALL_KINDS: Record<WallKind, { label: string; note: string }> = {
-  glass: { label: 'Glass partition', note: 'Full-height glass in a slim black aluminium frame' },
+  glass: { label: 'Glass partition', note: 'Glass in a slim black aluminium frame' },
   gypsum: { label: 'Gypsum partition', note: 'Gypsum board on a metal frame, painted' },
 };
 export const GLASS_FILMS: Record<GlassFilm, string> = { band: 'Frosted band', frost: 'Fully frosted', clear: 'Clear' };
+/** heights a partition can stop at below the ceiling, in metres: door height and a desk-height screen */
+export const PARTITION_TOPS = [2.1, 1.2] as const;
 
 export const OPENING_KINDS: Record<OpeningKind, { label: string; width: number }> = {
   door: { label: 'Door', width: 0.9 },

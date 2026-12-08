@@ -34,6 +34,9 @@ test('names every JavaScript object has never reach the planner as a product, fi
     assert.doesNotThrow(() => buildQuote(d));
   }
   assert.deepEqual(cleanProfile({ style: 'constructor', industry: 'technology', website: 'example.com', skipped: true }), { industry: 'technology', website: 'example.com', skipped: true });
+  // the newer answers: only ids the chat offers, each space once
+  assert.deepEqual(cleanProfile({ size: '26-50', work: 'hybrid', when: 'month', spaces: ['meeting', 'meeting', 'toString', 7, 'pantry'] }), { size: '26-50', work: 'hybrid', spaces: ['meeting', 'pantry'], when: 'month' });
+  assert.deepEqual(cleanProfile({ size: 'huge', work: 'constructor', when: 5, spaces: 'meeting' }), {});
 });
 
 test('a design saved by an older planner, or damaged, is repaired', () => {

@@ -1,4 +1,4 @@
-import { INDUSTRY, MOTIVE, STYLE } from '../catalog/styles.ts';
+import { INDUSTRY, MOTIVE, MOVE_TIME, SPACE, STYLE, TEAM_SIZE, WORK_STYLE } from '../catalog/styles.ts';
 import type { Design, Profile } from '../model/types.ts';
 import type { Customer, Quote } from './quote.ts';
 
@@ -21,8 +21,13 @@ export function forSaving(d: Design): Omit<Design, 'boq'> {
   return kept && Object.values(kept).some(Boolean) ? { ...rest, profile: JSON.parse(JSON.stringify(kept)) as Profile } : rest;
 }
 /** what the visitor told us about their team, in words, for the list of leads */
-export function aboutOf(p: Profile | undefined): { industry?: string; motive?: string; website?: string; look?: string } {
-  return JSON.parse(JSON.stringify({ industry: p?.industry ? INDUSTRY[p.industry]?.label : undefined, motive: p?.motive ? MOTIVE[p.motive]?.label : undefined, website: p?.website || undefined, look: p?.style ? STYLE[p.style]?.name : undefined }));
+export function aboutOf(p: Profile | undefined): { industry?: string; motive?: string; size?: string; work?: string; spaces?: string; when?: string; website?: string; look?: string } {
+  const label = (t: Record<string, { label: string }>, id: string | undefined) => (id && Object.hasOwn(t, id) ? t[id].label : undefined);
+  const spaces = (p?.spaces ?? []).map(id => label(SPACE, id)).filter(Boolean).join(', ');
+  return JSON.parse(JSON.stringify({
+    industry: label(INDUSTRY, p?.industry), motive: label(MOTIVE, p?.motive), size: label(TEAM_SIZE, p?.size), work: label(WORK_STYLE, p?.work),
+    spaces: spaces || undefined, when: label(MOVE_TIME, p?.when), website: p?.website || undefined, look: p?.style ? STYLE[p.style]?.name : undefined,
+  }));
 }
 /** the quotation in a few numbers, for the list of leads */
 export const summaryOf = (q: Quote) => ({ total: q.total, seats: q.seats, pieces: q.pieces, area: Math.round(q.area * 10) / 10, onRequest: q.onRequest, lines: q.lines.slice(0, 300).map(l => ({ name: l.name.slice(0, 120), qty: l.qty })) });

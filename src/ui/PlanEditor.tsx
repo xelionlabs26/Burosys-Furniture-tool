@@ -330,7 +330,7 @@ export function PlanEditor() {
           <div className="zoomer"><button onClick={() => setView(v => ({ ...v, k: Math.min(400, v.k * 1.25) }))} aria-label="Zoom in"><Icon name="plus" size={16} /></button><button onClick={() => setView(v => ({ ...v, k: Math.max(4, v.k / 1.25) }))} aria-label="Zoom out"><Icon name="minus" size={16} /></button></div>
         </div>
       </div>
-      {boqOpen && boq && <BoqDialog boq={boq} onClose={() => setBoqOpen(false)} />}
+      {boqOpen && boq && <BoqDialog boq={boq} rooms={plan.rooms} onClose={() => setBoqOpen(false)} />}
     </div>
   );
 }

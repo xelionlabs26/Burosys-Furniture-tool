@@ -29,8 +29,11 @@ Copy `.env.example` to `.env.local` for local work; on Vercel set the same names
 | `ANTHROPIC_WORKSPACE_ID` (optional) | Only when the API key is organisation-level rather than created inside a workspace; set it to the workspace ID (`wrkspc_…`) | Such a key is rejected with "not scoped to a workspace" |
 | `PLAN_MODEL` (optional) | A different Claude model for plan reading | `claude-opus-5-5` |
 | `PLAN_EFFORT` (optional) | `low`, `medium` (default) or `high` reading effort | — |
+| `ALLOWED_ORIGINS` (optional) | Other sites allowed to send plans to the plan reader, comma-separated, e.g. `https://www.burosys.com` when the planner is embedded there | Only pages of the planner's own address can use them |
+| `PLAN_MAX_PER_HOUR` (optional) | The most plans one server instance reads in an hour (60) | — |
 | A **private** Vercel Blob store connected to the project (Vercel adds `BLOB_STORE_ID` or `BLOB_READ_WRITE_TOKEN` itself) | Saving quotations: the design behind each one, and the customer's details (`api/quotes.ts`) | The quotation still downloads, with no QR code, and no lead is recorded |
 | `LEADS_KEY` | Reading the list of leads; any text of 12 characters or more, kept secret | The list of leads cannot be read at all |
+| `RESEND_API_KEY`, `LEADS_ALERT_TO`, `LEADS_ALERT_FROM` | An email to sales for each new lead (Resend; the sender must be on a domain verified there) | No email; leads are still saved |
 
 ## Deploy
 

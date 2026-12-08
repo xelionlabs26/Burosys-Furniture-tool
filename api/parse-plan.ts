@@ -57,18 +57,36 @@ Scale
 
 If the image is not a floor plan, set is_floor_plan to false, return empty rooms and openings, and say what the image shows in notes.`;
 
-const hits = new Map<string, number[]>();
-function limited(ip: string, max = 8, windowMs = 10 * 60_000): boolean {
-  const now = Date.now(), list = (hits.get(ip) ?? []).filter(t => now - t < windowMs);
-  list.push(now); hits.set(ip, list); if (hits.size > 5000) hits.clear();
-  return list.length > max;
+/*
+ * Protection against abuse (each plan is a paid call): POST with JSON only, from our own pages only
+ * (Origin; more sites in ALLOWED_ORIGINS), 8 plans per visitor in 10 minutes and a cap per hour
+ * (PLAN_MAX_PER_HOUR, 60 by default).
+ */
+const one = (v: string | string[] | undefined) => String(Array.isArray(v) ? v[0] : v ?? '').split(',')[0].trim().toLowerCase();
+function fromOurSite(h: Record<string, string | string[] | undefined>): boolean {
+  let from: string; try { from = new URL(one(h.origin)).host; } catch { return false; }
+  const own = one(h['x-forwarded-host']) || one(h.host);
+  const extra = (process.env.ALLOWED_ORIGINS ?? '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean).map(o => { try { return new URL(o).host; } catch { return o; } });
+  return !!from && (from === own || extra.includes(from));
 }
+function counter(max: number, windowMs: number) {
+  const hits = new Map<string, number[]>();
+  return (key: string): boolean => {
+    const now = Date.now(), list = (hits.get(key) ?? []).filter(t => now - t < windowMs);
+    list.push(now); hits.set(key, list); if (hits.size > 5000) hits.clear();
+    return list.length > max;
+  };
+}
+const perVisitor = counter(8, 10 * 60_000), perHour = counter(Number(process.env.PLAN_MAX_PER_HOUR) || 60, 60 * 60_000);
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Use POST.' });
+  if (!/^application\/json\b/i.test(String(req.headers['content-type'] ?? ''))) return res.status(415).json({ error: 'Send the plan as JSON.' });
+  if (!fromOurSite(req.headers)) return res.status(403).json({ error: 'Plans can only be read from the Burosys planner.' });
   if (!process.env.ANTHROPIC_API_KEY) return res.status(501).json({ error: 'Automatic plan reading is not configured (ANTHROPIC_API_KEY is missing).' });
   const ip = String(req.headers['x-forwarded-for'] ?? req.socket?.remoteAddress ?? 'unknown').split(',')[0].trim();
-  if (limited(ip)) return res.status(429).json({ error: 'Too many plans in a short time. Please try again in a few minutes.' });
+  if (perVisitor(ip)) return res.status(429).json({ error: 'Too many plans in a short time. Please try again in a few minutes.' });
+  if (perHour('all')) return res.status(429).json({ error: 'The plan reader is busy. Please try again later, or draw the plan by hand.' });
 
   const { image, mediaType, widthM } = (req.body ?? {}) as { image?: string; mediaType?: string; widthM?: number };
   if (typeof image !== 'string' || image.length < 200 || image.length > 6_000_000) return res.status(400).json({ error: 'Send the plan as a base64 image under 4 MB.' });

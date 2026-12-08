@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react';
-import type { DrawingBoq } from '../model/types.ts';
-import { BOQ_KINDS, boqCsv, boqNote, boqPlaced, boqSize, boqTotals } from '../quote/boq.ts';
+import type { DrawingBoq, Room } from '../model/types.ts';
+import { BOQ_KINDS, OUTSIDE, boqByRoom, boqCsv, boqNote, boqPlaced, boqSize, boqTotals } from '../quote/boq.ts';
 import { Icon } from './icons.tsx';
 
 const plural = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one : many}`;
@@ -10,12 +10,12 @@ const plural = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? o
  * how many, and the Burosys product placed for it. It is a count of the drawing, so it does not
  * change when pieces are moved or swapped afterwards; the quotation counts what is on the plan now.
  */
-export function BoqDialog({ boq, onClose }: { boq: DrawingBoq; onClose: () => void }) {
-  const t = useMemo(() => boqTotals(boq), [boq]);
+export function BoqDialog({ boq, rooms, onClose }: { boq: DrawingBoq; rooms: Room[]; onClose: () => void }) {
+  const t = useMemo(() => boqTotals(boq), [boq]), per = useMemo(() => boqByRoom(boq, rooms), [boq, rooms]);
   useEffect(() => { const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); }; addEventListener('keydown', key); return () => removeEventListener('keydown', key); }, [onClose]);
   const named = boq.lines.filter(l => l.kind !== 'other'), other = boq.lines.filter(l => l.kind === 'other');
   const download = () => {
-    const url = URL.createObjectURL(new Blob([boqCsv(boq)], { type: 'text/csv;charset=utf-8' })), a = document.createElement('a');
+    const url = URL.createObjectURL(new Blob([boqCsv(boq, rooms)], { type: 'text/csv;charset=utf-8' })), a = document.createElement('a');
     a.href = url; a.download = `${boq.file.replace(/\.[a-z0-9]+$/i, '').replace(/[^\w.-]+/g, '-') || 'drawing'}-bill-of-quantities.csv`; a.click();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
   };
@@ -36,6 +36,17 @@ export function BoqDialog({ boq, onClose }: { boq: DrawingBoq; onClose: () => vo
                 <td data-label="Placed"><b>{boqPlaced(l)}</b>{note && <span>{note}</span>}</td>
               </tr>); })}</tbody>
           </table>
+          {per.length > 0 && <details open>
+            <summary>Count by room: {plural(per.filter(r => r.room !== OUTSIDE).length, 'room')}{per.some(r => r.room === OUTSIDE) && ', and some pieces outside the rooms'}</summary>
+            <p className="fine">Each piece drawn in your layout, counted in the room it stands in. Room names are the ones on your plan now.</p>
+            <table className="short rooms">
+              <thead><tr><th>Room and what is drawn there</th><th className="n">Qty</th></tr></thead>
+              {per.map(r => <tbody key={r.room}>
+                <tr className="room"><td><b>{r.room}</b></td><td className="n"><b>{r.total}</b></td></tr>
+                {r.lines.map((l, i) => <tr key={i}><td>{l.label} · {l.size}{l.block && <span> · Block: {l.block}</span>}</td><td className="n">{l.qty}</td></tr>)}
+              </tbody>)}
+            </table>
+          </details>}
           <h3>Burosys products placed</h3>
           <table className="short">
             <thead><tr><th>Product</th><th className="n">Qty</th></tr></thead>

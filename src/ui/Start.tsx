@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { PRODUCT, PRODUCTS, cadProduct, defaultFinish } from '../catalog/products.ts';
 import { nameRooms } from '../ingest/cad/labels.ts';
 import { DetectError, detectPlan, readPlanFile, refineDetection, type PlanChoice, type PlanImage } from '../ingest/files.ts';
-import { detectedToPlan, keepInRooms, regularize } from '../model/planTools.ts';
-import { uid, type DrawingBoq, type Item } from '../model/types.ts';
+import { clearOfWalls, detectedToPlan, keepInRooms, regularize } from '../model/planTools.ts';
+import { uid, type DrawingBoq, type Item, type Plan } from '../model/types.ts';
 import { useStore } from '../state/store.ts';
 import { Icon } from './icons.tsx';
 import { TeamChat } from './TeamChat.tsx';
@@ -24,13 +24,17 @@ function itemsOf(img: PlanImage): Item[] {
 function boqOf(img: PlanImage): DrawingBoq | undefined {
   const r = img.furniture?.report; return r?.boq.length ? { file: img.bg.name, lines: r.boq, blocks: r.blocks } : undefined;
 }
+/** the drawn furniture, inside the rooms and standing clear of the 3D walls */
+const fitted = (items: Item[], plan: Plan) => clearOfWalls(keepInRooms(items, plan), plan, sku => PRODUCT[sku] ?? cadProduct(sku));
 /** one plain sentence about what was found in the drawing */
 function furnitureNote(img: PlanImage, items: Item[]): string {
   const r = img.furniture?.report; if (!r || !items.length) return '';
   const chairs = r.chairsPlaced, others = items.length - chairs, short = r.shortRows.reduce((a, s) => a + s.drawn - s.placed, 0);
   return `Your furniture is placed too: ${others} desk${others === 1 ? '' : 's'}, tables and storage pieces and ${chairs} chair${chairs === 1 ? '' : 's'}, matched to Burosys products.`
     + (short ? ` Your rows seat ${short} more ${short === 1 ? 'person' : 'people'} than our current workstation sizes fit.` : '')
-    + (r.planning ? ` ${r.planning} piece${r.planning === 1 ? ' is' : 's are'} shown at the drawn size; Burosys will suggest the closest model.` : '');
+    + (r.tight ? ` ${r.tight} row${r.tight === 1 ? ' seats' : 's seat'} people closer together than our workstations (1.2 m (3′11″) a person), so ${r.tight === 1 ? 'it is' : 'they are'} shown at the drawn size with every seat.` : '')
+    + (r.planning > r.tight ? ` ${r.planning - r.tight}${r.tight ? ' other' : ''} piece${r.planning - r.tight === 1 ? ' is' : 's are'} shown at the drawn size.` : '')
+    + (r.planning ? ' Burosys will suggest the closest model.' : '');
 }
 
 export function Start() {
@@ -63,7 +67,7 @@ export function Start() {
         // a CAD file whose walls close: rooms, doors and scale come straight from the drawing
         const plan = nameRooms(regularize(img.cadPlan, 0.18, false), img.labels ?? []);
         const note = `Found ${plan.rooms.length} room${plan.rooms.length === 1 ? '' : 's'} and ${plan.openings.length} door${plan.openings.length === 1 ? '' : 's'} in your CAD file, to scale. ${about} Compare it with your drawing underneath and fix anything that differs.`.replace(/\s+/g, ' ').trim();
-        open(() => startPlan(plan, img.bg, note, keepInRooms(items, plan), boq));
+        open(() => startPlan(plan, img.bg, note, fitted(items, plan), boq));
         return;
       }
       try {
@@ -77,7 +81,7 @@ export function Start() {
           : ref.scaleFrom === 'labels' ? 'Scale taken from the room sizes printed on your drawing.'
           : det.scale_confidence === 'high' ? `Scale read from the drawing (${det.scale_basis}).` : `Scale is an estimate (${det.scale_basis}) — check one dimension with the Set scale tool.`;
         const note = `Found ${plan.rooms.length} room${plan.rooms.length === 1 ? '' : 's'} and ${plan.openings.length} opening${plan.openings.length === 1 ? '' : 's'}. ${scale} ${det.notes.length > 180 ? det.notes.slice(0, 177).trimEnd() + '…' : det.notes} ${about} Compare it with your drawing underneath and fix anything that differs.`.replace(/\s+/g, ' ').trim();
-        open(() => startPlan(plan, { ...img.bg, mPerPx: widthM / img.bg.wPx, scaleKnown: known }, note, keepInRooms(items, plan), boq));
+        open(() => startPlan(plan, { ...img.bg, mPerPx: widthM / img.bg.wPx, scaleKnown: known }, note, fitted(items, plan), boq));
       } catch (e) {
         if (e instanceof DetectError && e.code === 'not-a-plan') { setPhase({ k: 'error', text: e.message }); return; }
         const why = e instanceof DetectError ? e.message : 'The plan could not be read automatically.';

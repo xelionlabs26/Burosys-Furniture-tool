@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { FINISHES } from '../src/catalog/finishes.ts';
 import { PRODUCT } from '../src/catalog/products.ts';
-import { INDUSTRIES, MOTIVES, STYLE, STYLES, applyStyle, finishAt, profileLine, styleFinish, styleFinishes, styleSwatches, stylesFor } from '../src/catalog/styles.ts';
+import { INDUSTRIES, MOTIVES, MOVE_TIMES, SPACES, STYLE, STYLES, TEAM_SIZES, WORK_STYLES, applyStyle, finishAt, profileLine, styleFinish, styleFinishes, spacesReply, styleSwatches, stylesFor } from '../src/catalog/styles.ts';
 import { samplePlan } from '../src/model/planTools.ts';
 import { ROOM_TYPES, type Design, type RoomType } from '../src/model/types.ts';
 import { aboutOf, forSaving } from '../src/quote/saved.ts';
@@ -94,6 +94,22 @@ test('the profile: a line for the quotation, words for the lead, and no website 
   const p = { industry: 'finance', motive: 'growing', website: 'example.com', style: 'corporate-classic', skipped: true };
   assert.deepEqual(aboutOf(p), { industry: 'Finance & banking', motive: 'Growing the team', website: 'example.com', look: 'Corporate Classic' });
   assert.deepEqual(aboutOf(undefined), {}); assert.deepEqual(aboutOf({ industry: 'gone' }), {});
+  // the other answers go to the lead in words, and the team size onto the quotation
+  const all = { industry: 'technology', size: '26-50', work: 'hybrid', spaces: ['meeting', 'cabins', 'gone'], when: '1-3', style: 'tech-bold' };
+  assert.deepEqual(aboutOf(all), { industry: 'Technology', size: '26–50', work: 'Hybrid, some days from home', spaces: 'Meeting rooms, Private cabins', when: 'In 1–3 months', look: 'Tech Bold' });
+  assert.equal(profileLine(all), 'A technology team of 26–50 · Tech Bold look'); assert.equal(profileLine({ size: '1-10' }), 'A team of 1–10');
+  assert.deepEqual(forSaving({ ...design(), profile: all }).profile, { industry: 'technology', style: 'tech-bold' });
   assert.deepEqual(forSaving({ ...design(), profile: p }).profile, { industry: 'finance', motive: 'growing', style: 'corporate-classic' });
   assert.equal('profile' in forSaving({ ...design(), profile: { website: 'example.com', skipped: true } }), false);
+});
+
+test('the chat: seven questions with chip answers and warm replies, never about money', () => {
+  for (const list of [MOTIVES, TEAM_SIZES, WORK_STYLES, SPACES, MOVE_TIMES]) {
+    assert.ok(list.length >= 3 && list.length <= 6); assert.equal(new Set(list.map(c => c.id)).size, list.length);
+    for (const c of list) { assert.ok(c.label.length <= 30, c.label); assert.ok(!/budget|price|cost|spend|₹|lakh/i.test(c.label + c.reply), c.id); }
+  }
+  for (const c of [...TEAM_SIZES, ...WORK_STYLES, ...MOVE_TIMES]) assert.ok(c.reply.length > 20 && c.reply.length < 100, c.id);
+  assert.equal(spacesReply([]), ''); assert.equal(spacesReply(['gone']), '');
+  assert.equal(spacesReply(['pantry']), 'We will plan the pantry with extra care.');
+  assert.equal(spacesReply(['cabins', 'meeting', 'reception']), 'We will plan the cabins, meeting rooms and reception with extra care.');
 });

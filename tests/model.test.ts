@@ -214,3 +214,31 @@ test('auto chair places round a table', async () => {
   // a table drawn the long way along its depth puts its chairs along the long sides too
   const deep = autoSlots(0.9, 1.8, 4); assert.ok(deep.every(([x, z]) => Math.abs(x) > 0.4 || Math.abs(z) > 0.85));
 });
+
+import { clearOfWalls } from '../src/model/planTools.ts';
+test('clearOfWalls: a desk drawn into the wall steps back to its face, and its chairs come with it', () => {
+  // one 6 × 4 m room: the outside wall is 0.2 m thick on the room's edge, so its inner face is at x = 0.1
+  const plan: Plan = { height: 3, rooms: [{ id: 'a', name: 'Office', type: 'open', rects: [[0, 0, 6, 4]] }], openings: [] };
+  const sizes: Record<string, { w: number; d: number; tuck?: boolean; surface?: boolean }> = { desk: { w: 1.2, d: 0.6, surface: true }, chair: { w: 0.6, d: 0.6, tuck: true }, store: { w: 1.2, d: 0.45 } };
+  const items = [
+    { sku: 'desk', x: 0.3, z: 2, r: Math.PI / 2 },   // turned: 0.6 across, so its back edge is at x = 0, 0.1 into the wall
+    { sku: 'chair', x: 1.0, z: 2, r: -Math.PI / 2 },
+    { sku: 'store', x: 0.62, z: 0.25, r: 0 },         // in the corner: into the top wall and the left one
+    { sku: 'store', x: 3, z: 2, r: 0 },               // in the middle of the room: left alone
+  ];
+  const out = clearOfWalls(items, plan, s => sizes[s]);
+  assert.ok(Math.abs(out[0].x - 0.405) < 1e-9, `desk at ${out[0].x}`); assert.equal(out[0].z, 2);
+  assert.ok(Math.abs(out[1].x - (1.0 + 0.105)) < 1e-9, 'the chair moved with its desk');
+  assert.ok(Math.abs(out[2].x - 0.705) < 1e-9 && Math.abs(out[2].z - 0.33) < 1e-9, `store at ${out[2].x}, ${out[2].z}`);
+  assert.deepEqual(out[3], items[3]);
+  assert.equal(items[0].x, 0.3, 'the input is not changed');
+});
+
+test('clearOfWalls: a piece drawn across a wall, or too deep in it, is left as drawn', () => {
+  const plan: Plan = { height: 3, rooms: [{ id: 'a', name: 'A', type: 'open', rects: [[0, 0, 3, 4]] }, { id: 'b', name: 'B', type: 'open', rects: [[3, 0, 6, 4]] }], openings: [] };
+  const items = [{ sku: 'store', x: 3, z: 2, r: 0 }, { sku: 'store', x: 1.5, z: 4, r: Math.PI / 2 }];
+  const out = clearOfWalls(items, plan, () => ({ w: 1.2, d: 0.45 }));
+  assert.deepEqual(out[0], items[0]);
+  // turned, it reaches 0.6 m past the room's edge at z = 4: more than the 0.4 m it may move
+  assert.deepEqual(out[1], items[1]);
+});

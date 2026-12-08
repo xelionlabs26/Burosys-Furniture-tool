@@ -1,6 +1,6 @@
 import { FINISHES } from '../catalog/finishes.ts';
 import { cadProduct } from '../catalog/products.ts';
-import { INDUSTRY, MOTIVE, STYLE } from '../catalog/styles.ts';
+import { INDUSTRY, MOTIVE, MOVE_TIME, SPACE, STYLE, TEAM_SIZE, WORK_STYLE } from '../catalog/styles.ts';
 import { GLASS_FILMS, OPENING_KINDS, ROOM_TYPES, WALL_KINDS, uid } from '../model/types.ts';
 import type { BoqLine, CablePoint, Design, DrawingBoq, Item, Opening, Partition, Plan, Profile, Rect, Room } from '../model/types.ts';
 import { BOQ_KINDS } from '../quote/boq.ts';
@@ -59,7 +59,7 @@ function cleanPlan(v: unknown): Plan | null {
   const pid = ids();
   const partitions = list(v.partitions, 4000).flatMap((p): Partition[] =>
     obj(p) && key(WALL_KINDS, p.kind) && typeof p.hz === 'boolean' && num(p.c) && num(p.u)
-      ? [{ id: pid(p.id, 'p'), hz: p.hz, c: p.c, u: p.u, kind: p.kind, ...(key(GLASS_FILMS, p.film) ? { film: p.film } : {}) }] : []);
+      ? [{ id: pid(p.id, 'p'), hz: p.hz, c: p.c, u: p.u, kind: p.kind, ...(key(GLASS_FILMS, p.film) ? { film: p.film } : {}), ...(num(p.top) && p.top >= 0.6 && p.top < 6 ? { top: p.top } : {}) }] : []);
   const height = num(v.height) ? Math.min(6, Math.max(2.2, v.height)) : 2.9;
   return { height, rooms, openings, ...(partitions.length ? { partitions } : {}) };
 }
@@ -91,6 +91,10 @@ export function cleanProfile(v: unknown): Profile | undefined {
   const p: Profile = {};
   if (key(INDUSTRY, v.industry)) p.industry = v.industry;
   if (key(MOTIVE, v.motive)) p.motive = v.motive;
+  if (key(TEAM_SIZE, v.size)) p.size = v.size;
+  if (key(WORK_STYLE, v.work)) p.work = v.work;
+  const spaces = [...new Set(list(v.spaces, 20).filter((s): s is string => key(SPACE, s)))]; if (spaces.length) p.spaces = spaces;
+  if (key(MOVE_TIME, v.when)) p.when = v.when;
   if (key(STYLE, v.style)) p.style = v.style;
   const site = str(v.website, 200); if (site) p.website = site;
   if (v.skipped === true) p.skipped = true;
@@ -104,7 +108,8 @@ function cleanBoq(v: unknown): DrawingBoq | undefined {
     const placed: Record<string, number> = {};
     if (obj(l.placed)) for (const [sku, n] of Object.entries(l.placed)) if (!builtin(sku) && num(n)) placed[sku] = n;
     return [{ kind: l.kind, w: l.w as number, d: l.d as number, qty: l.qty as number, seats: l.seats as number, placed, fit: l.fit as BoqLine['fit'],
-      ...(str(l.block, 120) ? { block: str(l.block, 120) } : {}), ...(num(l.unseated) ? { unseated: l.unseated } : {}) }];
+      ...(str(l.block, 120) ? { block: str(l.block, 120) } : {}), ...(num(l.unseated) ? { unseated: l.unseated } : {}),
+      ...(Array.isArray(l.at) ? { at: list(l.at, 5000).flatMap((p): [number, number][] => Array.isArray(p) && p.length === 2 && num(p[0]) && num(p[1]) ? [[p[0], p[1]]] : []) } : {}) }];
   });
   const blocks = list(v.blocks, 5000).flatMap(b => obj(b) && str(b.name, 120) && num(b.count) ? [{ name: str(b.name, 120)!, count: b.count as number }] : []);
   return { file: str(v.file, 200) ?? 'drawing', lines, blocks };

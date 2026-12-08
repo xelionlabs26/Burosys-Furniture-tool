@@ -4,7 +4,7 @@ import { CATEGORIES, PRODUCT, PRODUCTS, SITE, type CategoryId, type Product } fr
 import { stylesFor } from '../catalog/styles.ts';
 import { buildQuote, inr } from '../quote/quote.ts';
 import { RULE_TITLES, explain, fmtLen, openChecks, type RuleId, type Violation } from '../model/rules.ts';
-import { GLASS_FILMS, WALL_KINDS, type GlassFilm, type WallKind } from '../model/types.ts';
+import { GLASS_FILMS, PARTITION_TOPS, WALL_KINDS, type GlassFilm, type WallKind } from '../model/types.ts';
 import { useStore, wallsOf, worldOf } from '../state/store.ts';
 import { Engine, type RuleMark, type WalkState } from '../three/engine.ts';
 import { loadModels, onModelLoaded, pictureOf, prefetchModel, renderThumbs } from '../three/models.ts';
@@ -127,7 +127,7 @@ function TeamDialog({ onClose }: { onClose: () => void }) {
 
 /* ───────── right-hand dock ───────── */
 function Dock({ onQuote, onBoq, onTeam }: { onQuote: () => void; onBoq: () => void; onTeam: () => void }) {
-  const design = useStore(s => s.design), placing = useStore(s => s.placing), selRoom = useStore(s => s.selRoom), selWall = useStore(s => s.selWall), wallMode = useStore(s => s.wallMode), snap = useStore(s => s.snap), rules = useStore(s => s.rules);
+  const design = useStore(s => s.design), placing = useStore(s => s.placing), selRoom = useStore(s => s.selRoom), selWall = useStore(s => s.selWall), wallMode = useStore(s => s.wallMode), snap = useStore(s => s.snap), rules = useStore(s => s.rules), cables = useStore(s => s.cables);
   const a = useStore.getState();
   const startNew = () => { if (confirm('Start again with a new floor plan? This plan and its furniture will be cleared.')) a.reset(); };
   const [tab, setTab] = useState<'furnish' | 'finishes' | 'view'>('furnish');
@@ -233,6 +233,7 @@ function Dock({ onQuote, onBoq, onTeam }: { onQuote: () => void; onBoq: () => vo
               <div className="seg">{([[null, 'Wall'], ['glass', 'Glass'], ['gypsum', 'Gypsum']] as [WallKind | null, string][]).map(([k, n]) => <button key={n} className={(wall.kind ?? null) === k ? 'on' : ''} onClick={() => a.setWallKind(wall.id, k)}>{n}</button>)}</div>
               <p className="hint">{wall.kind ? `${WALL_KINDS[wall.kind].label}: ${WALL_KINDS[wall.kind].note.toLowerCase()}.` : 'A built wall, painted in the wall colour above.'}{wallMode !== 'up' ? ' The selected wall stands at full height; set the walls to “All up” in the View tab to keep them all up.' : ''}</p>
               {wall.kind === 'glass' && <><div className="rolehead"><span>Film on the glass</span></div><div className="seg">{(Object.entries(GLASS_FILMS) as [GlassFilm, string][]).map(([k, n]) => <button key={k} className={(wall.film ?? 'band') === k ? 'on' : ''} onClick={() => a.setWallKind(wall.id, 'glass', k)}>{n}</button>)}</div></>}
+              {wall.kind && <><div className="rolehead"><span>Height</span></div><div className="seg tops">{([null, ...PARTITION_TOPS.filter(t => t < design.plan.height - 0.01)] as (number | null)[]).map(t => <button key={t ?? 'full'} className={(wall.top ?? null) === t ? 'on' : ''} onClick={() => a.setWallKind(wall.id, wall.kind!, undefined, t)}>{t == null ? 'To the ceiling' : fmtLen(t)}</button>)}</div></>}
             </> : <p className="picked muted">{Tap} a wall to make it a glass or gypsum partition.</p>}
           </section>
           <section>
@@ -245,6 +246,7 @@ function Dock({ onQuote, onBoq, onTeam }: { onQuote: () => void; onBoq: () => vo
         {tab === 'view' && <>
           <section><h3>Light</h3><div className="seg">{(['morning', 'noon', 'evening', 'night'] as const).map(l => <button key={l} className={design.light === l ? 'on' : ''} onClick={() => a.setLight(l)}>{l[0].toUpperCase() + l.slice(1)}</button>)}</div></section>
           <section><h3>Walls</h3><div className="seg">{([['cut', 'Cut-away'], ['up', 'All up'], ['down', 'All down']] as const).map(([k, n]) => <button key={k} className={wallMode === k ? 'on' : ''} onClick={() => a.setWallMode(k)}>{n}</button>)}</div><p className="hint">Cut-away lowers the walls between you and the rooms.</p></section>
+          <section><h3>Cables</h3><label className="check"><input type="checkbox" checked={cables} onChange={a.toggleCables} disabled={!design.points?.length} />Show cable runs from the red points to the desks</label><p className="hint">{design.points?.length ? 'Each desk and table is fed from its nearest cable point, along the floor. A picture of the idea, not an electrical design.' : 'Add cable points first, with Cable point in the toolbar.'}</p></section>
           <section><h3>Snapping</h3><label className="check"><input type="checkbox" checked={snap} onChange={a.toggleSnap} />Snap to walls and to neighbouring pieces</label></section>
           <section><h3>Planning rules</h3><label className="check"><input type="checkbox" checked={rules} onChange={a.toggleRules} />Keep space behind seats, between rows and at doors</label><p className="hint">1.07 m (3′6″) behind a seat, 1.83 m (6′) between back-to-back rows, 1.22 m (4′) clear at doors. Hold Alt while placing or moving a piece to set the rules aside once.</p></section>
           <section><h3>Plan</h3>
@@ -348,7 +350,7 @@ function PointCard() {
   return (
     <div className="item-card point-card card" ref={ref} role="dialog" aria-label="Cable point">
       <header><div><b>{pt.wall ? 'Cable point on the wall' : 'Cable point in the floor'}</b><span>{n} on this plan</span></div><button className="x" onClick={() => a.selectPoint(null)} aria-label="Close"><Icon name="close" size={16} /></button></header>
-      <p className="cardnote">Where power and data come in. Drag it to move it; near a wall it goes onto the wall.</p>
+      <p className="cardnote">Where power and data come in. The red lines show the desks it feeds. Drag it to move it; near a wall it goes onto the wall.</p>
       <div className="acts one"><button onClick={() => a.removePoint(pt.id)}><Icon name="trash" size={18} />Delete</button></div>
     </div>
   );
@@ -418,7 +420,7 @@ function WalkBar({ walk }: { walk: WalkState }) {
 export function Studio() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [ready, setReady] = useState(false), [quoteOpen, setQuoteOpen] = useState(false), [boqOpen, setBoqOpen] = useState(false), [teamOpen, setTeamOpen] = useState(false);
-  const boq = useStore(s => s.design.boq);
+  const boq = useStore(s => s.design.boq), rooms = useStore(s => s.design.plan.rooms);
   const empty = useStore(s => s.design.items.length === 0), placing = useStore(s => s.placing);
   const [walk, setWalk] = useState<WalkState | null>(null), walking = !!walk?.active;
 
@@ -464,7 +466,7 @@ export function Studio() {
         <RotateHandle />
         <ItemCard />
         <Dock onQuote={() => setQuoteOpen(true)} onBoq={() => setBoqOpen(true)} onTeam={() => setTeamOpen(true)} />
-        {boqOpen && boq && <BoqDialog boq={boq} onClose={() => setBoqOpen(false)} />}
+        {boqOpen && boq && <BoqDialog boq={boq} rooms={rooms} onClose={() => setBoqOpen(false)} />}
         {quoteOpen && <QuoteDialog onClose={() => setQuoteOpen(false)} />}
         {teamOpen && <TeamDialog onClose={() => setTeamOpen(false)} />}
         {walking && walk && <WalkBar walk={walk} />}

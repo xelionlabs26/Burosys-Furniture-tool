@@ -139,7 +139,7 @@ test('saving a quotation: the design comes back by its id, the lead is listed on
     const rows = csv.text.trim().split('\r\n'); assert.equal(rows.length, 2);
     assert.ok(rows[1].includes(number)); assert.ok(rows[1].includes('Asha Rao')); assert.ok(rows[1].includes('+91 98765 43210')); assert.ok(rows[1].includes(`https://planner.test/?d=${id}`));
     assert.ok(rows[1].includes(`"'=HYPERLINK`), 'a note that starts like a formula is written as text');
-    assert.ok(rows[0].includes('Industry,Behind the move,Website,Look,Open the design')); assert.ok(rows[1].includes('Legal & consulting,Growing the team,example.com,Corporate Classic,https://planner.test'));
+    assert.ok(rows[0].includes('Industry,Behind the move,Team size,How they work,Spaces that matter,Moving in,Website,Look,Open the design')); assert.ok(rows[1].includes('Legal & consulting,Growing the team,,,,,example.com,Corporate Classic,https://planner.test'));
     assert.equal((await api('GET', '/api/quotes?leads=csv', undefined, { 'x-leads-key': 'a-long-test-key' })).status, 200);
 
     // without a key set up the list cannot be read at all
@@ -147,4 +147,37 @@ test('saving a quotation: the design comes back by its id, the lead is listed on
     assert.equal((await api('GET', '/api/quotes?leads=csv&key=short')).status, 503);
     assert.equal((await api('DELETE', '/api/quotes')).status, 405);
   } finally { process.env = before; rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a new lead is emailed to sales when the alert is set up, and a failing email never stops the save', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'burosys-alert-')), before = { ...process.env }, realFetch = globalThis.fetch;
+  delete process.env.BLOB_READ_WRITE_TOKEN; delete process.env.BLOB_STORE_ID; process.env.BUROSYS_DATA_DIR = dir;
+  delete process.env.RESEND_API_KEY; delete process.env.LEADS_ALERT_TO;
+  const sent: { url: string; init: RequestInit }[] = [];
+  let answer: () => Promise<Response> = async () => new Response('{}', { status: 200 });
+  globalThis.fetch = (async (url: string, init: RequestInit) => { sent.push({ url, init }); return answer(); }) as typeof fetch;
+  const errors: string[] = [], realError = console.error; console.error = (...a: unknown[]) => { errors.push(a.join(' ')); };
+  try {
+    const d = { ...design(), profile: { industry: 'legal', website: 'example.com' } }, q = buildQuote(d);
+    const body = () => ({ number: quoteNumber(new Date(2026, 11, 7)), design: forSaving(d), lead: { ...cleanLead(person), email: 'asha@example.com', notes: 'Call after 4' }, summary: summaryOf(q), about: aboutOf(d.profile) });
+    // not set up: saved, nothing sent
+    assert.equal((await api('POST', '/api/quotes', body())).status, 200); assert.equal(sent.length, 0);
+
+    process.env.RESEND_API_KEY = 're_test_dummy'; process.env.LEADS_ALERT_TO = 'sales@burosys.test, second@burosys.test';
+    const b = body(), saved = await api('POST', '/api/quotes', b);
+    assert.equal(saved.status, 200); assert.equal(sent.length, 1);
+    const { url, init } = sent[0], mail = JSON.parse(String(init.body));
+    assert.equal(url, 'https://api.resend.com/emails'); assert.equal((init.headers as Record<string, string>).authorization, 'Bearer re_test_dummy');
+    assert.deepEqual(mail.to, ['sales@burosys.test', 'second@burosys.test']); assert.equal(mail.reply_to, 'asha@example.com');
+    assert.match(mail.subject, new RegExp(`^New quotation ${b.number}: `)); assert.match(mail.subject, /INR [\d,]+\)$/);
+    for (const t of ['Asha Rao', '+919876543210', 'Note: Call after 4', 'Industry: Legal & consulting', 'Website: example.com', `https://planner.test/?d=${(saved.body as { id: string }).id}`]) assert.ok(mail.text.includes(t), t);
+
+    // the email service is down or refuses: the quotation is still saved, and the logs hold no customer details
+    answer = async () => new Response('no', { status: 500 });
+    assert.equal((await api('POST', '/api/quotes', body())).status, 200);
+    answer = async () => { throw new TypeError('network down'); };
+    assert.equal((await api('POST', '/api/quotes', body())).status, 200);
+    assert.equal(readdirSync(path.join(dir, 'leads')).length, 4);
+    assert.equal(errors.length, 2); assert.ok(errors.every(e => !/Asha|98765|example\.com/.test(e)), errors.join(' | '));
+  } finally { globalThis.fetch = realFetch; console.error = realError; process.env = before; rmSync(dir, { recursive: true, force: true }); }
 });
