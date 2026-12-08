@@ -55,7 +55,7 @@ export function FurnitureReview({ onClose, onShow }: { onClose: () => void; onSh
                       <button key={o.choice} role="radio" aria-checked={o.on} className={'rv-opt' + (o.on ? ' on' : '')} onClick={() => !o.on && choose(l, o.choice)}>
                         <i aria-hidden="true">{o.on && <Icon name="check" size={13} />}</i>
                         <span><b>{o.title}</b><small>{o.detail}</small></span>
-                        <em>{o.choice === 'removed' ? '' : o.price == null ? 'On request' : inr(o.price * l.srcs.length)}</em>
+                        <em>{o.choice === 'removed' ? '' : o.price == null ? 'On request' : inr(o.price * l.srcs.length) + (l.srcs.length > 1 ? ` for ${l.srcs.length}` : '')}</em>
                       </button>))}
                     </div>
                   </li>))}

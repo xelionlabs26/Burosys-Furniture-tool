@@ -324,7 +324,7 @@ Built 5 Dec 2026, after Nitish approved the dependency (`@node-projects/acad-ts`
 
 **If a DWG fails:** the user sees "We could not read this DWG file…" and is asked for a DXF or PDF. The paid fallback (Autodesk APS) from §3 is not needed unless real client files fail.
 
-## 13. Review panel (next): build plan
+## 13. Review panel (built 8 Dec 2026): build plan
 
 Written 8 Dec 2026. The import already places furniture when a CAD file opens. What is missing is a place where the customer sees what we did with each drawn piece and can change it. This matters more since 7 Dec: a row drawn tighter than FLEXI's 1200 mm a person keeps every seat on a desk at the drawn size, priced on request. On the reference layout that is 5 rows. The customer may prefer FLEXI with fewer seats, or the other way round.
 
@@ -381,6 +381,18 @@ Work on the feature branch. After each step: `npm test`, `npm run build`, commit
 6. **Show.** In 2D, outline the line's pieces. In 3D, select them and frame the camera (reuse what the Layout check's click does).
 7. **Check in the app** with Playwright against `npm run dev`. Open `samples/reference-layout.dxf`, open the panel, switch the 7-seat row to FLEXI, see seats go from 84 to 81 and the total change, undo, switch all with "Use FLEXI wherever it fits". Do it at 1280×860 and at phone size (390×844, touch): on a phone the panel is a full-height sheet. Look at the screenshots; do not send ones that show room names from the drawing.
 8. **Docs.** Update `CLAUDE.md` (the CAD bullets and the roadmap table) and this section. Merge only when Nitish says "merge".
+
+### 13.6 As built (8 Dec 2026)
+
+Built as planned, with these differences:
+- **One line per type of drawn piece** (per BoQ line), not per copy. A choice applies to every copy of that type ("a choice applies to all of them"), in one undo step; a line whose copies differ shows no tick. Per-copy choices can come later if customers ask.
+- **Both ways are stored** in `alts`, the one placed included, so nothing has to be rebuilt from the BoQ. `report.chosen` is what the import placed.
+- **Sections**: "Rows tighter than our workstations" (FLEXI seats fewer than drawn), "Sizes we don't make" (with Remove), and "Rows that fit our workstations" (closed; FLEXI seats everyone, and the drawn size is offered). The "Matched … Use instead" section for other products is not built (13.1 item 4).
+- **Nearest product**: closest of the kind by |w − pw| + |d − pd| (cabin desks, meeting tables, round tables, storage). Storage takes as many units as fit along the drawn length. The drawn chairs stay where they are. There is no round table in the catalogue yet, so round tables have no nearest product.
+- **Store action names**: `furnishDrawn` and `furnishAllDrawn` (a name starting with `use` reads as a React hook).
+- **"Keep everything as drawn"** puts every piece that has a drawn size at it, rows that fit FLEXI included.
+- **Bill of quantities**: `boqNow` recounts each line's placed products from the items' `src`; kind, size, quantity and seats stay as drawn.
+- **Checked** on the reference layout at 1280 × 860 and on a phone: 84 seats drawn and placed, 5 tight rows; FLEXI on the 7-seat row gives 81 and a higher total, undo returns to 84; FLEXI wherever it fits gives 71; Show outlines the pieces in 2D and selects and frames them in 3D.
 
 ### 13.5 Later, not in this step
 - A learnt dictionary of block names ("this block is always an LHS 1200"), from what customers choose (§6 step 5.3). Only worth it once several customers use the same blocks.
