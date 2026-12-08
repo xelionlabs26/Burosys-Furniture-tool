@@ -16,10 +16,8 @@ export const RULES = {
   backToBack: 1.83,
   /** clear depth in front of a door, on each side that has a room: 4′ (never less than the door leaf) */
   doorDepth: 1.22,
-  /** extra clear width beyond each side of a door */
-  doorSide: 0.3,
-  /** a seat should stay this far along the wall from a door's clear space */
-  seatBesideDoor: 0.6,
+  /** a seat should stay this far along the wall from the edge of a door: 3′ */
+  seatBesideDoor: 0.9,
   /** the space a chair and the person in it take behind a desk edge */
   chairSpace: 0.75,
   /** the narrowest gap between two pieces that still works as a walkway: 3′ */
@@ -151,7 +149,9 @@ function sceneOf(w: World): Scene {
       const leaf = op.w <= 1.5 ? op.w : op.w / 2, depth = Math.max(RULES.doorDepth, leaf);
       for (const sign of [1, -1]) {
         if (!s.rooms[sign > 0 ? 0 : 1]) continue;
-        const f0 = s.c + (sign * s.t) / 2, f1 = f0 + sign * depth, u0 = op.s - RULES.doorSide, u1 = op.s + op.w + RULES.doorSide, e = RULES.seatBesideDoor;
+        // the clear space is as wide as the door itself: a margin beside it as well left no room for a cabin
+        // table in a 3 × 3 m cabin with its door in a corner (client's drawing, 8 Dec)
+        const f0 = s.c + (sign * s.t) / 2, f1 = f0 + sign * depth, u0 = op.s, u1 = op.s + op.w, e = RULES.seatBesideDoor;
         const P = (u: number, v: number): Pt => (s.hz ? [u, v] : [v, u]);
         const box = (a: number, b: number, to = f1): Pt[] => [P(a, f0), P(b, f0), P(b, to - sign * EPS), P(a, to - sign * EPS)];
         doors.push({ id: op.id, zone: box(u0 + 0.02, u1 - 0.02), swing: box(op.s + 0.02, op.s + op.w - 0.02, f0 + sign * leaf), entry: box(u0 - e, u1 + e), box: boxOf(box(u0 - e, u1 + e)), seg: [P(op.s, f0), P(op.s + op.w, f0)], n: s.hz ? [0, sign] : [sign, 0], face: P(op.s + op.w / 2, f0), depth });

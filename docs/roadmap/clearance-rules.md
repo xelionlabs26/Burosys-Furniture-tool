@@ -23,8 +23,7 @@ All values live in one place, `src/model/rules.ts` → `RULES`, in metres. The U
 | `seatToWall` | 1.07 | 3′6″ | Seat-side desk edge to any wall, or to the body of another piece (storage, a desk's back) | Client's value ("3½ ft"). Research agrees: 0.90–1.07 m for the chair alone (§9) |
 | `backToBack` | 1.83 | 6′0″ | Seat-side edge to seat-side edge when two people sit back to back | Client's value. Research: 1.80 m is the minimum, 2.0 m comfortable (§9) |
 | `doorDepth` | 1.22 | 4′0″ | Clear depth in front of a door, on every side that has a room. Never less than the door leaf's width, so the swing is always clear | Client's value. Matches the push side of a door; the pull side ideally gets 1.52 m (§9) |
-| `doorSide` | 0.30 | 1′0″ | Extra clear width beyond each side of the door leaf | Push-side value. The pull side wants 0.45–0.65 m once the swing is known (§9) |
-| `seatBesideDoor` | 0.60 | 2′0″ | A seat zone must stay this far (along the wall) from a door zone | Client: "not seated right next to the door". Comfort only: no code sets it |
+| `seatBesideDoor` | 0.90 | 2′11″ | A seat zone must stay this far (along the wall) from the edge of a door | Client: "not seated right next to the door". Comfort only: no code sets it |
 | `minGap` | 0.90 | 3′0″ | Narrowest gap between two pieces that still counts as a walkway. Smaller gaps are flagged, except pieces touching | Research: 0.90 m minimum, 1.0 m usual. Researched default (client gave none). The client's sample layout labels its passages 3′ and 3′8″ wide |
 | `mainAisle` | 1.20 | 3′11″ | Width of the main route from the entrance to every room door (route check, §11) | Researched default (client gave none): 1.20 m minimum, 1.50 m preferred (§9). Phase 2 |
 | `touching` | 0.05 | — | Pieces closer than this are one cluster (modular pieces snapped together) | Existing snap tolerance |
@@ -59,7 +58,7 @@ Derived automatically from `Product.slots` by `seatSidesOf(p)`, memoised per sku
 
 **Zones** (oriented rectangles, the existing `OBB` type from `placement.ts`):
 - `seatZone(side, depth)`: one edge is the seat edge, extending `depth` outward along `n`.
-- `doorZone(opening)`: for `door` and `glassdoor` only, a rectangle along the wall of length `w + 2·doorSide`, `max(doorDepth, leaf)` deep (§2), on **each side of the wall that has a room** (`roomAt` probe 5 cm off the wall). An exterior door gets its inside zone only. Doors have no stored swing direction, so both sides are protected.
+- `doorZone(opening)`: for `door` and `glassdoor` only, a rectangle along the wall as long as the door (`w`; until 8 Dec it was `w + 2 × 0.30 m`, see §12), `max(doorDepth, leaf)` deep (§2), on **each side of the wall that has a room** (`roomAt` probe 5 cm off the wall). An exterior door gets its inside zone only. Doors have no stored swing direction, so both sides are protected.
 - `entryZone(opening)`: the door zone widened by `seatBesideDoor` on both ends along the wall.
 
 **Obstacles.**
@@ -320,6 +319,8 @@ Differences from the plan above, and why:
 - **A wall beside a desk is not a wall behind the seat.** The wall must stand in the space straight out from the seat edge. A wall that runs past the end of the desk, or that the desk slightly overlaps after a CAD import, is ignored. Found on the client's sample layout, where it raised false alarms.
 - **Chairs and doors.** A chair counts as blocking a door only where the door itself swings (door width × one leaf deep), not in the whole 1.22 m space: chairs move.
 - **A piece that already breaks a rule** (an imported layout, or one placed with Alt) can still be moved, as long as the move does not make it worse.
+- **The clear space at a door is as wide as the door (8 Dec).** It was the door plus 0.30 m on each side (the push-side value for wheelchair approach, §9). On the client's small-office drawing that left no spot for a LOOP cabin table in a 3.00 × 2.95 m cabin with its door in a corner, although it fits in practice. The client's rule is "4 ft from a door", so the space is now the door's width, 1.22 m deep. The seat-beside-door warning still reaches 0.90 m past each edge of the door, as before. Test: "a cabin table fits a 3 × 3 m cabin with its door in a corner".
+- **Placing several pieces.** After a click places a piece, the outline of the next one is hidden until the pointer moves away. Before, it was drawn again on the piece just placed, in red because the spot was taken, which looked like an error on the new piece.
 - **2D drawing.** The furniture is drawn straight in the editor's SVG, not yet as a separate `drawFurniture` module. Item 14 (2D plan in the quotation) should pull it out then. The seat and door zones and the automatic dimension lines of §7 step 3 are not in 2D yet.
 
 How the client's sample layout scores (for reference, not a target): main floor about 40 entries (22 at doors, 8 narrow walkways, 3 seat to wall, 3 back to back, 3 seat to the next piece, 2 seats beside a door), mezzanine about 26. Most door entries are storage units 1.0–1.2 m from a door, just inside the 1.22 m limit. The Layout check shows them grouped, and nothing is moved or removed on import.
