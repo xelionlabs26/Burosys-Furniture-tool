@@ -1,6 +1,8 @@
 # Build plan: furniture from PDF and picture plans (item 7, phase 3)
 
-Written 8 Dec 2026. A DXF or DWG opens with its furniture already placed (`cad-furniture-import.md`). A PDF or a picture of the same layout opens with rooms and doors only, so the customer furnishes it from scratch. Many customers will only have a PDF from their architect, so this is the bigger audience.
+Written 8 Dec 2026. **Status: built 8 Dec 2026** (steps 1–3, 5–7 of §6; §9 says how it differs). The measuring run (step 4) is ready in `tools/eval-furniture.mjs` and waits for an API key and Nitish's go-ahead.
+
+A DXF or DWG opens with its furniture already placed (`cad-furniture-import.md`). A PDF or a picture of the same layout opens with rooms and doors only, so the customer furnishes it from scratch. Many customers will only have a PDF from their architect, so this is the bigger audience.
 
 ## 1. Goal
 
@@ -64,7 +66,7 @@ We already have exact answers for one layout: the client's reference DXF, read b
 
 This step makes paid calls. **Ask Nitish before running it**, and say roughly how many calls.
 
-Write it as `scripts/eval-furniture.ts`, run by hand, never by `npm test`. Unit tests use a saved, made-up answer (`tests/fixtures/furniture-answer.json`) so they need no key.
+Written as `tools/eval-furniture.mjs` (next to the other hand-run tools), run by hand, never by `npm test`. Unit tests use a saved, made-up answer (`tests/fixtures/furniture-answer.json`) so they need no key.
 
 ## 6. Step-by-step for Claude Code
 
@@ -83,4 +85,13 @@ Write it as `scripts/eval-furniture.ts`, run by hand, never by `npm test`. Unit 
 
 ## 8. Results of the measuring run
 
-Not run yet.
+Not run yet. On the reference layout the CAD import gives 84 chairs, and pieces by kind: run 6, sharing 3, cabin 6, meeting 2, round 2, storage 9, sofa 1, other 16. The picture for the reader (line work only, no text) is made by the first stage of the script.
+
+## 9. As built (8 Dec 2026)
+
+- **Split**: `placeShapes(shapes, chairs, ctx)` in `src/ingest/place.ts`, with `ctx = { catalog, wallGap, isMeeting, blocks }`. A shape knows it was two rows merged (`pair`) or a sofa (`sofa`) instead of the CAD reader's maps. The CAD import's output on the reference DXF and DWG was compared before and after: identical.
+- **Server**: `task` is `rooms` (default) or `furniture`; anything else gets 400. The schema is as in §3, plus `facing` for loose chairs. **Not built: "a furniture call is refused unless the same visitor made a rooms call".** The two calls go out together, and the counts live in each server instance, so the furniture call can reach an instance that never saw the rooms call and would be refused at random. A furniture call alone costs no more than a rooms call alone, and both count against the same limits: 16 calls a visitor in 10 minutes, and `PLAN_MAX_PER_HOUR` (now 120 calls, so the same 60 plans an hour as before).
+- **Picture to shapes** (`src/ingest/imageFurniture.ts`): an outline becomes a shape along its longer side; each side's people become chairs 0.4 m out from the edge, evenly spaced, facing the piece. Pieces smaller than 0.3 m, larger than 14 m or outside every room are dropped. `isMeeting` is true for a `meeting-table` or a piece in a meeting or conference room. Storage takes its note (or "storage"), so "FULL HT" picks full-height units.
+- **Start screen**: both calls at once; "Your rooms are ready. Placing your furniture…" while the furniture is still coming; rooms alone 90 s after the start. The note says "We read your furniture from the picture too … Check the counts before you rely on them." The bill of quantities has `from: 'picture'`, kept by `cleanDesign`, and the dialog says it was read from a picture.
+- **Checked** with a saved, made-up answer (`tests/fixtures/furniture-answer.json`, test in `tests/cad.test.ts`), and in the app with both calls routed to saved answers: the plan opens furnished; a failed furniture call opens the rooms with the note.
+- **Still open**: the measuring run; the time a real furniture call takes against the 60 s limit in `vercel.json`; the "Rooms only" checkbox (§7) is not built.

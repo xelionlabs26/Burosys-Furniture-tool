@@ -1,0 +1,84 @@
+{
+ "pieces": [
+  {
+   "kind": "desk-row",
+   "x0": 50,
+   "y0": 300,
+   "x1": 290.0,
+   "y1": 364.0,
+   "seats_top": 4,
+   "seats_bottom": 0,
+   "seats_left": 0,
+   "seats_right": 0,
+   "note": null
+  },
+  {
+   "kind": "sharing",
+   "x0": 50,
+   "y0": 600,
+   "x1": 290.0,
+   "y1": 720.0,
+   "seats_top": 4,
+   "seats_bottom": 4,
+   "seats_left": 0,
+   "seats_right": 0,
+   "note": null
+  },
+  {
+   "kind": "sharing",
+   "x0": 350,
+   "y0": 600,
+   "x1": 500,
+   "y1": 720.0,
+   "seats_top": 4,
+   "seats_bottom": 4,
+   "seats_left": 0,
+   "seats_right": 0,
+   "note": null
+  },
+  {
+   "kind": "desk-row",
+   "x0": 50,
+   "y0": -300,
+   "x1": 150,
+   "y1": -240.0,
+   "seats_top": 0,
+   "seats_bottom": 2,
+   "seats_left": 0,
+   "seats_right": 0,
+   "note": null
+  },
+  {
+   "kind": "storage",
+   "x0": 350,
+   "y0": 10.0,
+   "x1": 430.0,
+   "y1": 55.0,
+   "seats_top": 0,
+   "seats_bottom": 0,
+   "seats_left": 0,
+   "seats_right": 0,
+   "note": "FULL HT STORAGE"
+  },
+  {
+   "kind": "meeting-table",
+   "x0": 790.0,
+   "y0": 440.0,
+   "x1": 910.0,
+   "y1": 560.0,
+   "seats_top": 3,
+   "seats_bottom": 3,
+   "seats_left": 1,
+   "seats_right": 1,
+   "note": null
+  }
+ ],
+ "loose_chairs": [
+  {
+   "x": 600,
+   "y": 200,
+   "facing": "down"
+  }
+ ],
+ "notes": "A made-up answer for the tests: a 20 x 10 m plan drawn 1000 x 500."
+}

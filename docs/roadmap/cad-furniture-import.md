@@ -1,6 +1,6 @@
 # Build plan: furniture from the customer's CAD layout (item 7, with 8 and 9)
 
-Status: **phase 1 built and merged on 5 Dec 2026**. The client's layout arrived as DXF on 5 Dec 2026; §2 holds what it shows.
+Status: **phase 1 built and merged on 5 Dec 2026**. Phase 3 (furniture from PDFs and pictures, `furniture-from-images.md`) built 8 Dec 2026; it shares the placing step, now `placeShapes` in `src/ingest/place.ts`. The client's layout arrived as DXF on 5 Dec 2026; §2 holds what it shows.
 
 **What is built.** Uploading a DXF opens the plan with rooms, doors, room names and furniture read from the drawing, with no AI call; "Build 3D view" shows the office already furnished. On the client's reference layout: main floor 16 rooms, 23 doors, 121 pieces with all 84 drawn chairs (5 rows drawn tighter than FLEXI's 1200 mm per user are kept at the drawn size, see Q10); mezzanine 6 rooms, 4 doors, 82 pieces (53 of 55 chairs). Code: `src/ingest/cad/`; tests: `tests/cad.test.ts` (synthetic drawings written by `tests/helpers/dxf.ts`, plus real files from `samples/` when present).
 

@@ -1,0 +1,219 @@
+import type { BoqKind, BoqLine } from '../model/types.ts';
+
+/**
+ * Placing catalogue products for furniture read from a drawing. The readers (CAD line work in
+ * cad/furniture.ts, the AI picture reader in imageFurniture.ts) turn a drawing into shapes (desk and
+ * table outlines, with the chairs at each side) and hand them here; this picks the closest
+ * catalogue piece for each shape from its size and the people round it.
+ *
+ * Everything is in metres in a frame with x right and y up (a CAD drawing's own frame). Angles are
+ * radians, counter-clockwise. A piece's `front` is the direction of its seat side (the product's +z).
+ */
+
+/** the part of a catalogue product the matcher needs (see Product in catalog/products.ts) */
+export interface CatalogItem {
+  sku: string; cat: string; w: number; d: number; h: number;
+  seats?: number; slots?: [x: number, z: number, r: number][];
+  tuck?: boolean; round?: boolean; generic?: boolean;
+  /** where the desk top sits in the product's frame, when it is not the whole footprint: centre x, z */
+  topAt?: [x: number, z: number];
+}
+
+export type PieceKind = 'run' | 'sharing' | 'cabin' | 'meeting' | 'desk' | 'round' | 'storage' | 'sofa' | 'chair';
+export interface Placed { sku: string; x: number; y: number; front: number; kind: PieceKind }
+export interface ImportReport {
+  /** chairs drawn in the layout, and how many of them were placed */
+  chairsDrawn: number; chairsPlaced: number;
+  /** desks, tables and storage recognised; shapes on the furniture layer nothing was placed for */
+  shapes: number; skipped: number;
+  /** rows where the catalogue piece seats fewer people than the drawing */
+  shortRows: { drawn: number; placed: number; sku: string }[];
+  /** pieces placed at their drawn size because nothing in the catalogue is close */
+  planning: number;
+  /** of those, rows drawn with people closer together than our workstations seat them (all drawn seats kept) */
+  tight: number;
+  bySku: Record<string, number>;
+  /** the bill of quantities: each type of furniture drawn, how many, and what was placed for it */
+  boq: BoqLine[];
+  /** every block placed on the plan and how many times, as AutoCAD's BCOUNT lists them */
+  blocks: { name: string; count: number }[];
+}
+
+export type V = [number, number];
+export const sub = (a: V, b: V): V => [a[0] - b[0], a[1] - b[1]];
+export const dot = (a: V, b: V) => a[0] * b[0] + a[1] * b[1];
+export const len = (a: V) => Math.hypot(a[0], a[1]);
+export const unit = (a: V): V => { const l = len(a) || 1; return [a[0] / l, a[1] / l]; };
+export const mm = (v: number) => Math.round(v * 100) * 10;
+
+export interface Shape {
+  c: V; w: number; d: number;
+  /** unit vector along the long side, and across it */
+  a: V; b: V;
+  round?: boolean; fromBlock?: string;
+  /** chairs on the +b side, the −b side, and the two ends */
+  A: Chair[]; B: Chair[]; E: Chair[];
+  note?: string; used?: boolean;
+  /** two rows drawn back to back, read as one sharing desk: never a meeting table */
+  pair?: boolean;
+  /** read as a sofa by a reader that knows (CAD knows a sofa by its block) */
+  sofa?: boolean;
+}
+export interface Chair { c: V; w: number; d: number; name: string; ex: V; ey: V; front: V; shape?: Shape; wet?: boolean }
+
+/** distance from a point to a shape's outline (0 inside), and the direction towards it */
+export function reach(s: Shape, p: V): { dist: number; dir: V } {
+  const r = sub(p, s.c);
+  if (s.round) { const l = len(r), d = Math.max(0, l - s.w / 2); return { dist: d, dir: unit([-r[0], -r[1]]) }; }
+  const u = dot(r, s.a), v = dot(r, s.b), du = Math.max(0, Math.abs(u) - s.w / 2), dv = Math.max(0, Math.abs(v) - s.d / 2);
+  // inside, or level with the long side: straight across; otherwise towards the nearest corner or end
+  if (du === 0) return { dist: dv, dir: v >= 0 ? [-s.b[0], -s.b[1]] : s.b };
+  if (dv === 0) return { dist: du, dir: u >= 0 ? [-s.a[0], -s.a[1]] : s.a };
+  const q: V = [s.c[0] + s.a[0] * Math.sign(u) * s.w / 2 + s.b[0] * Math.sign(v) * s.d / 2, s.c[1] + s.a[1] * Math.sign(u) * s.w / 2 + s.b[1] * Math.sign(v) * s.d / 2];
+  return { dist: Math.hypot(du, dv), dir: unit(sub(q, p)) };
+}
+
+export interface PlaceContext {
+  catalog: CatalogItem[];
+  /** distance from a point to the nearest wall along a direction, up to 1.2 m */
+  wallGap: (p: V, dir: V) => number;
+  /** a table with people on both sides that stands in a room named or used for meetings */
+  isMeeting: (s: Shape) => boolean;
+  /** every block placed on the plan, for the bill of quantities (CAD only) */
+  blocks?: { name: string; count: number }[];
+}
+
+/** catalogue pieces for the shapes found in a drawing; `seats` are all the chairs, seated at a shape or not */
+export function placeShapes(all: Shape[], seats: Chair[], ctx: PlaceContext): { placed: Placed[]; report: ImportReport } {
+  const placed: Placed[] = [], report: ImportReport = { chairsDrawn: seats.length, chairsPlaced: 0, shapes: 0, skipped: 0, shortRows: [], planning: 0, tight: 0, bySku: {}, boq: [], blocks: ctx.blocks ?? [] };
+  const put = (sku: string, c: V, front: V, kind: PieceKind) => { placed.push({ sku, x: c[0], y: c[1], front: Math.atan2(front[1], front[0]), kind }); report.bySku[sku] = (report.bySku[sku] ?? 0) + 1; };
+  const { catalog, wallGap } = ctx;
+  const chair = catalog.find(p => p.tuck && p.cat === 'task') ?? catalog.find(p => p.tuck);
+  const done = new Set<Chair>();
+  const sat = new Set<Chair>();
+  const putChair = (c: V, front: V, ch: Chair) => { if (chair) { put(chair.sku, c, front, 'chair'); report.chairsPlaced++; sat.add(ch); } };
+  /** keep a drawn chair where it is, squared up to the desk when it is only slightly turned */
+  const keep = (ch: Chair, toward?: V) => { if (done.has(ch)) return; done.add(ch); putChair(ch.c, toward && dot(toward, ch.front) > 0.9 ? toward : ch.front, ch); };
+  /** local product point (x, z) for a piece at c whose +z points along `front` */
+  const at = (c: V, front: V, x: number, z: number): V => [c[0] - front[1] * x + front[0] * z, c[1] + front[0] * x + front[1] * z];
+  /** seat the drawn chairs at a piece's chair places, nearest first; returns how many found a place */
+  const fill = (p: CatalogItem, c: V, front: V, drawn: Chair[]): number => {
+    // a slot's chair faces the product's +z turned by the slot's rotation
+    const slots = (p.slots ?? []).map(([x, z, r]) => ({ c: at(c, front, x, z), dir: at([0, 0], front, Math.sin(r), Math.cos(r)), free: true }));
+    let n = 0;
+    for (const ch of drawn) {
+      if (done.has(ch)) continue;
+      let best = -1, bd = Infinity; slots.forEach((s, i) => { const d = len(sub(s.c, ch.c)); if (s.free && d < bd) { bd = d; best = i; } });
+      if (best < 0 || bd > 1.6) continue;
+      slots[best].free = false; done.add(ch); putChair(slots[best].c, slots[best].dir, ch); n++;
+    }
+    return n;
+  };
+  const generic = (kind: string, s: Shape, extra = '') => { report.planning++; return `cad-${kind}-${mm(s.w)}x${mm(s.d)}${extra}`; };
+  const neg = (v: V): V => [-v[0], -v[1]];
+
+  /** place what one drawn shape stands for; returns what it was read as */
+  const one = (s: Shape): BoqKind => {
+    const from = placed.length;
+    const nA = s.A.length, nB = s.B.length, nE = s.E.length, n = nA + nB + nE;
+    if (s.round) {
+      if (!n && s.w > 1.6) { report.skipped++; return 'other'; }
+      const p = catalog.find(q => q.round && Math.abs(q.w - s.w) <= 0.15);
+      put(p ? p.sku : `cad-round-${mm(s.w)}`, s.c, [0, -1], 'round'); if (!p) report.planning++;
+      report.shapes++; s.A.forEach(ch => keep(ch)); return 'round';
+    }
+    if (!n) {
+      if (s.note) {
+        const full = /full\s*h|tall|f\.?\s*h\.?\b/i.test(s.note), back = wallGap(s.c, s.b) <= wallGap(s.c, neg(s.b)) ? s.b : neg(s.b), front = neg(back);
+        const opts = catalog.filter(p => p.cat === 'storage' && (full ? p.h >= 1.8 : p.h < 1.8 && p.w >= 0.6) && Math.abs(p.d - s.d) <= 0.2).sort((p, q) => q.w - p.w);
+        const p = opts.find(q => q.w <= s.w + 0.12);
+        if (p) { const k = Math.floor((s.w + 0.12) / p.w); for (let i = 0; i < k; i++) put(p.sku, [s.c[0] + s.a[0] * (i - (k - 1) / 2) * p.w, s.c[1] + s.a[1] * (i - (k - 1) / 2) * p.w], front, 'storage'); }
+        else put(generic('store', s, full ? '-full' : '-low'), s.c, front, 'storage');
+        report.shapes++;
+      } else if ((s.fromBlock || s.sofa) && s.w >= 1.3 && s.w <= 2.7 && s.d >= 0.7 && s.d <= 1.15) {
+        const p = catalog.filter(q => q.cat === 'lounge' && (q.seats ?? 0) >= 2).sort((x, y) => Math.abs(x.w - s.w) - Math.abs(y.w - s.w))[0];
+        const back = wallGap(s.c, s.b) <= wallGap(s.c, neg(s.b)) ? s.b : neg(s.b);
+        if (p && Math.abs(p.w - s.w) <= 0.4) { put(p.sku, s.c, neg(back), 'sofa'); report.shapes++; } else report.skipped++;
+      } else report.skipped++;
+      return s.note ? 'storage' : placed.length > from ? 'sofa' : 'other';
+    }
+    report.shapes++;
+    const both = nA > 0 && nB > 0;
+    // the seat side: where the single chair sits at a cabin table, else the side with more chairs
+    const sideA = both && (nA === 1) !== (nB === 1) ? nA === 1 : nA >= nB, front: V = sideA ? s.b : neg(s.b);
+    const mine = sideA ? s.A : s.B, theirs = sideA ? s.B : s.A;
+    if (!both && !nE && s.d <= 0.95) {
+      // a row of people along one side
+      const opts = catalog.filter(p => p.cat === 'workstations' && p.slots?.length && p.slots.every(q => q[1] > 0));
+      let best: { p: CatalogItem; k: number; score: number } | null = null;
+      // FLEXI is 1200 × 600 mm per user (Burosys's sheet). A row drawn tighter than our modules seat it keeps every drawn
+      // seat on a desk at its drawn size, priced on request, so the count of people matches the drawing
+      for (const p of opts) { const per = p.slots!.length, k = Math.min(Math.ceil(n / per), Math.max(Math.floor((s.w + 0.45) / p.w), n >= per ? 1 : 0)); if (k < 1) continue; const score = Math.abs(k * per - n) * 10 + Math.abs(k * p.w - s.w); if (!best || score < best.score) best = { p, k, score }; }
+      if (best && best.k * best.p.slots!.length < n) { best = null; report.tight++; }
+      if (best) {
+        let got = 0;
+        for (let i = 0; i < best.k; i++) { const c: V = [s.c[0] + s.a[0] * (i - (best.k - 1) / 2) * best.p.w, s.c[1] + s.a[1] * (i - (best.k - 1) / 2) * best.p.w]; put(best.p.sku, c, front, 'run'); }
+        for (let i = 0; i < best.k; i++) { const c: V = [s.c[0] + s.a[0] * (i - (best.k - 1) / 2) * best.p.w, s.c[1] + s.a[1] * (i - (best.k - 1) / 2) * best.p.w]; got += fill(best.p, c, front, mine); }
+        mine.forEach(ch => done.add(ch));
+        if (got < n) report.shortRows.push({ drawn: n, placed: got, sku: best.p.sku });
+      } else { put(generic('desk', s), s.c, front, 'desk'); mine.forEach(ch => keep(ch, neg(front))); }
+      return 'run';
+    }
+    // a meeting table is one shape with people at its ends, or wide, or in a room named for meetings
+    const meeting = !s.pair && (nE > 0 || (both && s.d >= 0.9 && (s.d > 1.35 || ctx.isMeeting(s))));
+    if (both && s.d >= 1.0 && !meeting) {
+      // two rows facing each other across a shared desk
+      const opts = catalog.filter(p => p.cat === 'workstations' && p.slots?.some(q => q[1] > 0) && p.slots.some(q => q[1] < 0) && Math.abs(p.d - s.d) <= 0.35);
+      const p = opts[0], per = p ? p.slots!.length / 2 : 1, k = p ? Math.min(Math.ceil(Math.max(nA, nB) / per), Math.max(Math.floor((s.w + 0.45) / p.w), Math.max(nA, nB) >= per ? 1 : 0)) : 0;
+      const fits = !!p && k >= 1 && k * per >= Math.max(nA, nB);
+      if (p && k >= 1 && !fits) report.tight++;
+      if (fits) {
+        let got = 0; const cs: V[] = [];
+        for (let i = 0; i < k; i++) { const c: V = [s.c[0] + s.a[0] * (i - (k - 1) / 2) * p.w, s.c[1] + s.a[1] * (i - (k - 1) / 2) * p.w]; cs.push(c); put(p.sku, c, front, 'sharing'); }
+        for (const c of cs) got += fill(p, c, front, [...s.A, ...s.B]);
+        [...s.A, ...s.B].forEach(ch => done.add(ch));
+        if (got < n) report.shortRows.push({ drawn: n, placed: got, sku: p.sku });
+      } else { put(generic('table', s), s.c, front, 'desk'); [...s.A, ...s.B].forEach(ch => keep(ch)); }
+      return 'sharing';
+    }
+    if (!meeting && both && Math.min(nA, nB) === 1 && s.d <= 1.0) {
+      // one person on one side, visitors on the other: a cabin table
+      const p = catalog.filter(q => q.cat === 'desks').sort((x, y) => Math.abs(x.w - s.w) - Math.abs(y.w - s.w))[0];
+      if (p && Math.abs(p.w - s.w) <= 0.4) {
+        const [tx, tz] = p.topAt ?? [0, 0], c = at(s.c, front, -tx, -tz);
+        put(p.sku, c, front, 'cabin'); fill(p, c, front, mine); mine.forEach(ch => done.add(ch));
+      } else { put(generic('desk', s), s.c, front, 'cabin'); mine.forEach(ch => keep(ch, neg(front))); }
+      theirs.forEach(ch => keep(ch, front)); s.E.forEach(ch => keep(ch));
+      return 'cabin';
+    }
+    // a table with people round it
+    const p = catalog.filter(q => q.cat === 'tables' && !q.round).sort((x, y) => Math.abs(x.w - s.w) + Math.abs(x.d - s.d) - Math.abs(y.w - s.w) - Math.abs(y.d - s.d))[0];
+    if (p && Math.abs(p.w - s.w) <= 0.4 && Math.abs(p.d - s.d) <= 0.3) {
+      put(p.sku, s.c, front, 'meeting'); const got = fill(p, s.c, front, [...s.A, ...s.B, ...s.E]); [...s.A, ...s.B, ...s.E].forEach(ch => done.add(ch));
+      if (got < n) report.shortRows.push({ drawn: n, placed: got, sku: p.sku });
+    } else { put(generic('table', s), s.c, front, 'meeting'); s.A.forEach(ch => keep(ch, neg(s.b))); s.B.forEach(ch => keep(ch, s.b)); s.E.forEach(ch => keep(ch)); }
+    return 'meeting';
+  };
+  const lines = new Map<string, BoqLine>();
+  for (const s of all) {
+    const from = placed.length, planning = report.planning, drawn = [...s.A, ...s.B, ...s.E];
+    const kind = one(s), skus = placed.slice(from).filter(p => p.kind !== 'chair').map(p => p.sku);
+    const fit: BoqLine['fit'] = !skus.length ? 'none' : report.planning > planning ? 'drawn' : 'match', w = mm(s.w), d = mm(s.round ? s.w : s.d);
+    // one line per type: same reading, size, block, people and products
+    const key = [kind, w, d, s.fromBlock ?? '', drawn.length, [...new Set(skus)].sort().join('+')].join('|');
+    const l = lines.get(key) ?? lines.set(key, { kind, w, d, ...(s.fromBlock ? { block: s.fromBlock } : {}), qty: 0, seats: drawn.length, placed: {}, fit, at: [] }).get(key)!;
+    l.qty++; l.at!.push([s.c[0], s.c[1]]); for (const k of skus) l.placed[k] = (l.placed[k] ?? 0) + 1;
+    const left = drawn.filter(ch => !sat.has(ch)).length; if (left) l.unseated = (l.unseated ?? 0) + left;
+  }
+  // chairs with no desk: waiting areas, training rows
+  for (const ch of seats) if (!ch.shape) keep(ch);
+  const byBlock = new Map<string, Chair[]>();
+  for (const ch of seats) (byBlock.get(ch.name) ?? byBlock.set(ch.name, []).get(ch.name)!).push(ch);
+  for (const [name, list] of byBlock) {
+    const n = list.filter(ch => sat.has(ch)).length;
+    lines.set('chair|' + name, { kind: 'chair', w: mm(list[0].w), d: mm(list[0].d), ...(name ? { block: name } : {}), qty: list.length, seats: 1, placed: chair && n ? { [chair.sku]: n } : {}, fit: n ? 'match' : 'none', at: list.map(ch => [ch.c[0], ch.c[1]]) });
+  }
+  const ORDER: BoqKind[] = ['run', 'sharing', 'cabin', 'desk', 'meeting', 'round', 'storage', 'sofa', 'chair', 'other'];
+  report.boq = [...lines.values()].sort((p, q) => ORDER.indexOf(p.kind) - ORDER.indexOf(q.kind) || q.qty - p.qty || q.w - p.w);
+  return { placed, report };
+}

@@ -135,6 +135,8 @@ export interface DrawingBoq {
   lines: BoqLine[];
   /** every block placed on the plan, with how many times: what AutoCAD's BCOUNT lists */
   blocks: { name: string; count: number }[];
+  /** read by the AI reader from a picture or PDF of the plan: less exact than a CAD file */
+  from?: 'picture';
 }
 
 export const ROOM_TYPES: Record<RoomType, { label: string; floor: string; hue: string }> = {

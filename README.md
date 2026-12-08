@@ -30,7 +30,7 @@ Copy `.env.example` to `.env.local` for local work; on Vercel set the same names
 | `PLAN_MODEL` (optional) | A different Claude model for plan reading | `claude-opus-5-5` |
 | `PLAN_EFFORT` (optional) | `low`, `medium` (default) or `high` reading effort | — |
 | `ALLOWED_ORIGINS` (optional) | Other sites allowed to send plans to the plan reader, comma-separated, e.g. `https://www.burosys.com` when the planner is embedded there | Only pages of the planner's own address can use them |
-| `PLAN_MAX_PER_HOUR` (optional) | The most plans one server instance reads in an hour (60) | — |
+| `PLAN_MAX_PER_HOUR` (optional) | The most calls one server instance makes to the plan reader in an hour (120). A picture or PDF plan is two calls: rooms, and furniture | — |
 | A **private** Vercel Blob store connected to the project (Vercel adds `BLOB_STORE_ID` or `BLOB_READ_WRITE_TOKEN` itself) | Saving quotations: the design behind each one, and the customer's details (`api/quotes.ts`) | The quotation still downloads, with no QR code, and no lead is recorded |
 | `LEADS_KEY` | Reading the list of leads; any text of 12 characters or more, kept secret | The list of leads cannot be read at all |
 | `RESEND_API_KEY`, `LEADS_ALERT_TO`, `LEADS_ALERT_FROM` | An email to sales for each new lead (Resend; the sender must be on a domain verified there) | No email; leads are still saved |
@@ -83,6 +83,8 @@ Models are turned, stood on the floor, centred and scaled to the product's footp
 3. `regularize` in `src/model/planTools.ts` aligns edges, removes overlaps between rooms, and turns enclosed floor that no room claimed into a corridor (or adds it to a neighbour when it is only a sliver).
 4. The customer sees the result over their drawing in the 2D editor and corrects what is left.
 
+At the same time a second call (`task: 'furniture'`) reads the desks, tables, storage and sofas, each as an outline with the number of people along each side. `src/ingest/imageFurniture.ts` turns that into the same shapes the CAD import finds, and `placeShapes` (`src/ingest/place.ts`) picks the closest Burosys products, so a picture plan opens furnished like a DXF. If the furniture call fails or takes over 90 s from the start, the plan opens with its rooms and a note says the furniture could not be read. `node tools/eval-furniture.mjs` measures how well the furniture is read, against the CAD import of the same layout (paid calls with `--go`).
+
 Step 2 is skipped for DXF files, whose line work is thin and whose scale is already exact. `PLAN_EFFORT=high` makes the reader more careful and slower; keep an eye on the 60-second function limit.
 
 ## Known limits
@@ -96,4 +98,4 @@ Step 2 is skipped for DXF files, whose line work is thin and whose scale is alre
 - A file with several plans: the customer picks one. Furniture is not shown in the 2D editor yet (the drawing underneath shows it).
 - A design is kept in the browser (local storage) while the customer works. A copy is saved on the server only when a quotation is downloaded; the link to it is in the QR code on the PDF. Opening the link gives a copy to work on: later changes stay in that browser until the next quotation. There are no accounts yet, and anyone who has a link can open that design (it holds the layout and room names, never the customer's details).
 - Finish choices do not change the price.
-- The AI plan reader has not been exercised against real plans yet: it needs an API key, and should be tuned on a set of typical Burosys customer drawings before launch.
+- The AI plan reader has not been exercised against real plans yet: it needs an API key, and should be tuned on a set of typical Burosys customer drawings before launch. The same goes for the furniture it reads from pictures.

@@ -1,4 +1,5 @@
 import type { DetectedPlan } from '../model/planTools.ts';
+import type { FurnitureAnswer } from './imageFurniture.ts';
 import type { Plan } from '../model/types.ts';
 import { scaleFromLabels, snapToWalls, type Gray } from './refine.ts';
 import type { Background } from '../state/store.ts';
@@ -11,6 +12,8 @@ export interface PlanImage {
   furniture?: CadFurniture; labels?: PlanLabel[];
   /** from a CAD file whose walls close into rooms: the rooms and doors, read from the line work itself */
   cadPlan?: Plan;
+  /** a CAD file: its furniture is read from the line work, never by the AI reader */
+  cad?: true;
 }
 const MAX_SIDE = 1800;
 
@@ -97,7 +100,7 @@ async function fromCad(file: File, opts: ReadOptions): Promise<PlanImage> {
   // the customer sees the whole drawing under the plan; the reader gets walls and doors only
   const shown = drawStrokes(strokes, area, MAX_SIDE, pad, false), walls = drawStrokes(strokes, area, MAX_SIDE, pad, true);
   const mPerPx = cad.unit / shown.k, known = cad.unitFrom !== 'guess';
-  const out = finish(shown.c, file.name, mPerPx, known), w = walls.c.toDataURL('image/jpeg', 0.86);
+  const out: PlanImage = { ...finish(shown.c, file.name, mPerPx, known), cad: true }, w = walls.c.toDataURL('image/jpeg', 0.86);
   out.b64 = w.slice(w.indexOf(',') + 1);
   const toPlan = (x: number, y: number): [number, number] => [(pad + (x - area.x0) * shown.k) * mPerPx, (shown.c.height - pad - (y - area.y0) * shown.k) * mPerPx];
   try {
@@ -130,6 +133,15 @@ export async function detectPlan(img: PlanImage, signal?: AbortSignal): Promise<
   try { body = await res.json(); } catch { /* non-JSON error page */ }
   if (!res.ok || !body.plan) throw new DetectError(body.error || 'The plan could not be read automatically.', res.status === 422 ? 'not-a-plan' : 'failed');
   return body.plan;
+}
+
+/** Ask the server for the furniture drawn on a picture or PDF plan. Runs beside detectPlan. */
+export async function detectFurniture(img: PlanImage, signal?: AbortSignal): Promise<FurnitureAnswer> {
+  const res = await fetch('/api/parse-plan', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ image: img.b64, mediaType: img.mediaType, task: 'furniture' }), signal });
+  let body: { furniture?: FurnitureAnswer; error?: string } = {};
+  try { body = await res.json(); } catch { /* non-JSON error page */ }
+  if (!res.ok || !body.furniture || !Array.isArray(body.furniture.pieces)) throw new Error(body.error || 'The furniture could not be read.');
+  return body.furniture;
 }
 
 async function grayOf(url: string): Promise<Gray> {

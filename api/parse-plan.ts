@@ -4,9 +4,11 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { z } from 'zod';
 
 /**
- * POST /api/parse-plan  { image: base64, mediaType, widthM? }  →  { plan }
- * Reads an office floor plan with Claude and returns rooms as rectangles plus doors and windows,
- * in coordinates normalised to the image (0–1000 on each axis). The browser turns that into metres.
+ * POST /api/parse-plan  { image: base64, mediaType, widthM?, task? }
+ *   task "rooms" (the default)  →  { plan }: rooms as rectangles plus doors and windows
+ *   task "furniture"            →  { furniture }: desks, tables, storage and sofas, with the people at each side
+ * Reads an office floor plan with Claude, in coordinates normalised to the image (0–1000 on each axis).
+ * The browser turns that into metres. The two tasks are separate calls so they can run side by side.
  */
 const RoomType = z.enum(['open', 'cabin', 'meeting', 'conference', 'reception', 'lounge', 'pantry', 'utility', 'corridor']);
 const Plan = z.object({
@@ -28,6 +30,45 @@ const Plan = z.object({
   })),
   notes: z.string().describe('one or two short sentences for the user about anything uncertain or simplified'),
 });
+
+const Seats = (side: string) => z.number().int().describe(`people seated along the ${side} side of the outline, as drawn (0 when none)`);
+const Furniture = z.object({
+  pieces: z.array(z.object({
+    kind: z.enum(['desk-row', 'sharing', 'cabin-table', 'meeting-table', 'round-table', 'storage', 'sofa', 'other']),
+    x0: z.number(), y0: z.number(), x1: z.number(), y1: z.number(),
+    seats_top: Seats('top'), seats_bottom: Seats('bottom'), seats_left: Seats('left'), seats_right: Seats('right'),
+    note: z.string().nullable().describe('text printed on or beside the piece, e.g. "FULL HT STORAGE", or null'),
+  })),
+  loose_chairs: z.array(z.object({
+    x: z.number(), y: z.number(),
+    facing: z.enum(['up', 'down', 'left', 'right']).describe('the way a person sitting in it looks, on the image'),
+  })).describe('chairs that stand at no desk or table: waiting areas, training rows, lounges'),
+  notes: z.string().describe('one short sentence about anything uncertain'),
+});
+
+const FURNITURE = `You read the furniture drawn on an office floor plan, for a 3D space planner that places real products in its place. A person checks the result afterwards.
+
+Coordinate system: normalised to the image. x runs from 0 at the left edge to 1000 at the right edge; y runs from 0 at the top edge to 1000 at the bottom edge. The two axes are normalised separately.
+
+Pieces
+- Return every desk, table, storage unit and sofa as an axis-aligned rectangle: its outline on the drawing. A piece drawn at an angle: give its bounding box and say so in notes.
+- kind:
+  - desk-row: a straight run of workstations with people on one long side only (about 0.6 to 0.75 m deep). Return the whole run as one piece, however many people sit at it.
+  - sharing: two runs back to back with people on both long sides (about 1.2 to 1.5 m deep). Return it as one piece, not two.
+  - cabin-table: a desk in a private cabin, one person on one side and visitor chairs on the other.
+  - meeting-table: a table with people round it in a meeting or conference room.
+  - round-table: a round or square table for 2 to 6 people.
+  - storage: cabinets, lockers, credenzas and shelves along a wall (about 0.4 to 0.6 m deep).
+  - sofa: a sofa or lounge seat.
+  - other: anything else that is furniture.
+- Seats: count the chairs drawn along each side of the piece. top, bottom, left and right are sides of the outline as seen on the image. A chair at the end of a meeting table counts on that end. Count people, not chair outlines: if a run is drawn with a chair for each person, count the chairs; if no chairs are drawn at a run of workstations, count one person for each work place you can see.
+- note: copy any text printed on or right beside a piece, such as "STORAGE" or "FULL HT". Otherwise null.
+
+Leave out doors and their swings, toilets, basins and other fittings, plants, columns, stairs, text, dimension lines and anything outside the building.
+
+Loose chairs are chairs at no desk or table. Give the centre of each and the way it faces.
+
+If the plan has no furniture drawn, return empty lists and say so in notes.`;
 
 const SYSTEM = `You convert drawings of office floor plans into a simple room model for a 3D space planner. A person will check and correct your result in a 2D editor, so aim for a faithful, clean first pass.
 
@@ -58,9 +99,9 @@ Scale
 If the image is not a floor plan, set is_floor_plan to false, return empty rooms and openings, and say what the image shows in notes.`;
 
 /*
- * Protection against abuse (each plan is a paid call): POST with JSON only, from our own pages only
- * (Origin; more sites in ALLOWED_ORIGINS), 8 plans per visitor in 10 minutes and a cap per hour
- * (PLAN_MAX_PER_HOUR, 60 by default).
+ * Protection against abuse (each call is paid; a plan with furniture is two calls): POST with JSON only,
+ * from our own pages only (Origin; more sites in ALLOWED_ORIGINS), 16 calls per visitor in 10 minutes
+ * and a cap on calls per hour (PLAN_MAX_PER_HOUR, 120 by default: 60 plans read with their furniture).
  */
 const one = (v: string | string[] | undefined) => String(Array.isArray(v) ? v[0] : v ?? '').split(',')[0].trim().toLowerCase();
 function fromOurSite(h: Record<string, string | string[] | undefined>): boolean {
@@ -77,19 +118,21 @@ function counter(max: number, windowMs: number) {
     return list.length > max;
   };
 }
-const perVisitor = counter(8, 10 * 60_000), perHour = counter(Number(process.env.PLAN_MAX_PER_HOUR) || 60, 60 * 60_000);
+const perVisitor = counter(16, 10 * 60_000), perHour = counter(Number(process.env.PLAN_MAX_PER_HOUR) || 120, 60 * 60_000);
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Use POST.' });
   if (!/^application\/json\b/i.test(String(req.headers['content-type'] ?? ''))) return res.status(415).json({ error: 'Send the plan as JSON.' });
   if (!fromOurSite(req.headers)) return res.status(403).json({ error: 'Plans can only be read from the Burosys planner.' });
+  const task = (req.body as { task?: unknown } | undefined)?.task ?? 'rooms';
+  if (task !== 'rooms' && task !== 'furniture') return res.status(400).json({ error: 'Unknown task.' });
   if (!process.env.ANTHROPIC_API_KEY) return res.status(501).json({ error: 'Automatic plan reading is not configured (ANTHROPIC_API_KEY is missing).' });
   const ip = String(req.headers['x-forwarded-for'] ?? req.socket?.remoteAddress ?? 'unknown').split(',')[0].trim();
   if (perVisitor(ip)) return res.status(429).json({ error: 'Too many plans in a short time. Please try again in a few minutes.' });
   if (perHour('all')) return res.status(429).json({ error: 'The plan reader is busy. Please try again later, or draw the plan by hand.' });
 
-  const { image, mediaType, widthM } = (req.body ?? {}) as { image?: string; mediaType?: string; widthM?: number };
-  if (typeof image !== 'string' || image.length < 200 || image.length > 6_000_000) return res.status(400).json({ error: 'Send the plan as a base64 image under 4 MB.' });
+  const { image: data, mediaType, widthM } = (req.body ?? {}) as { image?: string; mediaType?: string; widthM?: number };
+  if (typeof data !== 'string' || data.length < 200 || data.length > 6_000_000) return res.status(400).json({ error: 'Send the plan as a base64 image under 4 MB.' });
   if (mediaType !== 'image/jpeg' && mediaType !== 'image/png') return res.status(400).json({ error: 'Only JPEG or PNG images are accepted.' });
   const known = typeof widthM === 'number' && widthM > 1 && widthM < 2000 ? widthM : null;
 
@@ -98,6 +141,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const client = new Anthropic(workspace ? { defaultHeaders: { 'anthropic-workspace-id': workspace } } : {});
   const effort = (['low', 'medium', 'high'] as const).find(e => e === process.env.PLAN_EFFORT) ?? 'medium';
   try {
+    const image = { type: 'image', source: { type: 'base64', media_type: mediaType, data } } as const;
+    if (task === 'furniture') {
+      const msg = await client.beta.messages.parse({
+        model: process.env.PLAN_MODEL || 'claude-opus-5-5',
+        max_tokens: 16000,
+        betas: ['server-side-fallback-2026-07-01'],
+        fallbacks: 'default',
+        system: FURNITURE,
+        output_config: { effort, format: betaZodOutputFormat(Furniture) },
+        messages: [{ role: 'user', content: [image, { type: 'text', text: 'Read the furniture on this office floor plan.' }] }],
+      });
+      if (msg.stop_reason === 'refusal') return res.status(422).json({ error: 'The furniture on this plan could not be read.' });
+      if (!msg.parsed_output) return res.status(502).json({ error: 'The furniture reader returned an incomplete answer.' });
+      return res.status(200).json({ furniture: msg.parsed_output });
+    }
     const msg = await client.beta.messages.parse({
       model: process.env.PLAN_MODEL || 'claude-opus-5-5',
       max_tokens: 16000,
@@ -108,7 +166,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       messages: [{
         role: 'user',
         content: [
-          { type: 'image', source: { type: 'base64', media_type: mediaType, data: image } },
+          image,
           { type: 'text', text: known
             ? `Read this office floor plan. The drawing comes from a CAD file, so the scale is known: the full image width is exactly ${known.toFixed(3)} m. Return that value as image_width_m with scale_confidence "high".`
             : 'Read this office floor plan.' },
