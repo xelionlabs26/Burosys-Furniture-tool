@@ -56,6 +56,8 @@ export interface Shape {
   note?: string; used?: boolean;
   /** two rows drawn back to back, read as one sharing desk: never a meeting table */
   pair?: boolean;
+  /** read as a sofa by a reader that knows (CAD knows a sofa by its block) */
+  sofa?: boolean;
 }
 export interface Chair { c: V; w: number; d: number; name: string; ex: V; ey: V; front: V; shape?: Shape; wet?: boolean }
 
@@ -128,7 +130,7 @@ export function placeShapes(all: Shape[], seats: Chair[], ctx: PlaceContext): { 
         if (p) { const k = Math.floor((s.w + 0.12) / p.w); for (let i = 0; i < k; i++) put(p.sku, [s.c[0] + s.a[0] * (i - (k - 1) / 2) * p.w, s.c[1] + s.a[1] * (i - (k - 1) / 2) * p.w], front, 'storage'); }
         else put(generic('store', s, full ? '-full' : '-low'), s.c, front, 'storage');
         report.shapes++;
-      } else if (s.fromBlock && s.w >= 1.3 && s.w <= 2.7 && s.d >= 0.7 && s.d <= 1.15) {
+      } else if ((s.fromBlock || s.sofa) && s.w >= 1.3 && s.w <= 2.7 && s.d >= 0.7 && s.d <= 1.15) {
         const p = catalog.filter(q => q.cat === 'lounge' && (q.seats ?? 0) >= 2).sort((x, y) => Math.abs(x.w - s.w) - Math.abs(y.w - s.w))[0];
         const back = wallGap(s.c, s.b) <= wallGap(s.c, neg(s.b)) ? s.b : neg(s.b);
         if (p && Math.abs(p.w - s.w) <= 0.4) { put(p.sku, s.c, neg(back), 'sofa'); report.shapes++; } else report.skipped++;

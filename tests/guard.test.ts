@@ -22,3 +22,12 @@ test('the plan reader: only POSTed JSON from our own pages reaches the AI', asyn
   const r = reply(); await plan(req({}, { origin: 'https://www.burosys.com' }), r as never); assert.notEqual(r.code, 403);
   delete process.env.ALLOWED_ORIGINS;
 });
+
+test('the plan reader: a task is rooms or furniture, nothing else', async () => {
+  const had = process.env.ANTHROPIC_API_KEY; delete process.env.ANTHROPIC_API_KEY;
+  let r = reply(); await plan(req({ task: 'essay' }), r as never); assert.equal(r.code, 400, 'unknown task');
+  r = reply(); await plan(req({ task: { $ne: 1 } }), r as never); assert.equal(r.code, 400, 'not a string');
+  // both known tasks get past the check (and stop at the missing key)
+  for (const task of ['rooms', 'furniture', undefined]) { r = reply(); await plan(req({ task }), r as never); assert.equal(r.code, 501, String(task)); }
+  if (had !== undefined) process.env.ANTHROPIC_API_KEY = had;
+});

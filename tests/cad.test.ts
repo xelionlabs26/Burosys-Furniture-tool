@@ -531,3 +531,60 @@ test('the bill of quantities counts each drawn piece in the room it stands in', 
   // a bill of quantities kept from before (no points) has no count by room
   assert.deepEqual(boqByRoom({ ...boq, lines: boq.lines.map(({ at: _, ...l }) => l) }, plan.rooms), []);
 });
+
+/* ───── furniture read from a picture (the AI reader's answer, saved) ───── */
+
+test('furniture from a picture: each piece is placed as for a CAD layout', async () => {
+  const { furnitureFromAnswer } = await import('../src/ingest/imageFurniture.ts');
+  const ans = JSON.parse(readFileSync(new URL('./fixtures/furniture-answer.json', import.meta.url), 'utf8'));
+  const plan = { height: 3, openings: [], rooms: [
+    { id: 'o', name: 'Open office', type: 'open' as const, rects: [[0, 0, 14, 10]] as [number, number, number, number][] },
+    { id: 'm', name: 'Meeting room', type: 'meeting' as const, rects: [[14, 0, 20, 10]] as [number, number, number, number][] },
+  ] };
+  const { items, report } = furnitureFromAnswer(ans, plan, 1000, 500, 20, catalog);
+  const inBox = (x0: number, z0: number, x1: number, z1: number) => items.filter(i => i.x > x0 && i.x < x1 && i.z > z0 && i.z < z1);
+  const skus = (list: typeof items) => list.map(i => i.sku).sort();
+  const chair = (i: { sku: string }) => i.sku === 'echo';
+
+  // a row with four people on its top side: two FLEXI linear desks, four chairs above them, facing down the plan
+  const row = inBox(0.5, 2, 6.5, 4.5);
+  assert.deepEqual(skus(row.filter(i => !chair(i))), ['flexi-linear-2', 'flexi-linear-2']);
+  const rowChairs = row.filter(chair);
+  assert.equal(rowChairs.length, 4);
+  for (const c of rowChairs) { assert.ok(c.z < 3, 'the chairs are on the top side'); near(Math.cos(c.r), 1, 0.05); }
+  for (const d of row.filter(i => !chair(i))) near(Math.abs(d.r), Math.PI, 0.01); // seat side up the plan
+
+  // four and four at a 4.8 m sharing desk: two FLEXI sharing desks and eight chairs
+  const share = inBox(0.5, 5, 6.5, 8.5);
+  assert.deepEqual(skus(share.filter(i => !chair(i))), ['flexi-sharing-4', 'flexi-sharing-4']);
+  assert.equal(share.filter(chair).length, 8);
+
+  // the same people at a 3 m desk sit tighter than FLEXI does: the drawn size, with every seat (the 7 Dec rule)
+  const tight = inBox(6.5, 5, 10.5, 8.5);
+  assert.deepEqual(skus(tight.filter(i => !chair(i))), ['cad-table-3000x1200']);
+  assert.equal(tight.filter(chair).length, 8);
+  assert.equal(report.tight, 1);
+
+  // outside every room: left out
+  assert.equal(items.filter(i => i.z < 0).length, 0);
+
+  // full-height storage against the top wall, backing onto it
+  const store = inBox(6.5, 0, 9, 1);
+  assert.deepEqual(skus(store), ['fhs-800', 'fhs-800']);
+  for (const s of store) near(Math.cos(s.r), 1, 0.01);
+
+  // eight people round a 2.4 × 1.2 m table in the meeting room
+  const meet = inBox(14.5, 3, 19.5, 7);
+  assert.deepEqual(skus(meet.filter(i => !chair(i))), ['loop-meeting']);
+  assert.equal(meet.filter(chair).length, 8);
+
+  // a chair at no desk keeps its place and faces the way it was read
+  const loose = inBox(11.5, 1.5, 12.5, 2.5);
+  assert.deepEqual(skus(loose), ['echo']); near(Math.cos(loose[0].r), 1, 0.01);
+
+  assert.equal(report.chairsDrawn, 4 + 8 + 8 + 8 + 1);
+  assert.equal(report.chairsPlaced, report.chairsDrawn);
+  // the bill of quantities knows where each piece stands, in plan metres
+  const runLine = report.boq.find(l => l.kind === 'run')!;
+  assert.ok(runLine.at!.every(([x, z]) => x > 3 && x < 4 && z > 3 && z < 3.7));
+});
