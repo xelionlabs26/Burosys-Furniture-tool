@@ -112,7 +112,7 @@ function cleanBoq(v: unknown): DrawingBoq | undefined {
       ...(Array.isArray(l.at) ? { at: list(l.at, 5000).flatMap((p): [number, number][] => Array.isArray(p) && p.length === 2 && num(p[0]) && num(p[1]) ? [[p[0], p[1]]] : []) } : {}) }];
   });
   const blocks = list(v.blocks, 5000).flatMap(b => obj(b) && str(b.name, 120) && num(b.count) ? [{ name: str(b.name, 120)!, count: b.count as number }] : []);
-  return { file: str(v.file, 200) ?? 'drawing', lines, blocks };
+  return { file: str(v.file, 200) ?? 'drawing', lines, blocks, ...(v.from === 'picture' ? { from: 'picture' as const } : {}) };
 }
 
 export function cleanDesign(v: unknown): Design | null {

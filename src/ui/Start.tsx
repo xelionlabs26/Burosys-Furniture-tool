@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { PRODUCT, PRODUCTS, cadProduct, defaultFinish } from '../catalog/products.ts';
 import { nameRooms } from '../ingest/cad/labels.ts';
-import { DetectError, detectPlan, readPlanFile, refineDetection, type PlanChoice, type PlanImage } from '../ingest/files.ts';
+import { DetectError, detectFurniture, detectPlan, readPlanFile, refineDetection, type PlanChoice, type PlanImage } from '../ingest/files.ts';
+import { furnitureFromAnswer } from '../ingest/imageFurniture.ts';
 import { clearOfWalls, detectedToPlan, keepInRooms, regularize } from '../model/planTools.ts';
 import { uid, type DrawingBoq, type Item, type Plan } from '../model/types.ts';
 import { useStore } from '../state/store.ts';
@@ -15,26 +16,30 @@ type Phase = { k: 'idle' } | { k: 'busy'; text: string } | { k: 'error'; text: s
   | { k: 'ready'; open: () => void };
 /** the chat about the visitor's team appears when reading a plan takes longer than this */
 const CHAT_AFTER_MS = 3000;
+/** a picture plan opens with its rooms alone when the furniture is not read this long after the start */
+const FURNITURE_WAIT_MS = 90_000;
+const catalog = () => PRODUCTS.filter(p => !p.hidden);
 
 /** furniture read from a CAD layout, as pieces of the design */
 function itemsOf(img: PlanImage): Item[] {
   return (img.furniture?.items ?? []).flatMap(f => { const p = PRODUCT[f.sku] ?? cadProduct(f.sku); return p ? [{ id: uid('f'), sku: f.sku, x: f.x, z: f.z, r: f.r, fin: defaultFinish(p) }] : []; });
 }
 /** the count of what is drawn in a CAD layout, kept with the design */
-function boqOf(img: PlanImage): DrawingBoq | undefined {
-  const r = img.furniture?.report; return r?.boq.length ? { file: img.bg.name, lines: r.boq, blocks: r.blocks } : undefined;
+function boqOf(img: PlanImage, picture = false): DrawingBoq | undefined {
+  const r = img.furniture?.report; return r?.boq.length ? { file: img.bg.name, lines: r.boq, blocks: r.blocks, ...(picture ? { from: 'picture' as const } : {}) } : undefined;
 }
 /** the drawn furniture, inside the rooms and standing clear of the 3D walls */
 const fitted = (items: Item[], plan: Plan) => clearOfWalls(keepInRooms(items, plan), plan, sku => PRODUCT[sku] ?? cadProduct(sku));
-/** one plain sentence about what was found in the drawing */
-function furnitureNote(img: PlanImage, items: Item[]): string {
+/** one plain sentence about what was found in the drawing; `picture` when the AI reader read it from a picture */
+function furnitureNote(img: PlanImage, items: Item[], picture = false): string {
   const r = img.furniture?.report; if (!r || !items.length) return '';
   const chairs = r.chairsPlaced, others = items.length - chairs, short = r.shortRows.reduce((a, s) => a + s.drawn - s.placed, 0);
-  return `Your furniture is placed too: ${others} desk${others === 1 ? '' : 's'}, tables and storage pieces and ${chairs} chair${chairs === 1 ? '' : 's'}, matched to Burosys products.`
+  return `${picture ? 'We read your furniture from the picture too' : 'Your furniture is placed too'}: ${others} desk${others === 1 ? '' : 's'}, tables and storage pieces and ${chairs} chair${chairs === 1 ? '' : 's'}, matched to Burosys products.`
     + (short ? ` Your rows seat ${short} more ${short === 1 ? 'person' : 'people'} than our current workstation sizes fit.` : '')
     + (r.tight ? ` ${r.tight} row${r.tight === 1 ? ' seats' : 's seat'} people closer together than our workstations (1.2 m (3′11″) a person), so ${r.tight === 1 ? 'it is' : 'they are'} shown at the drawn size with every seat.` : '')
     + (r.planning > r.tight ? ` ${r.planning - r.tight}${r.tight ? ' other' : ''} piece${r.planning - r.tight === 1 ? ' is' : 's are'} shown at the drawn size.` : '')
-    + (r.planning ? ' Burosys will suggest the closest model.' : '');
+    + (r.planning ? ' Burosys will suggest the closest model.' : '')
+    + (picture ? ' Check the counts before you rely on them.' : '');
 }
 
 export function Start() {
@@ -57,8 +62,9 @@ export function Start() {
   async function handle(file: File) {
     try {
       setPhase({ k: 'busy', text: 'Opening your plan…' });
+      const started = Date.now();
       const img = await readPlanFile(file, {
-        catalog: PRODUCTS.filter(p => !p.hidden),
+        catalog: catalog(),
         choosePlan: plans => new Promise<number>(pick => setPhase({ k: 'choose', plans, pick: i => { setPhase({ k: 'busy', text: 'Opening your plan…' }); pick(i); } })),
       });
       const items = itemsOf(img), about = furnitureNote(img, items), boq = boqOf(img);
@@ -70,6 +76,8 @@ export function Start() {
         open(() => startPlan(plan, img.bg, note, fitted(items, plan), boq));
         return;
       }
+      // a picture or PDF: the furniture is read by a second call, side by side with the rooms
+      const furnCall = img.cad ? null : detectFurniture(img).catch((e: unknown) => e instanceof Error ? e : new Error(String(e)));
       try {
         const det = await detectPlan(img);
         setPhase({ k: 'busy', text: 'Lining rooms up with your walls…' });
@@ -80,8 +88,20 @@ export function Start() {
         const scale = ref.scaleFrom === 'cad' ? 'Scale taken from the CAD file.'
           : ref.scaleFrom === 'labels' ? 'Scale taken from the room sizes printed on your drawing.'
           : det.scale_confidence === 'high' ? `Scale read from the drawing (${det.scale_basis}).` : `Scale is an estimate (${det.scale_basis}) — check one dimension with the Set scale tool.`;
-        const note = `Found ${plan.rooms.length} room${plan.rooms.length === 1 ? '' : 's'} and ${plan.openings.length} opening${plan.openings.length === 1 ? '' : 's'}. ${scale} ${det.notes.length > 180 ? det.notes.slice(0, 177).trimEnd() + '…' : det.notes} ${about} Compare it with your drawing underneath and fix anything that differs.`.replace(/\s+/g, ' ').trim();
-        open(() => startPlan(plan, { ...img.bg, mPerPx: widthM / img.bg.wPx, scaleKnown: known }, note, fitted(items, plan), boq));
+        let placed = items, said = about, counted = boq;
+        if (furnCall) {
+          setPhase({ k: 'busy', text: 'Your rooms are ready. Placing your furniture…' });
+          const got = await Promise.race([furnCall, new Promise<null>(done => setTimeout(() => done(null), Math.max(0, FURNITURE_WAIT_MS - (Date.now() - started))))]);
+          if (got && !(got instanceof Error)) {
+            try {
+              img.furniture = furnitureFromAnswer(got, plan, img.bg.wPx, img.bg.hPx, widthM, catalog());
+              placed = itemsOf(img); said = furnitureNote(img, placed, true); counted = boqOf(img, true);
+            } catch (e) { console.warn('Furniture from the picture could not be placed:', e); }
+            if (!placed.length) said = 'We found no furniture drawn on your plan. Add it from the catalogue in 3D.';
+          } else said = 'We could not read the furniture this time, so the rooms are empty. Add furniture from the catalogue in 3D.';
+        }
+        const note = `Found ${plan.rooms.length} room${plan.rooms.length === 1 ? '' : 's'} and ${plan.openings.length} opening${plan.openings.length === 1 ? '' : 's'}. ${scale} ${det.notes.length > 180 ? det.notes.slice(0, 177).trimEnd() + '…' : det.notes} ${said} Compare it with your drawing underneath and fix anything that differs.`.replace(/\s+/g, ' ').trim();
+        open(() => startPlan(plan, { ...img.bg, mPerPx: widthM / img.bg.wPx, scaleKnown: known }, note, fitted(placed, plan), counted));
       } catch (e) {
         if (e instanceof DetectError && e.code === 'not-a-plan') { setPhase({ k: 'error', text: e.message }); return; }
         const why = e instanceof DetectError ? e.message : 'The plan could not be read automatically.';
@@ -135,7 +155,7 @@ export function Start() {
             <button className="btn" disabled={busy} onClick={loadSample}><Icon name="sparkle" size={16} />Try a sample office</button>
             <button className="btn" disabled={busy} onClick={() => startPlan({ height: 2.9, rooms: [], openings: [] }, null, null)}><Icon name="edit" size={16} />Draw my own plan</button>
           </div>
-          <p className="fine">CAD files (DXF, DWG) are read on your own computer and open with your furniture already placed. Your plan is used only to build this model.</p>
+          <p className="fine">Your plan opens with the furniture drawn on it already placed. CAD files (DXF, DWG) are read on your own computer. Your plan is used only to build this model.</p>
         </div>
       </section>
     </main>

@@ -24,7 +24,9 @@ export function BoqDialog({ boq, rooms, onClose }: { boq: DrawingBoq; rooms: Roo
       <div className="quote boq card" role="dialog" aria-modal="true" aria-label="Bill of quantities from your drawing">
         <header><div><h2>Bill of quantities from your drawing</h2><p>{plural(t.pieces, 'desk, table and storage piece', 'desks, tables and storage pieces')} · {plural(t.chairs, 'chair')} drawn · {plural(t.seatsPlaced, 'chair')} placed</p></div><button className="x" onClick={onClose} aria-label="Close"><Icon name="close" /></button></header>
         <div className="boq-body">
-          <p className="fine">This is what is drawn in <b>{boq.file}</b>, counted when the file was opened. Changes you make afterwards are in the quotation, not here.</p>
+          {boq.from === 'picture'
+            ? <p className="fine">We read this from your picture of the plan, <b>{boq.file}</b>, when it was opened. Check the counts before you rely on them. Changes you make afterwards are in the quotation, not here.</p>
+            : <p className="fine">This is what is drawn in <b>{boq.file}</b>, counted when the file was opened. Changes you make afterwards are in the quotation, not here.</p>}
           <table className="main">
             <thead><tr><th>Drawn in the layout</th><th>Size</th><th className="n">Qty</th><th className="n">Seats at each</th><th>Burosys product placed</th></tr></thead>
             <tbody>{named.map((l, i) => { const note = boqNote(l); return (
