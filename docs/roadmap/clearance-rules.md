@@ -286,7 +286,7 @@ Work on a feature branch. After each step: `npm test`, `npx tsc --noEmit`, commi
 12. **Phase 2:** the 2D furniture layer and measure tool (§7), together with item 14.
 
 ## 11. Later
-- **Route check (phase 2, with the 2D layer).** Pairwise gaps (rule `aisle`) cannot see a route that is blocked further along, or a passage that runs behind chairs. Do it with a grid, on demand from the Layout check, not on every pointer move:
+- **Route check (phase 2, with the 2D layer).** Now planned in full in §13. Pairwise gaps (rule `aisle`) cannot see a route that is blocked further along, or a passage that runs behind chairs. Do it with a grid, on demand from the Layout check, not on every pointer move:
   1. Rasterise the floor at 5 cm.
   2. Mark as blocked: walls, furniture bodies, and each seat's chair zone (0.75 m deep).
   3. Compute a distance transform.
@@ -323,3 +323,69 @@ Differences from the plan above, and why:
 - **2D drawing.** The furniture is drawn straight in the editor's SVG, not yet as a separate `drawFurniture` module. Item 14 (2D plan in the quotation) should pull it out then. The seat and door zones and the automatic dimension lines of §7 step 3 are not in 2D yet.
 
 How the client's sample layout scores (for reference, not a target): main floor about 40 entries (22 at doors, 8 narrow walkways, 3 seat to wall, 3 back to back, 3 seat to the next piece, 2 seats beside a door), mezzanine about 26. Most door entries are storage units 1.0–1.2 m from a door, just inside the 1.22 m limit. The Layout check shows them grouped, and nothing is moved or removed on import.
+
+## 13. Next: route check and zones in 2D (build plan)
+
+Written 8 Dec 2026. Two things are left from items 1–4.
+
+### 13.1 Route check: can every seat be reached?
+
+**Why.** The `aisle` rule looks at one gap between two pieces at a time. It cannot see a route that is blocked further along, a row whose only way in passes behind chairs, or a room that can only be reached by squeezing past a cabinet. The client asked for walkways between rows (item 4); a walkway is only useful if it connects.
+
+**What it answers**, for the whole floor, on demand:
+1. Can a person walk from the entrance to **every room door** along a path at least `mainAisle` wide (1.20 m, 3′11″)? Doors themselves are narrower; a door opening always counts as passable.
+2. Can a person reach **every seat** along a path at least `minGap` wide (0.90 m, 3′)?
+3. For each seat or door that cannot be reached: **where the narrowest point is** on the best way there, and how wide it is. "The way to this seat narrows to 0.72 m (2′4″) here." That is what the customer needs to fix it.
+4. Later, if the client asks: desks more than 30 m from an exit along the route.
+
+**How (pure, in `src/model/route.ts`, no three.js):**
+1. **Grid.** Rasterise the floor inside the rooms at 5 cm. A 40 × 30 m floor is 480,000 cells.
+2. **Blocked cells.** Wall solids (`deriveWalls` + `solidRuns`, with door openings left open), the bodies of non-`flat` pieces, chairs that are not tucked under a desk, and each seat's chair zone (`seatSidesOf`, 0.75 m deep). Rugs block nothing.
+3. **Clearance.** A distance transform: for each free cell, the distance to the nearest blocked cell. Use the two-pass exact Euclidean transform (Felzenszwalb–Huttenlocher), O(cells).
+4. **Widest route.** From the entrance, a "widest path" search: each cell gets the best bottleneck width (2 × clearance) of any path from the entrance. Clearance is a whole number of cells, so a bucket queue makes it O(cells), not a heap. Keep each cell's parent so the narrowest point on the way to any target can be traced back.
+5. **Targets.** A room door is reached if the best width at the door's centre, coming from the entrance side, is at least `mainAisle` (open-plan rooms) or `minGap` (corridors and small rooms; decide in step 1 of the build, and write it down). A seat is reached if a cell along the outer edge of its chair zone has a best width of at least `minGap`.
+6. **Entrance.** The doors on outside walls (`ext` walls, kind `door` or `glassdoor`). Several: start from all of them. None: say "Mark your main entrance" and let the user click a door to set `Plan.entrance` (a point on the door, like partitions are pinned). Until then the route check is off.
+7. **Speed.** Run it when the Layout check opens and again 0.5 s after the last edit while it is open; never on every pointer move. Measure on the reference layout: the aim is under 50 ms. If it is slower, run it in a Web Worker.
+
+**What the customer sees:**
+- The Layout check (`Studio.tsx`) gets a group **"Walking routes"**, with entries like "2 seats can't be reached by a 0.90 m (3′) walkway" and "Meeting room: the way in narrows to 1.05 m (3′5″)". Clicking one frames the spot, as the other entries do. They are warnings, never blocks: the rules never move or remove pieces.
+- A **"Show walking routes"** switch in the View tab: the reachable floor tinted pale green, narrow points marked with a short red bar across the path and the width beside it, unreachable seats ringed red. Draw it on the floor like the seat zones (`src/three/zones.ts`).
+- The same picture in the 2D editor once 13.2 is built.
+
+**Tests (`tests/route.test.ts`):**
+- an empty room with a door: everything reachable;
+- two rows 1.8 m apart, seats facing each other: the 0.30 m left between the chair zones fails; 2.4 m apart passes;
+- a cabinet across a corridor leaving 0.7 m: the room behind is unreachable and the narrow point is at the cabinet, width 0.70 ± 0.05 m;
+- a seat whose only way in is behind another row's chairs;
+- no outside door: the check reports "no entrance" and nothing else;
+- the reference layout from `samples/` (skipped without it): runs in under 100 ms in Node and gives a stable count; read the results once by eye before trusting them.
+
+### 13.2 Zones in the 2D editor
+
+**Why.** The seat and door zones show in 3D only while a piece is moved. In the 2D editor the customer sees outlines and can measure, but cannot see which spaces the rules protect or which pieces break them.
+
+**What:**
+- A switch **"Show planning guidance"** in the 2D editor, beside "Show furniture", on by default when furniture is shown.
+- Each seat zone (0.75 m behind the seat edge, from `seatSidesOf`) as a light hatched band, and each door zone (the clear space at doors) the same way, in the colours used in 3D.
+- A zone where a rule is broken in red, with the measurement beside it: "0.85 m · needs 1.07 m (3′6″)". The data comes from `openChecks`; each `Violation` already carries the pieces and the gap.
+- Clicking a red mark shows the same sentence the Layout check uses (`explain`).
+- After 13.1, the walking routes as in 3D.
+
+**How:**
+- Add `allZones(world)` to `src/model/rules.ts`: every seat zone and door zone as polygons in metres, each with the ids of the rules it breaks. `zonesFor` stays for the piece in hand.
+- Draw them in `PlanEditor.tsx` under the furniture outlines. The furniture drawing is still inline in that file (see §12); move it and the zones into `src/ui/plan2d/furniture.tsx` first, as §12 suggested.
+- The quotation's 2D layout (`src/quote/plan2d.ts`) stays as it is: the client did not ask for zones in the PDF.
+
+**Tests:** `allZones` on the existing rule fixtures in `tests/rules.test.ts`: a desk 0.8 m from a wall gives one seat zone marked `seat-wall`; a clear layout gives zones with no marks.
+
+### 13.3 Step-by-step for Claude Code
+
+1. `src/model/route.ts`: grid, blocked cells, distance transform, widest path, targets. Tests first (13.1). Time it.
+2. Entrance: outside doors; `Plan.entrance` and a "Mark your main entrance" step when there is none (store, `cleanDesign`, 2D editor click).
+3. Layout check group and "Show walking routes" in 3D. Check in the app on the sample office and on `samples/reference-layout.dxf`. Screenshots at 1280×860 and 390×844 (touch).
+4. `allZones` and the 2D zones (13.2), then the walking routes in 2D.
+5. Update `CLAUDE.md` (planning rules bullet and roadmap row) and §12 of this file. Merge only when Nitish says "merge".
+
+### 13.4 Open points
+- Which width do corridors need: 1.20 m like a main aisle, or 0.90 m? Indian offices often have 1.2–1.5 m corridors. Proposed: 1.20 m in open-plan rooms and corridors, 0.90 m inside cabins and meeting rooms. Confirm with the client.
+- These are planning guidance, not fire-code checks (§9). The wording must not say "compliant" or "safe".

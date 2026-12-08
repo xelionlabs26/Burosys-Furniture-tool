@@ -5,6 +5,8 @@ The first demo of the planner was reviewed with Burosys on 4 Dec 2026 (49-minute
 - [`clearance-rules.md`](clearance-rules.md): items 1–4, space-planning rules
 - [`cad-furniture-import.md`](cad-furniture-import.md): item 7 (with 8 and 9), furniture from the customer's CAD layout
 - [`later-features.md`](later-features.md): items 11–13 and 15, planned for after the next demo
+- [`furniture-from-images.md`](furniture-from-images.md): item 7 phase 3, furniture read from PDF and picture plans (8 Dec 2026)
+- [`analytics.md`](analytics.md): counting how visitors use the planner, from upload to quotation (8 Dec 2026)
 
 Next demo: Tuesday 8 or Wednesday 9 Dec 2026. The client said "UX first, then UI": make it work well before polishing looks.
 
@@ -15,6 +17,12 @@ Next demo: Tuesday 8 or Wednesday 9 Dec 2026. The client said "UX first, then UI
 3. **Item 5**, partitions (built 5 Dec 2026); **item 14**, 2D plan and QR code in the quotation (built 5 Dec 2026); **item 6**, junction points (built 5 Dec 2026)
 4. Then **items 11–13** and **15**
 5. Items 16–17 are out of scope for now (6 Dec 2026)
+
+**Next, planned 8 Dec 2026** (in this order):
+1. The CAD review panel: see and change what was placed for each drawn piece (`cad-furniture-import.md` §13).
+2. Walking routes and the planning zones in the 2D editor (`clearance-rules.md` §13).
+3. Analytics (`analytics.md`).
+4. Furniture from PDF and picture plans (`furniture-from-images.md`); after the review panel, which it relies on.
 
 ## The 17 items
 
