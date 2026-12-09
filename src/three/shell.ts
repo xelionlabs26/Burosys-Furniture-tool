@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { FINISHES } from '../catalog/finishes.ts';
 import { ROOM_TYPES, type GlassFilm, type Plan, type WallMode } from '../model/types.ts';
-import type { WallSeg } from '../model/walls.ts';
+import { isGone, type WallSeg } from '../model/walls.ts';
 import { materialFor } from './textures.ts';
 
 const LOW = 1.1, STUB = 0.12, DOOR_H = 2.1, SILL = 0.9;
@@ -99,9 +99,10 @@ export function buildShell(plan: Plan, walls: WallSeg[], floors: Record<string, 
   const key = (x: number, z: number) => `${Math.round(x * 100)}:${Math.round(z * 100)}`;
   // where only glass partitions meet, the post is a slim frame profile
   const verts = new Map<string, { x: number; z: number; t: number; segs: number[]; glass: boolean }>();
-  walls.forEach((s, i) => { for (const a of [s.a0, s.a1]) { const x = s.hz ? a : s.c, z = s.hz ? s.c : a, k = key(x, z); const v = verts.get(k) ?? { x, z, t: 0, segs: [], glass: true }; v.t = Math.max(v.t, s.t); v.glass &&= s.kind === 'glass'; v.segs.push(i); verts.set(k, v); } });
+  // a removed wall (nothing built along it) leaves no post behind
+  walls.forEach((s, i) => { if (isGone(s)) return; for (const a of [s.a0, s.a1]) { const x = s.hz ? a : s.c, z = s.hz ? s.c : a, k = key(x, z); const v = verts.get(k) ?? { x, z, t: 0, segs: [], glass: true }; v.t = Math.max(v.t, s.t); v.glass &&= s.kind === 'glass'; v.segs.push(i); verts.set(k, v); } });
   for (const v of verts.values()) if (v.glass) v.t = GPOST;
-  const postAt = (s: WallSeg, a: number) => verts.get(s.hz ? key(a, s.c) : key(s.c, a))!.t;
+  const postAt = (s: WallSeg, a: number) => verts.get(s.hz ? key(a, s.c) : key(s.c, a))?.t ?? 0;
 
   const views: WallView[] = walls.map(seg => {
     const d0 = seg.a0 + postAt(seg, seg.a0) / 2, d1 = seg.a1 - postAt(seg, seg.a1) / 2;

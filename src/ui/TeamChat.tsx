@@ -66,11 +66,12 @@ const answerOf = (p: Profile, s: Step): string | undefined => {
  *
  * `waiting`: shown while a plan is being read. `ready`: that plan is now ready to open.
  */
-export function TeamChat({ waiting = false, ready = false, onAnswer, onOpen }: { waiting?: boolean; ready?: boolean; onAnswer?: () => void; onOpen?: () => void }) {
+export function TeamChat({ waiting = false, ready = false, onAnswer, onOpen }: { waiting?: boolean; ready?: boolean; onAnswer?: (finished?: boolean) => void; onOpen?: () => void }) {
   const profile = useStore(s => s.design.profile) ?? {}, hasPlan = useStore(s => s.design.plan.rooms.length > 0);
   const { setProfile, chooseStyle } = useStore.getState();
-  // someone who has chosen a look before is not asked the other questions again
-  const [done, setDone] = useState<Record<Step, boolean>>(() => Object.fromEntries(STEPS.map(s => [s, !!profile.style || answered(profile, s)])) as Record<Step, boolean>);
+  // answers given before (they are kept in the browser) are not asked again; a question never answered
+  // is asked, one at a time, even by someone who chose a look before, rather than shown as "Skipped"
+  const [done, setDone] = useState<Record<Step, boolean>>(() => Object.fromEntries(STEPS.map(s => [s, answered(profile, s)])) as Record<Step, boolean>);
   const [picked, setPicked] = useState<string[]>(profile.spaces ?? []);
   const [site, setSite] = useState(''), [siteErr, setSiteErr] = useState(false), [all, setAll] = useState(false);
   const range = useRange(waiting && !!profile.style);
@@ -118,7 +119,7 @@ export function TeamChat({ waiting = false, ready = false, onAnswer, onOpen }: {
 
       {step === 'looks' && <>
         <p className="bot">{look ? `You chose ${look.name}.` : `Thank you. These looks suit ${ind!.team}.`} {look ? 'Pick another any time.' : hasPlan ? 'Pick one to see your office in it.' : 'Pick one and your office opens in it.'}</p>
-        <div className="looks">{[...suited, ...(all ? more : [])].map(s => <LookCard key={s.id} style={s} on={profile.style === s.id} onPick={() => { chooseStyle(s.id); onAnswer?.(); }} />)}</div>
+        <div className="looks">{[...suited, ...(all ? more : [])].map(s => <LookCard key={s.id} style={s} on={profile.style === s.id} onPick={() => { chooseStyle(s.id); onAnswer?.(true); }} />)}</div>
         {!all && more.length > 0 && <button type="button" className="link" onClick={() => setAll(true)}>Show all looks</button>}
         {look && <p className="bot">{look.name} it is. {hasPlan ? 'Your office is in this look now.' : 'Your office will open in this look.'} You can change any colour later under Finishes.</p>}
         {look && waiting && !ready && range.length > 0 && <>

@@ -6,7 +6,7 @@ import { explain, newRuleBreaks } from '../model/rules.ts';
 import { samplePlan } from '../model/planTools.ts';
 import { pointsInRooms, type PointSpot } from '../model/points.ts';
 import { ROOM_TYPES, uid, type Design, type DrawingBoq, type DrawnChoice, type GlassFilm, type Item, type Plan, type Profile, type WallKind, type WallMode } from '../model/types.ts';
-import { deriveWalls, orphanPartitions, roomAt, withWallKind, type WallSeg } from '../model/walls.ts';
+import { deriveWalls, orphanPartitions, roomAt, withWallKind, withoutWall, type WallSeg } from '../model/walls.ts';
 import { TOUCH } from '../device.ts';
 import { cleanDesign, cleanProfile } from './clean.ts';
 import { swapAll, swapDrawn } from './drawn.ts';
@@ -74,6 +74,8 @@ interface State {
   setPlacingPoint(on: boolean): void;
   /** build a wall as a glass or gypsum partition, or back as a plain wall (null) */
   setWallKind(segId: string, kind: WallKind | null, film?: GlassFilm, top?: number | null): void;
+  /** take one wall away (open-plan), with its doors, windows and partition; undo brings it back */
+  removeWall(segId: string): void;
   addPoint(p: PointSpot): string;
   movePoint(id: string, p: PointSpot): void;
   removePoint(id: string): void;
@@ -185,6 +187,11 @@ export const useStore = create<State>((set, get) => {
     setWallKind: (segId, kind, film, top) => {
       const seg = wallsOf(get().design.plan).find(w => w.id === segId); if (!seg) return;
       edit(d => ({ ...d, plan: withWallKind(d.plan, seg, kind, film, top) }));
+    },
+    removeWall: segId => {
+      const seg = wallsOf(get().design.plan).find(w => w.id === segId); if (!seg) return;
+      edit(d => ({ ...d, plan: withoutWall(d.plan, seg) }));
+      set({ selWall: null }); get().say('Wall removed. Undo brings it back.');
     },
     addPoint: p => { const id = uid('c'); edit(d => ({ ...d, points: [...(d.points ?? []), { id, ...p }] })); return id; },
     movePoint: (id, p) => edit(d => ({ ...d, points: (d.points ?? []).map(q => q.id === id ? { id, ...p } : q) }), false),
