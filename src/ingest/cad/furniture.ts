@@ -37,6 +37,7 @@ const WET = /wash|toilet|w\.?c\.?\b|lavat|bath|rest\s*room/i;
 const STORE = /storage|cabinet|credenza|locker|shel[fv]|rack|cupboard|wardrobe/i;
 const NOT_FLOOR = /overhead|hanging|above|loft/i;
 const MEET = /conf|meet|board|discuss|huddle|collab/i;
+const CABIN = /cabin|chamber|director|manager|\bmd\b|\bceo\b|\bcfo\b|\bhod\b|\bvp\b|president|partner|principal/i;
 
 export function findFurniture(model: CadModel, flat: Flat, area: Box, u: number, catalog: CatalogItem[]): { placed: Placed[]; report: ImportReport } {
   const inArea = (p: Pt) => p[0] >= area.x0 && p[0] <= area.x1 && p[1] >= area.y0 && p[1] <= area.y1;
@@ -154,5 +155,5 @@ export function findFurniture(model: CadModel, flat: Flat, area: Box, u: number,
   }
 
   /* 7. shapes to catalogue pieces */
-  return placeShapes(all, seats, { catalog, wallGap, isMeeting: s => nearLabel(s.c, 3.5, MEET), blocks: blockCounts(model, area) });
+  return placeShapes(all, seats, { catalog, wallGap, isMeeting: s => nearLabel(s.c, 3.5, MEET), isCabin: s => nearLabel(s.c, 3.5, CABIN), blocks: blockCounts(model, area) });
 }

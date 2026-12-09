@@ -89,7 +89,8 @@ export function furnitureFromAnswer(ans: FurnitureAnswer, plan: Plan, imgW: numb
     const t = roomAt(plan.rooms, s.c[0], -s.c[1])?.type; return t === 'meeting' || t === 'conference';
   };
 
-  const { placed, report } = placeShapes(shapes, chairs, { catalog, wallGap, isMeeting });
+  const isCabin = (s: Shape) => roomAt(plan.rooms, s.c[0], -s.c[1])?.type === 'cabin';
+  const { placed, report } = placeShapes(shapes, chairs, { catalog, wallGap, isMeeting, isCabin });
   const cm = (v: number) => Math.round(v * 100) / 100;
   for (const l of report.boq) if (l.at) l.at = l.at.map(([x, y]) => [cm(x), cm(-y)]);
   // y up to z down: a product's front (+z) at angle a with y up is r = a + 90°, as for CAD

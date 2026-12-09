@@ -87,6 +87,8 @@ export interface PlaceContext {
   wallGap: (p: V, dir: V) => number;
   /** a table with people on both sides that stands in a room named or used for meetings */
   isMeeting: (s: Shape) => boolean;
+  /** a desk that stands in a room named or used as a cabin (a director's or manager's room) */
+  isCabin?: (s: Shape) => boolean;
   /** every block placed on the plan, for the bill of quantities (CAD only) */
   blocks?: { name: string; count: number }[];
 }
@@ -178,6 +180,22 @@ export function placeShapes(all: Shape[], seats: Chair[], ctx: PlaceContext): { 
     // the seat side: where the single chair sits at a cabin table, else the side with more chairs
     const sideA = both && (nA === 1) !== (nB === 1) ? nA === 1 : nA >= nB, front: V = sideA ? s.b : neg(s.b);
     const mine = sideA ? s.A : s.B, theirs = sideA ? s.B : s.A;
+    // a cabin table: one person at it, with or without visitors across. In a room that is a cabin, any single-person desk is one,
+    // however deep it is drawn; elsewhere it is a desk with one person on one side and people on the other
+    const meeting0 = !s.pair && (nE > 0 || (both && s.d >= 0.9 && (s.d > 1.35 || ctx.isMeeting(s))));
+    const inCabin = !s.pair && !meeting0 && n <= 5 && !!ctx.isCabin?.(s) && s.w >= 1.0 && s.w <= 2.8 && s.d >= 0.5 && s.d <= 1.5 && (n === 1 || (both && Math.min(nA, nB) === 1));
+    const cabinTable = inCabin || (!meeting0 && both && Math.min(nA, nB) === 1 && s.d <= 1.0);
+    const cabin = (): BoqKind => {
+      // the closest cabin table in the catalogue; a cabin desk can be a good deal longer or shorter than ours
+      const p = catalog.filter(q => q.cat === 'desks').sort((x, y) => Math.abs(x.w - s.w) - Math.abs(y.w - s.w))[0];
+      if (p && Math.abs(p.w - s.w) <= (inCabin ? 0.8 : 0.6)) {
+        const [tx, tz] = p.topAt ?? [0, 0], c = at(s.c, front, -tx, -tz);
+        put(p.sku, c, front, 'cabin'); fill(p, c, front, mine); mine.forEach(ch => done.add(ch));
+      } else { put(generic('desk', s), s.c, front, 'cabin'); mine.forEach(ch => keep(ch, neg(front))); }
+      theirs.forEach(ch => keep(ch, front)); s.E.forEach(ch => keep(ch));
+      return 'cabin';
+    };
+    if (inCabin) return cabin();
     if (!both && !nE && s.d <= 0.95) {
       // a row of people along one side
       const opts = catalog.filter(p => p.cat === 'workstations' && p.slots?.length && p.slots.every(q => q[1] > 0));
@@ -197,7 +215,7 @@ export function placeShapes(all: Shape[], seats: Chair[], ctx: PlaceContext): { 
       return 'run';
     }
     // a meeting table is one shape with people at its ends, or wide, or in a room named for meetings
-    const meeting = !s.pair && (nE > 0 || (both && s.d >= 0.9 && (s.d > 1.35 || ctx.isMeeting(s))));
+    const meeting = meeting0;
     if (both && s.d >= 1.0 && !meeting) {
       // two rows facing each other across a shared desk
       const opts = catalog.filter(p => p.cat === 'workstations' && p.slots?.some(q => q[1] > 0) && p.slots.some(q => q[1] < 0) && Math.abs(p.d - s.d) <= 0.35);
@@ -214,16 +232,7 @@ export function placeShapes(all: Shape[], seats: Chair[], ctx: PlaceContext): { 
       } else { put(generic('table', s), s.c, front, 'desk'); [...s.A, ...s.B].forEach(ch => keep(ch)); }
       return 'sharing';
     }
-    if (!meeting && both && Math.min(nA, nB) === 1 && s.d <= 1.0) {
-      // one person on one side, visitors on the other: a cabin table
-      const p = catalog.filter(q => q.cat === 'desks').sort((x, y) => Math.abs(x.w - s.w) - Math.abs(y.w - s.w))[0];
-      if (p && Math.abs(p.w - s.w) <= 0.4) {
-        const [tx, tz] = p.topAt ?? [0, 0], c = at(s.c, front, -tx, -tz);
-        put(p.sku, c, front, 'cabin'); fill(p, c, front, mine); mine.forEach(ch => done.add(ch));
-      } else { put(generic('desk', s), s.c, front, 'cabin'); mine.forEach(ch => keep(ch, neg(front))); }
-      theirs.forEach(ch => keep(ch, front)); s.E.forEach(ch => keep(ch));
-      return 'cabin';
-    }
+    if (cabinTable) return cabin();
     // a table with people round it
     const p = catalog.filter(q => q.cat === 'tables' && !q.round).sort((x, y) => Math.abs(x.w - s.w) + Math.abs(x.d - s.d) - Math.abs(y.w - s.w) - Math.abs(y.d - s.d))[0];
     if (p && Math.abs(p.w - s.w) <= 0.4 && Math.abs(p.d - s.d) <= 0.3) {
