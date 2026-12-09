@@ -120,3 +120,32 @@ test('cable runs: each desk is fed from its nearest point in the same room, alon
   assert.ok(by.get('c1')!.path[0][1] > by.get('c1')!.path[1][1]);
   assert.deepEqual(cableRuns({ ...d, points: [] }), []);
 });
+
+test('one wall can be removed: nothing is built there, its door and partition go with it, and undo brings it back', async () => {
+  const { isGone, withoutWall } = await import('../src/model/walls.ts');
+  const { useStore, worldOf } = await import('../src/state/store.ts');
+  const { blockedBy } = await import('../src/model/placement.ts');
+  const { cleanDesign } = await import('../src/state/clean.ts');
+  const p0 = withWallKind(plan(), between(plan()), 'glass');
+  const p = withoutWall(p0, between(p0));
+  assert.ok(isGone(between(p)), 'nothing built along the wall');
+  assert.deepEqual(p.openings.map(o => o.kind), ['open'], 'the door went with it');
+  assert.equal(p.partitions, undefined, 'and so did the partition');
+  assert.equal(deriveWalls(p).filter(w => isGone(w)).length, 1, 'only that wall');
+  // an outer wall can go too
+  const outer = deriveWalls(plan()).find(w => w.ext && w.hz && w.c === 0 && w.a0 === 0)!;
+  assert.ok(isGone(deriveWalls(withoutWall(plan(), outer)).find(w => w.id === outer.id)!));
+  // furniture may stand where the wall was, and a saved design keeps it removed
+  const d: Design = { plan: p, items: [], floors: {}, wallFinish: 'paint-white', light: 'morning' };
+  const fp = (sku: string) => sku === 'cab' ? { w: 1.2, d: 0.6 } : null;
+  assert.equal(blockedBy({ ...worldOf(d, false), fp } as never, { id: 'n', sku: 'cab' }, 10, 2, 0), null);
+  assert.equal(blockedBy({ ...worldOf({ ...d, plan: plan() }, false), fp } as never, { id: 'n', sku: 'cab' }, 10, 2, 0), 'wall');
+  assert.ok(isGone(between(cleanDesign(JSON.parse(JSON.stringify(d)))!.plan)));
+  // in the store: one undo step, and the wall is no longer selected
+  const s = useStore.getState();
+  s.startPlan(plan(), null, null); s.enterStudio(); s.selectWall(between(plan()).id);
+  useStore.getState().removeWall(between(plan()).id);
+  assert.ok(isGone(between(useStore.getState().design.plan))); assert.equal(useStore.getState().selWall, null);
+  useStore.getState().undo();
+  assert.ok(!isGone(between(useStore.getState().design.plan)));
+});

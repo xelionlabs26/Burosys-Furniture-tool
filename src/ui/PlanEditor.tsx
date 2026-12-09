@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { scalePlan, snapTo } from '../model/planTools.ts';
 import { OPENING_KINDS, ROOM_TYPES, uid, type OpeningKind, type Plan, type Rect, type RoomType } from '../model/types.ts';
-import { deriveWalls, nearestWall, planArea, planBounds, rectArea } from '../model/walls.ts';
+import { deriveWalls, nearestWall, planArea, planBounds, rectArea, withoutWall, type WallSeg } from '../model/walls.ts';
 import { PRODUCT } from '../catalog/products.ts';
 import { corners, obb } from '../model/obb.ts';
 import { RULES, fmtLen } from '../model/rules.ts';
@@ -13,7 +13,7 @@ import { FurnitureReview } from './FurnitureReview.tsx';
 import { Tap, tap, TOUCH } from '../device.ts';
 
 type Tool = 'select' | 'room' | OpeningKind | 'scale' | 'measure';
-type Sel = { k: 'room'; id: string; ri: number } | { k: 'op'; id: string } | null;
+type Sel = { k: 'room'; id: string; ri: number } | { k: 'op'; id: string } | { k: 'wall'; id: string } | null;
 type Gesture =
   | { k: 'pan'; sx: number; sy: number; ox: number; oy: number; moved: boolean }
   | { k: 'move'; id: string; ri: number; start: Rect; px: number; pz: number }
@@ -23,13 +23,13 @@ type Gesture =
 
 const OP_COLOR: Record<OpeningKind, string> = { door: '#c2571f', glassdoor: '#1f8a8f', window: '#2f6fb5', glazing: '#57a9c4', open: '#8a8478' };
 const TOOLS: { id: Tool; label: string; icon: string; tip: string }[] = [
-  { id: 'select', label: 'Select', icon: 'select', tip: 'Move and resize rooms, slide doors and windows' },
+  { id: 'select', label: 'Select', icon: 'select', tip: 'Move and resize rooms, slide doors and windows, click a wall to remove it' },
   { id: 'room', label: 'Room', icon: 'room', tip: 'Drag to draw a room' },
   { id: 'door', label: 'Door', icon: 'door', tip: 'Click a wall to add a door' },
   { id: 'glassdoor', label: 'Glass door', icon: 'door', tip: 'Click a wall to add a glass door' },
   { id: 'window', label: 'Window', icon: 'window', tip: 'Click an outside wall to add a window' },
   { id: 'glazing', label: 'Glass wall', icon: 'glazing', tip: 'Click a wall to add a glass partition' },
-  { id: 'open', label: 'No wall', icon: 'open', tip: 'Click a wall between two rooms to remove it (open-plan)' },
+  { id: 'open', label: 'No wall', icon: 'open', tip: 'Click a wall to remove it (open-plan)' },
   { id: 'scale', label: 'Set scale', icon: 'ruler', tip: 'Click two points you know the distance between' },
   { id: 'measure', label: 'Measure', icon: 'measure', tip: 'Click two points to measure the gap between them' },
 ];
@@ -125,14 +125,16 @@ export function PlanEditor() {
     if (tool !== 'select') {
       const hit = nearestWall(walls, x, z, 0.7);
       if (!hit) { say(`${Tap} on a wall to place it`); return; }
-      const len = hit.seg.a1 - hit.seg.a0, open = tool === 'open';
-      if (open && hit.seg.ext) { say('Outer walls stay. Use this on a wall between two rooms'); return; }
-      const o = { id: uid('o'), kind: tool, hz: hit.seg.hz, c: hit.seg.c, u: open ? (hit.seg.a0 + hit.seg.a1) / 2 : snapTo(hit.u), w: open ? len : Math.min(OPENING_KINDS[tool].width, len - 0.5) };
+      if (tool === 'open') { removeWall(hit.seg); return; }
+      const len = hit.seg.a1 - hit.seg.a0;
+      const o = { id: uid('o'), kind: tool, hz: hit.seg.hz, c: hit.seg.c, u: snapTo(hit.u), w: Math.min(OPENING_KINDS[tool].width, len - 0.5) };
       if (o.w < 0.5) { say('That wall is too short for it'); return; }
       setPlan({ ...plan, openings: [...plan.openings, o] }); setSel({ k: 'op', id: o.id }); return;
     }
     const op = t.dataset?.op, room = t.dataset?.room, handle = t.dataset?.handle;
     if (op) { setSel({ k: 'op', id: op }); gest.current = { k: 'op', id: op }; return; }
+    const wallId = t.dataset?.wall;
+    if (wallId) { setSel({ k: 'wall', id: wallId }); return; }
     if (handle && sel?.k === 'room') { const [hx, hz] = handle.split(',').map(Number), r = plan.rooms.find(q => q.id === sel.id); if (r) gest.current = { k: 'resize', id: sel.id, ri: sel.ri, start: r.rects[sel.ri], hx, hz }; return; }
     if (room) { const ri = Number(t.dataset.ri), r = plan.rooms.find(q => q.id === room)!; setSel({ k: 'room', id: room, ri }); gest.current = { k: 'move', id: room, ri, start: r.rects[ri], px: x, pz: z }; return; }
     gest.current = pan();
@@ -146,7 +148,7 @@ export function PlanEditor() {
     if (g.k === 'op') {
       const o = plan.openings.find(q => q.id === g.id), hit = nearestWall(walls, x, z, 1.2); if (!o || !hit) return;
       const len = hit.seg.a1 - hit.seg.a0, open = o.kind === 'open';
-      if (open) { if (hit.seg.ext) return; setDraft({ ...plan, openings: plan.openings.map(q => q.id === g.id ? { ...q, hz: hit.seg.hz, c: hit.seg.c, u: (hit.seg.a0 + hit.seg.a1) / 2, w: len } : q) }); return; }
+      if (open) { setDraft({ ...plan, openings: plan.openings.map(q => q.id === g.id ? { ...q, hz: hit.seg.hz, c: hit.seg.c, u: (hit.seg.a0 + hit.seg.a1) / 2, w: len } : q) }); return; }
       const w = Math.min(o.w, len - 0.5); if (w < 0.5) return;
       const u = Math.min(Math.max(snapTo(hit.u), hit.seg.a0 + w / 2 + 0.2), hit.seg.a1 - w / 2 - 0.2);
       setDraft({ ...plan, openings: plan.openings.map(q => q.id === g.id ? { ...q, hz: hit.seg.hz, c: hit.seg.c, u, w } : q) }); return;
@@ -186,7 +188,15 @@ export function PlanEditor() {
   const selRoom = sel?.k === 'room' ? cur.rooms.find(r => r.id === sel.id) : undefined;
   const selRect = selRoom && sel?.k === 'room' ? selRoom.rects[sel.ri] : undefined;
   const selOp = sel?.k === 'op' ? cur.openings.find(o => o.id === sel.id) : undefined;
+  const selWall = sel?.k === 'wall' ? walls.find(w => w.id === sel.id) : undefined;
+  /** take a wall away: it becomes an open side (a dashed line), selected so it can be put back */
+  const removeWall = (seg: WallSeg) => {
+    const next = withoutWall(plan, seg); setPlan(next);
+    setSel({ k: 'op', id: next.openings[next.openings.length - 1].id });
+    say('Wall removed. To build it again, select the dashed line and choose “Put the wall back”.');
+  };
   const remove = () => {
+    if (sel?.k === 'wall') { if (selWall) removeWall(selWall); return; }
     if (sel?.k === 'op') setPlan({ ...plan, openings: plan.openings.filter(o => o.id !== sel.id) });
     else if (sel?.k === 'room') setPlan({ ...plan, rooms: plan.rooms.map(r => r.id === sel.id ? { ...r, rects: r.rects.filter((_, i) => i !== sel.ri) } : r).filter(r => r.rects.length) });
     setSel(null);
@@ -269,7 +279,16 @@ export function PlanEditor() {
             <div className="panel">
               <label className="field">Opening<select value={selOp.kind} onChange={e => setPlan({ ...plan, openings: plan.openings.map(o => o.id === selOp.id ? { ...o, kind: e.target.value as OpeningKind } : o) })}>{Object.entries(OPENING_KINDS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select></label>
               <label className="field">Width (m)<input type="number" step="0.05" min="0.6" value={+selOp.w.toFixed(2)} onChange={e => { const v = +e.target.value; if (v >= 0.6) setPlan({ ...plan, openings: plan.openings.map(o => o.id === selOp.id ? { ...o, w: v } : o) }); }} /></label>
-              <button className="btn sm danger" onClick={remove}><Icon name="trash" size={14} />Delete</button>
+              {selOp.kind === 'open'
+                ? <button className="btn sm" onClick={remove}><Icon name="undo" size={14} />Put the wall back</button>
+                : <button className="btn sm danger" onClick={remove}><Icon name="trash" size={14} />Delete</button>}
+            </div>
+          )}
+          {selWall && (
+            <div className="panel">
+              <b>{selWall.ext ? 'Outer wall' : 'Wall between two rooms'}</b>
+              <p className="muted">{fmtLen(selWall.a1 - selWall.a0)} long.{selWall.ops.length ? ' Its doors and windows go with it.' : ''}</p>
+              <button className="btn sm danger" onClick={remove}><Icon name="trash" size={14} />Remove this wall</button>
             </div>
           )}
           <div className="ed-foot">
@@ -298,9 +317,13 @@ export function PlanEditor() {
               const t = Math.max(3, (w.kind ? 0.05 : w.t) * view.k), p = (a: number) => w.hz ? [X(a), Z(w.c)] : [X(w.c), Z(a)];
               const [x1, y1] = p(w.a0), [x2, y2] = p(w.a1);
               return <g key={w.id} pointerEvents="none">
-                <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={wallHover?.seg === w ? '#ff5733' : w.kind === 'glass' ? '#2f9bb8' : w.kind === 'gypsum' ? '#8a8479' : '#1a1a1a'} strokeWidth={t} strokeLinecap="square" />
+                <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={wallHover?.seg === w || selWall === w ? '#ff5733' : w.kind === 'glass' ? '#2f9bb8' : w.kind === 'gypsum' ? '#8a8479' : '#1a1a1a'} strokeWidth={t} strokeLinecap="square" />
                 {w.ops.map(o => { const [a1, b1] = p(o.s), [a2, b2] = p(o.s + o.w); return <line key={o.id} x1={a1} y1={b1} x2={a2} y2={b2} stroke="#f5f5f5" strokeWidth={t + 2} />; })}
               </g>;
+            })}
+            {tool === 'select' && walls.map(w => {
+              const p = (a: number) => w.hz ? [X(a), Z(w.c)] : [X(w.c), Z(a)], [x1, y1] = p(w.a0), [x2, y2] = p(w.a1);
+              return <line key={'hit' + w.id} data-wall={w.id} x1={x1} y1={y1} x2={x2} y2={y2} stroke="transparent" strokeWidth="12" style={{ cursor: 'pointer' }} />;
             })}
             {walls.flatMap(w => w.ops.map(o => {
               const p = (a: number) => w.hz ? [X(a), Z(w.c)] : [X(w.c), Z(a)], [a1, b1] = p(o.s), [a2, b2] = p(o.s + o.w), on = sel?.k === 'op' && sel.id === o.id, r = o.w * view.k;

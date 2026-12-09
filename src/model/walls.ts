@@ -1,4 +1,4 @@
-import type { GlassFilm, Opening, OpeningKind, Partition, Plan, Rect, Room, WallKind } from './types.ts';
+import { uid, type GlassFilm, type Opening, type OpeningKind, type Partition, type Plan, type Rect, type Room, type WallKind } from './types.ts';
 
 export interface WallOp { id: string; kind: OpeningKind; s: number; w: number }
 
@@ -122,6 +122,24 @@ export function withWallKind(plan: Plan, seg: WallSeg, kind: WallKind | null, fi
   const t = top === undefined ? seg.top : top ?? undefined;
   if (t != null && t < plan.height - 0.01) p.top = t;
   return { ...plan, partitions: [...rest, p] };
+}
+
+/** an opening that sits on this wall */
+const opOnWall = (o: Opening, s: WallSeg) => o.hz === s.hz && Math.abs(o.c - s.c) < 0.08 && o.u > s.a0 && o.u < s.a1;
+
+/** a wall with nothing built along it: it was removed (open-plan) */
+export const isGone = (s: WallSeg) => solidRuns(s).length === 0;
+
+/**
+ * The plan with one wall removed: it becomes an open side as long as the wall, so nothing is built there.
+ * Its doors, windows and partition go with it. Any wall can go, outer walls too.
+ */
+export function withoutWall(plan: Plan, seg: WallSeg): Plan {
+  const open: Opening = { id: uid('o'), kind: 'open', hz: seg.hz, c: seg.c, u: R((seg.a0 + seg.a1) / 2), w: R(seg.a1 - seg.a0) };
+  const partitions = (plan.partitions ?? []).filter(p => !onWall(p, seg));
+  const out: Plan = { ...plan, openings: [...plan.openings.filter(o => !opOnWall(o, seg)), open], partitions };
+  if (!partitions.length) delete out.partitions;
+  return out;
 }
 
 /** Openings that no longer sit on any wall (after rooms were moved) */

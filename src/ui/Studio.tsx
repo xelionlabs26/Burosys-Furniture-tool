@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { FABRICS, FINISHES, finishesOf, FRAMES, LEATHERS, MESHES, TOPS } from '../catalog/finishes.ts';
 import { CATEGORIES, PRODUCT, PRODUCTS, SITE, type CategoryId, type Product } from '../catalog/products.ts';
 import { stylesFor } from '../catalog/styles.ts';
@@ -151,6 +151,13 @@ function Dock({ onQuote, onBoq, onTeam, onReview }: { onQuote: () => void; onBoq
   const shown = useMemo(() => { const s = q.trim().toLowerCase(); return PRODUCTS.filter(p => !p.hidden && (s ? p.name.toLowerCase().includes(s) : p.cat === cat)); }, [q, cat, catalogue]);
   const room = design.plan.rooms.find(r => r.id === selRoom);
   useEffect(() => { if (selRoom || selWall) setTab('finishes'); }, [selRoom, selWall]);
+  // a picked wall: bring its choices (build it as, remove it) into view
+  const shownWall = useRef<string | null>(null), wallBox = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (!selWall) { shownWall.current = null; return; }
+    if (tab !== 'finishes' || shownWall.current === selWall || !wallBox.current) return;
+    shownWall.current = selWall; wallBox.current.scrollIntoView({ block: 'nearest' });
+  }, [selWall, tab]);
   const wall = selWall ? wallsOf(design.plan).find(w => w.id === selWall) : undefined;
   const wallName = (() => {
     if (!wall) return '';
@@ -227,15 +234,16 @@ function Dock({ onQuote, onBoq, onTeam, onReview }: { onQuote: () => void; onBoq
             <Swatches drag ids={finishesOf('paint').map(f => f.id)} value={design.wallFinish} onPick={a.setWallFinish} />
             <p className="picked">{FINISHES[design.wallFinish]?.name}</p>
           </section>
-          <section className="thiswall">
+          <section className="thiswall" ref={wallBox}>
             <h3>Partitions</h3>
             {wall ? <>
               <p className="picked">{wallName}</p>
               <div className="seg">{([[null, 'Wall'], ['glass', 'Glass'], ['gypsum', 'Gypsum']] as [WallKind | null, string][]).map(([k, n]) => <button key={n} className={(wall.kind ?? null) === k ? 'on' : ''} onClick={() => a.setWallKind(wall.id, k)}>{n}</button>)}</div>
               <p className="hint">{wall.kind ? `${WALL_KINDS[wall.kind].label}: ${WALL_KINDS[wall.kind].note.toLowerCase()}.` : 'A built wall, painted in the wall colour above.'}{wallMode !== 'up' ? ' The selected wall stands at full height; set the walls to “All up” in the View tab to keep them all up.' : ''}</p>
               {wall.kind === 'glass' && <><div className="rolehead"><span>Film on the glass</span></div><div className="seg">{(Object.entries(GLASS_FILMS) as [GlassFilm, string][]).map(([k, n]) => <button key={k} className={(wall.film ?? 'band') === k ? 'on' : ''} onClick={() => a.setWallKind(wall.id, 'glass', k)}>{n}</button>)}</div></>}
+              <button className="btn sm danger wide rmwall" onClick={() => a.removeWall(wall.id)}><Icon name="trash" size={14} />Remove this wall</button>
               {wall.kind && <><div className="rolehead"><span>Height</span></div><div className="seg tops">{([null, ...PARTITION_TOPS.filter(t => t < design.plan.height - 0.01)] as (number | null)[]).map(t => <button key={t ?? 'full'} className={(wall.top ?? null) === t ? 'on' : ''} onClick={() => a.setWallKind(wall.id, wall.kind!, undefined, t)}>{t == null ? 'To the ceiling' : fmtLen(t)}</button>)}</div></>}
-            </> : <p className="picked muted">{Tap} a wall to make it a glass or gypsum partition.</p>}
+            </> : <p className="picked muted">{Tap} a wall to make it a glass or gypsum partition, or to remove it.</p>}
           </section>
           <section>
             <h3>Furniture</h3>
@@ -453,6 +461,7 @@ export function Studio() {
       else if (k === 'r' && !mod) { const dr = ev.shiftKey ? Math.PI / 12 : Math.PI / 2; if (s.placing) engine?.rotateGhost(dr); else if (s.sel) s.rotateItem(s.sel, dr); }
       else if ((k === 'delete' || k === 'backspace') && s.sel) { ev.preventDefault(); s.removeItem(s.sel); }
       else if ((k === 'delete' || k === 'backspace') && s.selPoint) { ev.preventDefault(); s.removePoint(s.selPoint); }
+      else if ((k === 'delete' || k === 'backspace') && s.selWall) { ev.preventDefault(); s.removeWall(s.selWall); }
       else if (mod && k === 'z') { ev.preventDefault(); if (ev.shiftKey) s.redo(); else s.undo(); }
       else if (mod && k === 'y') { ev.preventDefault(); s.redo(); }
       else if (mod && k === 'd' && s.sel) { ev.preventDefault(); s.duplicateItem(s.sel); }
