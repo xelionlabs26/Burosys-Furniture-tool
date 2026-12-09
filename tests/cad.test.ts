@@ -618,3 +618,21 @@ test('furniture from a picture: each piece is placed as for a CAD layout', async
   const runLine = report.boq.find(l => l.kind === 'run')!;
   assert.ok(runLine.at!.every(([x, z]) => x > 3 && x < 4 && z > 3 && z < 3.7));
 });
+
+test('a cabin desk takes the catalogue cabin table, however it is drawn', () => {
+  const loops = (items: { sku: string }[]) => items.filter(i => i.sku === 'loop-cabin').length;
+  // the boss's chair alone at a desk in a room named for a director: no visitors, so it was a row of one before
+  const alone = office([rect(F, 3, 3, 4.6, 3.7), ch(3.8, 4.05, 180), text('A-ANNO-TEXT', 3.8, 3.2, 'DIRECTOR CABIN')]);
+  assert.equal(loops(alone.furniture.items), 1, JSON.stringify(skus(alone.furniture.items)));
+  assert.equal(alone.furniture.report.boq.find(l => l.kind === 'cabin')?.qty, 1);
+  // a deeper desk (1.2 m) with the boss and two visitors, which looked like a shared desk
+  const deep = office([rect(F, 3, 3, 5, 4.2), ch(4, 2.65, 0), ch(3.4, 4.55, 180), ch(4.6, 4.55, 180), text('A-ANNO-TEXT', 4, 3.6, 'MD CABIN')]);
+  assert.equal(loops(deep.furniture.items), 1, JSON.stringify(skus(deep.furniture.items)));
+  assert.equal(deep.furniture.items.filter(i => i.sku === 'echo').length, 3);
+  // a short desk, 1.2 m, with a visitor across, in an unlabelled room: the cabin table is still the closest
+  const short = office([rect(F, 3, 3, 4.2, 3.7), ch(3.6, 4.05, 180), ch(3.6, 2.65, 0)]);
+  assert.equal(loops(short.furniture.items), 1, JSON.stringify(skus(short.furniture.items)));
+  // an unlabelled desk with one chair stays a workstation row
+  const lone = office([rect(F, 3, 3, 4.8, 3.7), ch(3.6, 4.05, 180)]);
+  assert.equal(loops(lone.furniture.items), 0);
+});
