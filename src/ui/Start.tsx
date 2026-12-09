@@ -50,7 +50,7 @@ export function Start() {
   const [phase, setPhase] = useState<Phase>({ k: 'idle' });
   const [over, setOver] = useState(false);
   const input = useRef<HTMLInputElement>(null);
-  // the chat: shown once reading takes a while; `talking` once the visitor has answered something
+  // the chat: shown once reading takes a while; `talking` while the visitor is in the middle of it (answered something, not yet picked a look)
   const [chat, setChat] = useState(false), talking = useRef(false), chatOn = useRef(false);
   chatOn.current = chat;
   useEffect(() => {
@@ -60,7 +60,7 @@ export function Start() {
     return () => clearTimeout(t);
   }, [phase.k, chat]);
   /** open the plan that was read. A visitor in the middle of the chat is told it is ready and opens it when they like; anyone else goes straight in */
-  const open = (go: () => void) => { if (chatOn.current && talking.current && !useStore.getState().design.profile?.style) setPhase({ k: 'ready', open: go }); else go(); };
+  const open = (go: () => void) => { if (chatOn.current && talking.current) setPhase({ k: 'ready', open: go }); else go(); };
 
   async function handle(file: File) {
     try {
@@ -121,7 +121,7 @@ export function Start() {
     <main className="start">
       <header className="start-top"><Wordmark /><span className="tag">Space Planner</span></header>
       <section className="start-body">
-        {chat ? <div className="start-chat"><TeamChat waiting ready={phase.k === 'ready'} onAnswer={() => { talking.current = true; }} onOpen={phase.k === 'ready' ? phase.open : undefined} /></div> : <div className="start-copy">
+        {chat ? <div className="start-chat"><TeamChat waiting ready={phase.k === 'ready'} onAnswer={end => { talking.current = !end; }} onOpen={phase.k === 'ready' ? phase.open : undefined} /></div> : <div className="start-copy">
           <h1>See your office furnished before you order.</h1>
           <p>Upload your floor plan. We turn it into a 3D model you can furnish with Burosys workstations, seating and tables, then give you an indicative quotation in minutes.</p>
           <ol className="steps">
