@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { CableRun } from '../model/cables.ts';
 
-/** a cable is drawn this thick, and the moving pulses repeat every PULSE metres */
-const R = 0.022, PULSE = 0.6;
+/** a cable into a desk is drawn this thick, a trunk line between floor boxes thicker; the moving pulses repeat every PULSE metres */
+const R = 0.022, TRUNK = 0.045, PULSE = 0.6;
 
 /** a red cable with a bright pulse; the texture repeats along the run and slides to show the flow */
 let flowTex: THREE.CanvasTexture | null = null;
@@ -32,7 +32,7 @@ function tube(run: CableRun, mat: THREE.Material, order = 2): THREE.Mesh {
     if (from.distanceTo(p0) > 1e-4) path.add(new THREE.LineCurve3(from, p0));
     path.add(new THREE.QuadraticBezierCurve3(p0, a, p1)); from = p1;
   }
-  const geo = new THREE.TubeGeometry(path, Math.max(8, Math.ceil(run.length / 0.08)), R, 6, false);
+  const geo = new THREE.TubeGeometry(path, Math.max(8, Math.ceil(run.length / 0.08)), run.link ? TRUNK : R, 6, false);
   // u runs 0–1 along the tube; stretch it to metres so the pulses are the same size on every run
   const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, (uv.getX(i) * run.length) / PULSE);
   const m = new THREE.Mesh(geo, mat); m.renderOrder = order; return m;

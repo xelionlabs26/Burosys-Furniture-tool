@@ -147,6 +147,9 @@ function Dock({ onQuote, onBoq, onTeam, onReview }: { onQuote: () => void; onBoq
   const [allLooks, setAllLooks] = useState(false);
   const [focus, setFocus] = useState('');
   const lookAt = (id: string) => { setFocus(id); engine?.focusRoom(id || null); };
+  const inRoom = design.plan.rooms.some(r => r.id === focus);
+  /** rooms by name, numbers in order: Cabin 2 before Cabin 10 */
+  const rooms = useMemo(() => [...design.plan.rooms].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })), [design.plan.rooms]);
   const pics = useThumbs();
   const quote = useMemo(() => buildQuote(design), [design]);
   const catalogue = useCatalogue();
@@ -182,12 +185,16 @@ function Dock({ onQuote, onBoq, onTeam, onReview }: { onQuote: () => void; onBoq
           <div><b>{quote.seats}</b><span>seats</span></div>
           <div><b>{quote.pieces}</b><span>pieces</span></div>
         </div>
-        <label className="focus"><Icon name="centre" size={15} /><span className="sr">Look at</span>
-          <select value={design.plan.rooms.some(r => r.id === focus) ? focus : ''} onChange={e => lookAt(e.target.value)} aria-label="Look at a room">
-            <option value="">Whole office</option>
-            {design.plan.rooms.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
-          </select>
-        </label>
+        <div className="focusrow">
+          {/* always there: one click back to the whole office, from any room */}
+          <button className={'focus whole' + (inRoom ? '' : ' on')} onClick={() => lookAt('')} aria-pressed={!inRoom}><Icon name="centre" size={15} />Whole office</button>
+          <label className={'focus' + (inRoom ? ' on' : '')}><span className="sr">Go to a room</span>
+            <select value={inRoom ? focus : ''} onChange={e => lookAt(e.target.value)} aria-label="Go to a room">
+              <option value="" disabled>Go to a room</option>
+              {rooms.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
+            </select>
+          </label>
+        </div>
         <nav className="tabs" role="tablist">
           {(['furnish', 'finishes', 'view'] as const).map(t => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t === 'furnish' ? 'Furnish' : t === 'finishes' ? 'Finishes' : 'View'}</button>)}
         </nav>
@@ -256,7 +263,7 @@ function Dock({ onQuote, onBoq, onTeam, onReview }: { onQuote: () => void; onBoq
 
         {tab === 'view' && <>
           <section><h3>Walls</h3><div className="seg">{([['cut', 'Cut-away'], ['up', 'All up'], ['down', 'All down']] as const).map(([k, n]) => <button key={k} className={wallMode === k ? 'on' : ''} onClick={() => a.setWallMode(k)}>{n}</button>)}</div><p className="hint">Cut-away lowers the walls between you and the rooms.</p></section>
-          <section><h3>Cables</h3><label className="check"><input type="checkbox" checked={cables} onChange={a.toggleCables} disabled={!hasDesks} />Show cable runs</label><p className="hint">{hasDesks ? 'Every desk and table has a floor box (red dot) at its centre; desks that stand together share one, in the middle of the set. A picture of the idea, not an electrical design.' : 'The red floor boxes appear under the desks and tables once you place some.'}</p></section>
+          <section><h3>Cables</h3><label className="check"><input type="checkbox" checked={cables} onChange={a.toggleCables} disabled={!hasDesks} />Show cable runs</label><p className="hint">{hasDesks ? 'Every desk and table has a floor box (red dot) at its centre; desks that stand together share one. Thick lines join the floor boxes of a room, thin ones run up into the desks. A picture of the idea, not an electrical design.' : 'The red floor boxes appear under the desks and tables once you place some.'}</p></section>
           <section><h3>Snapping</h3><label className="check"><input type="checkbox" checked={snap} onChange={a.toggleSnap} />Snap to walls and to neighbouring pieces</label></section>
           <section><h3>Planning rules</h3><label className="check"><input type="checkbox" checked={rules} onChange={a.toggleRules} />Keep space behind seats, between rows and at doors</label><p className="hint">1.07 m (3′6″) behind a seat, 1.83 m (6′) between back-to-back rows, 1.22 m (4′) clear at doors. Hold Alt while placing or moving a piece to set the rules aside once.</p></section>
           <section><h3>Plan</h3>
