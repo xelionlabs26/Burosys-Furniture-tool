@@ -19,7 +19,8 @@ export interface CadRooms {
   rooms: Box[][];
   /** true for a room nobody walks into: a shaft, ducts, a block of solid line work (same order as `rooms`) */
   service: boolean[];
-  openings: { x: number; y: number; w: number; hz: boolean; glass: boolean }[];
+  /** `open`: a gap in a wall with no door drawn in it */
+  openings: { x: number; y: number; w: number; hz: boolean; glass: boolean; open?: boolean }[];
 }
 
 export function roomsFromCad(walls: Pt[][], doors: DoorHint[], area: Box, unit: number): CadRooms {
@@ -36,7 +37,7 @@ export function roomsFromCad(walls: Pt[][], doors: DoorHint[], area: Box, unit: 
   const wallAt = (p: Pt) => { const i = ci(p[0]), j = cj(p[1]); for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const a = i + di, b = j + dj; if (a >= 0 && b >= 0 && a < W && b < H && g[b * W + a]) return true; } return false; };
 
   /* close each door: the edge of its swing that carries on into wall at both ends */
-  const openings: CadRooms['openings'] = [], closed: [Pt, Pt][] = [];
+  const openings: CadRooms['openings'] = [], closed: [Pt, Pt][] = [], missed: { x: number; y: number; glass: boolean }[] = [];
   for (const d of doors) {
     const cands: [Pt, Pt][] = [];
     if (d.arc) cands.push([d.arc.c, d.arc.p0], [d.arc.c, d.arc.p1]);
@@ -51,11 +52,65 @@ export function roomsFromCad(walls: Pt[][], doors: DoorHint[], area: Box, unit: 
       if (Math.min(Math.abs(ux), Math.abs(uy)) < 0.05) s += 0.5;
       if (s > bs) { bs = s; best = [a, b]; }
     }
-    if (!best || bs < 2) continue;
+    if (!best || bs < 2) { const q = d.arc ? [d.arc.c, d.arc.p0, d.arc.p1] : d.box!; missed.push({ x: q.reduce((a, p) => a + p[0], 0) / q.length, y: q.reduce((a, p) => a + p[1], 0) / q.length, glass: d.glass }); continue; }
     line(best[0], best[1]); closed.push(best);
     const hz = Math.abs(best[1][0] - best[0][0]) >= Math.abs(best[1][1] - best[0][1]);
     openings.push({ x: (best[0][0] + best[1][0]) / 2, y: (best[0][1] + best[1][1]) / 2, w: Math.hypot(best[1][0] - best[0][0], best[1][1] - best[0][1]), hz, glass: d.glass });
   }
+
+  /*
+   * A doorway with no door drawn in it. Seen from the floor it is a pinch: for the thickness of a wall
+   * (half a metre at most) the way through is the width of a door, and it opens out again on both
+   * sides. It is closed as an open side, up to 1.1 m wide; where a door symbol stands that we could
+   * not fit, up to 2 m and as a door. A corridor is no pinch (it stays narrow), nor is a recess (it
+   * leads nowhere). A closing that turns out to part nothing is taken out again further down.
+   */
+  const gapCells: number[][] = [], gapOpening: number[] = [];
+  {
+    const g0 = new Uint8Array(g);
+    const at = (i: number, j: number, hz: boolean) => hz ? g0[j * W + i] : g0[i * W + j];
+    const world = (i: number, j: number, hz: boolean): Pt => hz ? [area.x0 + (i - pad + 0.5) * cell, area.y0 + (j - pad + 0.5) * cell] : [area.x0 + (j - pad + 0.5) * cell, area.y0 + (i - pad + 0.5) * cell];
+    const seen: { x: number; y: number; k: number }[] = [];
+    const fitted = openings.slice();
+    for (const hz of [true, false]) {
+      const N = hz ? W : H, M = hz ? H : W;
+      /** length of the free run through (i, j), counted up to `cap`; 0 in a wall or when it runs off the grid */
+      const run = (i: number, j: number, cap: number): number => {
+        if (j < 0 || j >= M || at(i, j, hz)) return 0;
+        let a = i, b = i; while (a > 0 && !at(a - 1, j, hz) && i - a < cap) a--; while (b < N - 1 && !at(b + 1, j, hz) && b - i < cap) b++;
+        return a === 0 || b === N - 1 ? 0 : b - a + 1;
+      };
+      for (let j = 1; j < M - 1; j++) {
+        for (let i = 1; i < N - 1; i++) {
+          if (at(i, j, hz) || !at(i - 1, j, hz)) continue;
+          let e = i; while (e < N && !at(e, j, hz)) e++;
+          const L = e - i, i0 = i; i = e;
+          if (e >= N || L < 11 || L > 40) continue;
+          const mid = (i0 + e - 1) >> 1, cap = L + 8;
+          let up = 0, down = 0;
+          while (up < 11) { const r = run(mid, j - up - 1, cap); if (!r || r > L + 2) break; up++; }
+          while (down < 11) { const r = run(mid, j + down + 1, cap); if (!r || r > L + 2) break; down++; }
+          // closed once, on the middle line of the pinch
+          if (up + down + 1 > 10 || up !== ((up + down) >> 1)) continue;
+          // it opens out on both sides: within a few lines, since a jamb is often drawn with a small return
+          const wide = (from: number, dir: number) => { for (let k = 0; k < 6; k++) { const r = run(mid, from + dir * k, cap); if (!r) return false; if (r >= L + 6) return true; } return false; };
+          if (!wide(j - up - 1, -1) || !wide(j + down + 1, 1)) continue;
+          const a = world(i0 - 1, j, hz), b = world(e, j, hz), mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+          const door = missed.find(d => Math.hypot(d.x - mx, d.y - my) * unit <= Math.max(0.9, L * 0.05)) ?? null;
+          if (L > 22 && !door) continue;
+          // a door already closes this doorway: a wall drawn as two lines leaves a second gap beside it
+          if (fitted.some(o => Math.hypot(o.x - mx, o.y - my) * unit < Math.max(0.45, o.w * unit * 0.6))) continue;
+          const cells: number[] = []; for (let c = i0 - 1; c <= e; c++) { const k = hz ? j * W + c : c * W + j; if (!g[k]) { g[k] = 1; cells.push(k); } }
+          closed.push([a, b]); gapCells.push(cells);
+          const twin = seen.find(o => Math.hypot(o.x - mx, o.y - my) * unit < 0.45);
+          if (twin) { gapOpening.push(twin.k); continue; }
+          seen.push({ x: mx, y: my, k: openings.length }); gapOpening.push(openings.length);
+          openings.push({ x: mx, y: my, w: Math.hypot(b[0] - a[0], b[1] - a[1]), hz, glass: !!door?.glass, ...(door ? {} : { open: true }) });
+        }
+      }
+    }
+  }
+  const firstGap = closed.length - gapCells.length;
 
   /* thicken walls by one cell so hairline gaps in the drawing do not let a room leak */
   const t = new Uint8Array(g);
@@ -145,16 +200,25 @@ export function roomsFromCad(walls: Pt[][], doors: DoorHint[], area: Box, unit: 
    * and leaving it out would show as a hole in the floor. Such a patch must be box-shaped, at least
    * 0.6 m each way and 0.6 m² (a cubicle 0.8 m by 1.2 m, less the thickened walls).
    */
-  const withDoor = new Set<number>();
-  for (const [a, b] of closed) {
-    const l = Math.hypot(b[0] - a[0], b[1] - a[1]), nx = -(b[1] - a[1]) / l * cell, ny = (b[0] - a[0]) / l * cell;
+  const withDoor = new Set<number>(), dropped = new Set<number>();
+  closed.forEach(([a, b], n) => {
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]), nx = -(b[1] - a[1]) / l * cell, ny = (b[0] - a[0]) / l * cell, sides: number[][] = [[], []];
     // look out from three points of the door, on both sides, for the first floor within 0.4 m
     for (const f of [0.25, 0.5, 0.75]) for (const sgn of [1, -1]) for (let s = 2; s <= 8; s++) {
       const i = ci(a[0] + (b[0] - a[0]) * f + nx * s * sgn), j = cj(a[1] + (b[1] - a[1]) * f + ny * s * sgn);
       if (i < 0 || j < 0 || i >= W || j >= H) break;
-      const v = lab[j * W + i]; if (v > 0) { withDoor.add(v); break; }
+      const v = lab[j * W + i]; if (v > 0 || v === -2) { sides[sgn > 0 ? 0 : 1].push(v); break; }
     }
-  }
+    // a closed pinch with the same room on both sides parted nothing: the floor gets its cells back
+    const one = sides[0].find(v => v > 0);
+    if (n >= firstGap && one !== undefined && sides[0].every(v => v === one) && sides[1].length > 0 && sides[1].every(v => v === one)) {
+      for (const k of gapCells[n - firstGap]) { if (lab[k] === -1) { lab[k] = one; regions[one - 1].n++; } for (const q of [k - 1, k + 1, k - W, k + W]) if (lab[q] === -1 && !g[q]) { lab[q] = one; regions[one - 1].n++; } }
+      dropped.add(n - firstGap); return;
+    }
+    for (const side of sides) for (const v of side) if (v > 0) withDoor.add(v);
+  });
+  // an opening goes when every closing that made it was taken out again
+  { const live = new Set<number>(); gapOpening.forEach((k, n) => { if (!dropped.has(n)) live.add(k); }); const gone = new Set(gapOpening.filter(k => !live.has(k))); if (gone.size) { const kept = openings.filter((_, k) => !gone.has(k)); openings.length = 0; openings.push(...kept); } }
   const boxy = (r: typeof regions[number]) => r.n >= 0.5 * (r.i1 - r.i0 + 1) * (r.j1 - r.j0 + 1);
   const keep = regions.filter(r => r.i1 - r.i0 + 1 >= minSide && r.j1 - r.j0 + 1 >= minSide && (m2(r.n) >= 2 || (m2(r.n) >= 0.6 && withDoor.has(r.id) && boxy(r))));
 

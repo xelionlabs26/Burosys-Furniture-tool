@@ -45,6 +45,8 @@ export interface ImportReport {
   /** for drawn pieces that can be furnished more than one way: each way, and the one placed */
   alts: Record<string, Alts>;
   chosen: Record<string, Choice>;
+  /** decor drawn on the plan and left out on purpose: it is not furniture, so it is never placed or quoted */
+  left?: { rugs: number; plants: number; decor: number };
 }
 
 export type V = [number, number];
@@ -66,6 +68,8 @@ export interface Shape {
   pair?: boolean;
   /** read as a sofa by a reader that knows (CAD knows a sofa by its block) */
   sofa?: boolean;
+  /** the return of an L-shaped desk: a person sitting at it sits at this desk */
+  ret?: Shape;
 }
 export interface Chair { c: V; w: number; d: number; name: string; ex: V; ey: V; front: V; shape?: Shape; wet?: boolean }
 

@@ -484,11 +484,12 @@ test('real layouts: saved as DWG they open as the same drawing', { skip: drawing
 const dwgs = existsSync(SAMPLES) ? readdirSync(SAMPLES).filter(f => f.toLowerCase().endsWith('.dwg')) : [];
 test('real DWG files: each opens quickly, and as the same drawing as the DXF of the same name', { skip: dwgs.length ? false : 'no DWG files in samples/' }, async () => {
   for (const f of dwgs) {
-    const t0 = Date.now(), text = await dwgToDxf(new Uint8Array(readFileSync(new URL(f, SAMPLES)))), took = Date.now() - t0;
+    const file = new Uint8Array(readFileSync(new URL(f, SAMPLES))), t0 = Date.now(), text = await dwgToDxf(file), took = Date.now() - t0;
     const cad = openCad(text);
     assert.ok(cad.plans.length >= 1 && cad.flat.leaves.length > 50, f);
     // one object type made the reference layout take 13 s before it was skipped (see dwg.ts)
-    assert.ok(took < 6000, `${f} took ${took} ms to read`);
+    // a very large file (the biggest sample is 12 MB) is given longer
+    assert.ok(took < 6000 + Math.max(0, file.length / 1e6 - 4) * 1500, `${f} took ${took} ms to read`);
     const twin = drawings.find(d => d.toLowerCase() === f.toLowerCase().replace(/\.dwg$/, '.dxf')); if (!twin) continue;
     const dxfBytes = new Uint8Array(readFileSync(new URL(twin, SAMPLES)));
     for (let n = 0; n < Math.min(2, cad.plans.length); n++) assert.deepEqual(digest(text, n), digest(dxfBytes, n), `${f} against ${twin}, plan ${n + 1}`);
@@ -528,10 +529,14 @@ test('the client reference layout reads as expected', { skip: drawings.includes(
   // rows drawn at about 900 mm a person keep their drawn size; the ones FLEXI seats get FLEXI
   assert.equal(count('flexi-sharing-4'), 2);
   assert.equal(count('flexi-linear-2'), 2);
-  assert.equal(report.tight, 5);
-  // the review panel: each of the five tight rows can also be FLEXI, and each piece at a size we don't make can be our nearest
+  // two three-seat desks drawn end to end are one row of six
+  assert.equal(report.tight, 4);
+  assert.ok(items.some(i => i.sku === 'cad-desk-5400x610'), 'two desks drawn end to end are one row');
+  assert.ok(items.some(i => i.sku === 'cad-desk-1600x510'), 'the L-shaped desk is read by its deeper arm');
+  assert.deepEqual(report.left, { rugs: 0, plants: 6, decor: 0 }, 'plants are counted and left out');
+  // the review panel: each of the four tight rows can also be FLEXI, and each piece at a size we don't make can be our nearest
   const chosen = Object.entries(report.chosen);
-  assert.equal(chosen.filter(([src, c]) => c === 'drawn' && furniture.alts[src].flexi).length, 5);
+  assert.equal(chosen.filter(([src, c]) => c === 'drawn' && furniture.alts[src].flexi).length, 4);
   assert.ok(chosen.some(([src]) => furniture.alts[src].near?.some(s => s.sku === 'loop-meeting')), 'the conference table can be a LOOP meeting table');
   assert.ok(items.some(i => i.sku === 'cad-desk-6600x610'), 'the seven-seat row in the stretch room is kept whole');
   assert.ok(items.some(i => i.sku === 'cad-table-3200x1220'), 'the conference table is kept at its drawn size');

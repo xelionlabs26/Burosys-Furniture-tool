@@ -29,21 +29,59 @@ export function parseLabel(text: string): RoomLabel | null {
   return { name, type, seats: seats ? +seats[1] : null };
 }
 
+/** rooms named by what stands in them ("Toilet 3") are counted afresh once the drawing's own labels have taken some of them */
+function renumber<T extends { name: string }>(rooms: T[], used: Map<string, number>): T[] {
+  const seen = new Map<string, number>([...used].map(([k, v]) => [k.toLowerCase(), v]));
+  return rooms.map(r => {
+    const m = /^(Toilet|Pantry|Service area|Cabin|Meeting room|Conference room)(?: \d+)?$/.exec(r.name); if (!m || used.has(r.name)) return r;
+    const k = m[1].toLowerCase(), n = (seen.get(k) ?? 0) + 1; seen.set(k, n);
+    return { ...r, name: n > 1 ? `${m[1]} ${n}` : m[1] };
+  });
+}
+
 /** Name the rooms after the labels printed inside them on the CAD drawing. */
 export function nameRooms(plan: Plan, labels: { text: string; x: number; z: number }[]): Plan {
   if (!labels.length) return plan;
   const parsed = labels.map(l => ({ ...l, p: parseLabel(l.text) })).filter(l => l.p);
   const used = new Map<string, number>();
   const rooms = plan.rooms.map(r => {
-    const inside = parsed.filter(l => r.rects.some(q => l.x > q[0] && l.x < q[2] && l.z > q[1] && l.z < q[3]));
+    const area = r.rects.reduce((a, q) => a + (q[2] - q[0]) * (q[3] - q[1]), 0);
+    // a toilet or store label that lands in a hall is a note beside its own room (a leader points to it), not the hall's name
+    const inside = parsed.filter(l => r.rects.some(q => l.x > q[0] && l.x < q[2] && l.z > q[1] && l.z < q[3]) && !(l.p!.type === 'utility' && area > 150));
     if (!inside.length) return r;
     // an open floor often carries several labels: the one with a head count names it. Otherwise a room
     // named on the drawing wins over a passing note, and the label nearest the room's middle wins a tie
-    const area = r.rects.reduce((a, q) => a + (q[2] - q[0]) * (q[3] - q[1]), 0);
     const cx = r.rects.reduce((a, q) => a + ((q[0] + q[2]) / 2) * (q[2] - q[0]) * (q[3] - q[1]), 0) / area, cz = r.rects.reduce((a, q) => a + ((q[1] + q[3]) / 2) * (q[2] - q[0]) * (q[3] - q[1]), 0) / area;
     const best = inside.sort((a, b) => (b.p!.seats ?? 0) - (a.p!.seats ?? 0) || (b.p!.type ? 1 : 0) - (a.p!.type ? 1 : 0) || Math.hypot(a.x - cx, a.z - cz) - Math.hypot(b.x - cx, b.z - cz))[0].p!;
     const n = (used.get(best.name) ?? 0) + 1; used.set(best.name, n);
     return { ...r, name: n > 1 ? `${best.name} ${n}`.slice(0, 40) : best.name, type: best.type ?? r.type };
+  });
+  return { ...plan, rooms: renumber(rooms, used) };
+}
+
+/**
+ * Rooms the drawing does not name, told from the furniture drawn in them: a small room with one
+ * cabin table is a cabin; a room with a table and people round it, and no workstations, is a
+ * meeting room (a conference room from ten seats). `pieces` are the bill of quantities' lines.
+ */
+export function typeByFurniture(plan: Plan, pieces: { kind: string; seats: number; at?: [number, number][] }[]): Plan {
+  const count = new Map<string, number>();
+  for (const r of plan.rooms) { const m = /^(Cabin|Meeting room|Conference room)(?: \d+)?$/.exec(r.name); if (m) count.set(m[1], (count.get(m[1]) ?? 0) + 1); }
+  const call = (r: Plan['rooms'][number], name: string, type: RoomType) => { const n = (count.get(name) ?? 0) + 1; count.set(name, n); return { ...r, name: n > 1 ? `${name} ${n}` : name, type }; };
+  const rooms = plan.rooms.map(r => {
+    if (r.type !== 'open' || !/^Room \d+$/.test(r.name)) return r;
+    const area = r.rects.reduce((a, q) => a + (q[2] - q[0]) * (q[3] - q[1]), 0);
+    let cabins = 0, desks = 0, tables = 0, seats = 0;
+    for (const l of pieces) for (const [x, z] of l.at ?? []) {
+      if (!r.rects.some(q => x > q[0] && x < q[2] && z > q[1] && z < q[3])) continue;
+      if (l.kind === 'cabin') cabins++;
+      else if (l.kind === 'run' || l.kind === 'sharing' || l.kind === 'desk') desks++;
+      else if ((l.kind === 'meeting' && l.seats >= 4) || (l.kind === 'round' && l.seats >= 3)) { tables++; seats = Math.max(seats, l.seats); }
+    }
+    if (desks) return r;
+    if (cabins >= 1 && cabins <= 2 && !tables && area <= 35) return call(r, 'Cabin', 'cabin');
+    if (!cabins && tables >= 1 && tables <= 2 && area <= 90) return seats >= 10 ? call(r, 'Conference room', 'conference') : call(r, 'Meeting room', 'meeting');
+    return r;
   });
   return { ...plan, rooms };
 }
