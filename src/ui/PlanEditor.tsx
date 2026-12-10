@@ -1,3 +1,4 @@
+import { cablePoints } from '../model/cables.ts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { scalePlan, snapTo } from '../model/planTools.ts';
 import { OPENING_KINDS, ROOM_TYPES, uid, type OpeningKind, type Plan, type Rect, type RoomType } from '../model/types.ts';
@@ -35,7 +36,7 @@ const TOOLS: { id: Tool; label: string; icon: string; tip: string }[] = [
 ];
 
 export function PlanEditor() {
-  const plan = useStore(s => s.design.plan), items = useStore(s => s.design.items), cablePoints = useStore(s => s.design.points), bg = useStore(s => s.bg), boq = useStore(s => s.design.boq);
+  const plan = useStore(s => s.design.plan), items = useStore(s => s.design.items), bg = useStore(s => s.bg), boq = useStore(s => s.design.boq);
   const [boqOpen, setBoqOpen] = useState(false), [reviewOpen, setReviewOpen] = useState(false);
   /** pieces outlined after "Show" in the review panel, until the next click on the plan */
   const [marked, setMarked] = useState<string[]>([]);
@@ -44,6 +45,8 @@ export function PlanEditor() {
   const [draft, setDraft] = useState<Plan | null>(null);
   const cur = draft ?? plan;
   const walls = useMemo(() => deriveWalls(cur), [cur]);
+  /** the floor boxes under the desks, as in 3D */
+  const boxes = useMemo(() => cablePoints({ items, plan: cur }), [items, cur]);
   const [tool, setTool] = useState<Tool>(plan.rooms.length ? 'select' : bg && !bg.scaleKnown ? 'scale' : 'room');
   const [sel, setSel] = useState<Sel>(null);
   const [newType, setNewType] = useState<RoomType>('open');
@@ -351,7 +354,7 @@ export function PlanEditor() {
                 ? <circle key={it.id} cx={X(it.x)} cy={Z(it.z)} r={(p.w / 2) * view.k + 3} />
                 : <polygon key={it.id} points={pts.map(q => `${X(q[0]).toFixed(1)},${Z(q[1]).toFixed(1)}`).join(' ')} />)}
             </g>}
-            {cablePoints?.map(c => <circle key={c.id} cx={X(c.x)} cy={Z(c.z)} r="5" fill="#e5261c" stroke="#fff" strokeWidth="1.5" pointerEvents="none"><title>Cable point</title></circle>)}
+            {showItems && boxes.map(c => <circle key={c.id} cx={X(c.x)} cy={Z(c.z)} r="4" fill="#e5261c" stroke="#fff" strokeWidth="1.5" pointerEvents="none"><title>Floor box</title></circle>)}
             {cur.rooms.map(r => { const q = r.rects.reduce((a, c) => rectArea(c) > rectArea(a) ? c : a), w = (q[2] - q[0]) * view.k, h = (q[3] - q[1]) * view.k; if (w < 54 || h < 30) return null;
               return <text key={'t' + r.id} x={X((q[0] + q[2]) / 2)} y={Z((q[1] + q[3]) / 2)} textAnchor="middle" pointerEvents="none" className="rlabel"><tspan x={X((q[0] + q[2]) / 2)} dy="-0.2em" className="rname">{w < r.name.length * 6.6 ? r.name.slice(0, Math.max(3, Math.floor(w / 7))) + '…' : r.name}</tspan>{h > 46 && <tspan x={X((q[0] + q[2]) / 2)} dy="1.35em">{(q[2] - q[0]).toFixed(2)} × {(q[3] - q[1]).toFixed(2)} m</tspan>}</text>; })}
             {tool === 'select' && selRect && HANDLES.map(([hx, hz]) => <rect key={hx + ',' + hz} data-handle={hx + ',' + hz} x={X(hx < 0 ? selRect[0] : hx > 0 ? selRect[2] : (selRect[0] + selRect[2]) / 2) - 6} y={Z(hz < 0 ? selRect[1] : hz > 0 ? selRect[3] : (selRect[1] + selRect[3]) / 2) - 6} width="12" height="12" rx="3" fill="#fff" stroke="#1c1b19" strokeWidth="1.5" style={{ cursor: hx && hz ? (hx * hz > 0 ? 'nwse-resize' : 'nesw-resize') : hx ? 'ew-resize' : 'ns-resize' }} />)}

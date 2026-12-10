@@ -104,8 +104,6 @@ export interface Design {
   light: 'morning' | 'noon' | 'evening' | 'night';
   /** layout-check entries the user chose to ignore (`Violation.key`) */
   ignoredChecks?: string[];
-  /** cable junction points: where power and data reach the floor */
-  points?: CablePoint[];
   /** the team's answers and chosen look; kept when a new plan is opened */
   profile?: Profile;
   /** the bill of quantities of the CAD layout this design was started from */

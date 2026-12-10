@@ -2,7 +2,7 @@ import { FINISHES } from '../catalog/finishes.ts';
 import { cadProduct } from '../catalog/products.ts';
 import { INDUSTRY, MOTIVE, MOVE_TIME, SPACE, STYLE, TEAM_SIZE, WORK_STYLE } from '../catalog/styles.ts';
 import { GLASS_FILMS, OPENING_KINDS, ROOM_TYPES, WALL_KINDS, uid } from '../model/types.ts';
-import type { BoqLine, CablePoint, Design, DrawingBoq, DrawnAlts, DrawnChoice, Item, Opening, Partition, Plan, Profile, Rect, Room, Seed } from '../model/types.ts';
+import type { BoqLine, Design, DrawingBoq, DrawnAlts, DrawnChoice, Item, Opening, Partition, Plan, Profile, Rect, Room, Seed } from '../model/types.ts';
 import { BOQ_KINDS } from '../quote/boq.ts';
 
 /**
@@ -112,12 +112,6 @@ function cleanItems(v: unknown): Item[] {
   });
 }
 
-function cleanPoints(v: unknown): CablePoint[] {
-  const id = ids();
-  return list(v, 2000).flatMap((p): CablePoint[] => obj(p) && num(p.x) && num(p.z)
-    ? [{ id: id(p.id, 'pt'), x: p.x, z: p.z, ...(p.wall === true ? { wall: true } : {}), ...(num(p.r) ? { r: p.r } : {}) }] : []);
-}
-
 /** the team's answers: only answers the planner offers are kept */
 export function cleanProfile(v: unknown): Profile | undefined {
   if (!obj(v)) return undefined;
@@ -157,14 +151,14 @@ export function cleanDesign(v: unknown): Design | null {
   // every room has a floor: the one it had, or the look's, or its type's
   const had = obj(v.floors) ? v.floors : {};
   const floors = Object.fromEntries(plan.rooms.map(r => [r.id, Object.hasOwn(had, r.id) && key(FINISHES, had[r.id]) ? had[r.id] as string : style?.floors[r.type] ?? ROOM_TYPES[r.type].floor]));
-  const points = cleanPoints(v.points), boq = cleanBoq(v.boq);
+  // cable points placed by hand in an older planner are dropped: the floor boxes now follow the desks
+  const boq = cleanBoq(v.boq);
   const ignored = list(v.ignoredChecks, 5000).filter((k): k is string => typeof k === 'string' && k.length <= 200);
   return {
     plan, items: cleanItems(v.items), floors,
     wallFinish: key(FINISHES, v.wallFinish) ? v.wallFinish : 'paint-white',
     light: LIGHTS.includes(v.light as typeof LIGHTS[number]) ? v.light as Design['light'] : 'morning',
     ...(ignored.length ? { ignoredChecks: ignored } : {}),
-    ...(points.length ? { points } : {}),
     ...(profile ? { profile } : {}),
     ...(boq ? { boq } : {}),
   };

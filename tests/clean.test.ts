@@ -12,7 +12,7 @@ const good = (): Design => {
   return {
     plan, items: [{ id: 'i1', sku: desk.sku, x: 12, z: 4, r: 0, fin: { top: 'lam-oak' } }],
     floors: Object.fromEntries(plan.rooms.map(r => [r.id, 'carpet-grey'])), wallFinish: 'paint-white', light: 'noon',
-    points: [{ id: 'c1', x: 10, z: 3 }, { id: 'c2', x: 0.05, z: 3, wall: true, r: 1.57 }], profile: { industry: 'legal', style: 'corporate-classic' }, ignoredChecks: ['k1'],
+    profile: { industry: 'legal', style: 'corporate-classic' }, ignoredChecks: ['k1'],
   };
 };
 
@@ -44,7 +44,7 @@ test('a design saved by an older planner, or damaged, is repaired', () => {
   delete raw.floors; delete raw.plan.openings; delete raw.plan.height; delete raw.items[0].fin; delete raw.items[0].r; delete raw.light; delete raw.wallFinish;
   raw.plan.rooms[0].rects = []; raw.plan.rooms[1].rects.push([5, 5, 4, 4], [1, 2, 3]);
   raw.items.push({ id: 'i1', sku: desk.sku, x: 2, z: 2 }, { sku: desk.sku, x: 'NaN', z: 1 }, { sku: desk.sku, x: 1e9, z: 1 }, null, 'x', { sku: 'stand-kx36', x: 1, z: 1 });
-  raw.points.push({ x: null, z: 1 });
+  raw.points = [{ id: 'c1', x: 10, z: 3 }, { x: null, z: 1 }];
   const d = cleanDesign(raw)!;
   assert.equal(d.plan.rooms.length, good().plan.rooms.length - 1, 'a room with no area is left out');
   assert.equal(d.plan.rooms[0].rects.length, good().plan.rooms[1].rects.length, 'broken rectangles are left out');
@@ -53,7 +53,7 @@ test('a design saved by an older planner, or damaged, is repaired', () => {
   assert.deepEqual(d.items[0].fin, {}); assert.equal(d.items[0].r, 0);
   assert.notEqual(d.items[0].id, d.items[1].id, 'ids are made unique');
   assert.deepEqual(Object.keys(d.floors).sort(), d.plan.rooms.map(r => r.id).sort(), 'every room has a floor');
-  assert.equal(d.points!.length, 2); assert.equal(d.wallFinish, 'paint-white'); assert.equal(d.light, 'morning');
+  assert.equal(Object.hasOwn(d, 'points'), false, 'cable points placed by hand in an older planner are dropped: the floor boxes follow the desks'); assert.equal(d.wallFinish, 'paint-white'); assert.equal(d.light, 'morning');
 });
 
 test('a piece whose product is not known yet stays: products from the models folder arrive after start-up', () => {

@@ -4,7 +4,6 @@ import { STYLE, applyStyle, finishAt } from '../catalog/styles.ts';
 import { blockedBy, freeSpotNear, type World } from '../model/placement.ts';
 import { explain, newRuleBreaks } from '../model/rules.ts';
 import { samplePlan } from '../model/planTools.ts';
-import { pointsInRooms, type PointSpot } from '../model/points.ts';
 import { ROOM_TYPES, uid, type Design, type DrawingBoq, type DrawnChoice, type GlassFilm, type Item, type Plan, type Profile, type WallKind, type WallMode } from '../model/types.ts';
 import { deriveWalls, orphanPartitions, roomAt, withWallKind, withoutWall, type WallSeg } from '../model/walls.ts';
 import { TOUCH } from '../device.ts';
@@ -32,17 +31,14 @@ interface State {
   planNote: string | null;
   sel: string | null;
   selRoom: string | null;
-  /** the selected wall (a `WallSeg.id`) and cable point */
+  /** the selected wall (a `WallSeg.id`) */
   selWall: string | null;
-  selPoint: string | null;
   placing: string | null;
-  /** the cable-point tool is on: a click drops a point */
-  placingPoint: boolean;
   wallMode: WallMode;
   snap: boolean;
   /** planning rules on: clearances behind seats, between back-to-back rows and at doors are kept */
   rules: boolean;
-  /** the cable runs from the red points to the desks are shown (also while a point is placed or selected) */
+  /** the cable runs from the floor boxes to the desks are shown */
   cables: boolean;
   chairSku: string;
   toast: { text: string; n: number } | null;
@@ -69,16 +65,11 @@ interface State {
   select(id: string | null): void;
   selectRoom(id: string | null): void;
   selectWall(id: string | null): void;
-  selectPoint(id: string | null): void;
   setPlacing(sku: string | null): void;
-  setPlacingPoint(on: boolean): void;
   /** build a wall as a glass or gypsum partition, or back as a plain wall (null) */
   setWallKind(segId: string, kind: WallKind | null, film?: GlassFilm, top?: number | null): void;
   /** take one wall away (open-plan), with its doors, windows and partition; undo brings it back */
   removeWall(segId: string): void;
-  addPoint(p: PointSpot): string;
-  movePoint(id: string, p: PointSpot): void;
-  removePoint(id: string): void;
   setWallMode(m: WallMode): void;
   toggleSnap(): void;
   toggleRules(): void;
@@ -121,7 +112,7 @@ function loadProfile(): Profile | undefined {
 const withProfile = (d: Design, profile: Profile | undefined): Design => { const out = profile ? { ...d, profile } : d; return profile?.style && STYLE[profile.style] ? applyStyle(out, profile.style) : out; };
 
 /** nothing selected and no tool in hand */
-const NONE = { sel: null, selRoom: null, selWall: null, selPoint: null, placing: null, placingPoint: false } as const;
+const NONE = { sel: null, selRoom: null, selWall: null, placing: null } as const;
 
 export const useStore = create<State>((set, get) => {
   const save = () => { try { const { design, stage } = get(); if (stage === 'studio') localStorage.setItem(KEY, JSON.stringify({ design })); } catch { /* storage full or blocked */ } };
@@ -140,12 +131,12 @@ export const useStore = create<State>((set, get) => {
   return {
     stage: saved ? saved.stage : 'start',
     design: saved ? saved.design : { ...emptyDesign(), profile: loadProfile() },
-    bg: null, planNote: null, sel: null, selRoom: null, selWall: null, selPoint: null, placing: null, placingPoint: false, wallMode: 'cut', snap: true, rules: true, cables: false, chairSku: 'echo', toast: null, past: [], future: [],
+    bg: null, planNote: null, sel: null, selRoom: null, selWall: null, placing: null, wallMode: 'cut', snap: true, rules: true, cables: false, chairSku: 'echo', toast: null, past: [], future: [],
 
     setStage: stage => { set({ stage, ...NONE }); save(); },
     say: text => set(s => ({ toast: { text, n: (s.toast?.n ?? 0) + 1 } })),
     startPlan: (plan, bg, note, items = [], boq) => set({ design: withProfile({ ...emptyDesign(), plan, items, floors: defaultsFor(plan, {}), ...(boq ? { boq } : {}) }, get().design.profile), bg, planNote: note, stage: 'plan', past: [], future: [], ...NONE }),
-    scaleItems: f => set(s => ({ design: { ...s.design, items: s.design.items.map(i => ({ ...i, x: i.x * f, z: i.z * f })), ...(s.design.points ? { points: s.design.points.map(p => ({ ...p, x: p.x * f, z: p.z * f })) } : {}),
+    scaleItems: f => set(s => ({ design: { ...s.design, items: s.design.items.map(i => ({ ...i, x: i.x * f, z: i.z * f })),
       ...(s.design.boq ? { boq: { ...s.design.boq, lines: s.design.boq.lines.map(l => l.at ? { ...l, at: l.at.map(([x, z]) => [x * f, z * f] as [number, number]) } : l) } } : {}) } })),
     loadSample: () => { const plan = samplePlan(); set({ design: withProfile({ ...emptyDesign(), plan, floors: defaultsFor(plan, {}) }, get().design.profile), bg: null, planNote: null, stage: 'studio', past: [], future: [], ...NONE }); save(); },
     setProfile: patch => { edit(d => ({ ...d, profile: { ...d.profile, ...patch } }), false); saveProfile(); },
@@ -164,10 +155,10 @@ export const useStore = create<State>((set, get) => {
     setBg: bg => set({ bg }),
     enterStudio: () => {
       // furniture left outside every room after the plan changed is removed
-      // so are cable points, and partitions whose wall is gone
+      // so are partitions whose wall is gone
       edit(d => {
         const lost = new Set(orphanPartitions(d.plan).map(p => p.id)), plan = lost.size ? { ...d.plan, partitions: d.plan.partitions!.filter(p => !lost.has(p.id)) } : d.plan;
-        return { ...d, plan, floors: defaultsFor(plan, d.floors), items: d.items.filter(i => roomAt(plan.rooms, i.x, i.z)), ...(d.points ? { points: pointsInRooms(d.points, plan.rooms) } : {}) };
+        return { ...d, plan, floors: defaultsFor(plan, d.floors), items: d.items.filter(i => roomAt(plan.rooms, i.x, i.z)) };
       }, false);
       set({ stage: 'studio', ...NONE }); save();
     },
@@ -178,11 +169,9 @@ export const useStore = create<State>((set, get) => {
       if (typeof location !== 'undefined') location.reload();
     },
 
-    select: id => set({ ...NONE, sel: id, placing: id ? null : get().placing, placingPoint: id ? false : get().placingPoint }),
-    selectRoom: id => set({ ...NONE, selRoom: id, placing: get().placing, placingPoint: get().placingPoint }),
+    select: id => set({ ...NONE, sel: id, placing: id ? null : get().placing }),
+    selectRoom: id => set({ ...NONE, selRoom: id, placing: get().placing }),
     selectWall: id => set({ ...NONE, selWall: id }),
-    selectPoint: id => set({ ...NONE, selPoint: id }),
-    setPlacingPoint: on => { set({ ...NONE, placingPoint: on }); if (on) get().say(TOUCH ? 'Tap the floor for a floor box, or near a wall for a wall point. Tap Cable point again to finish.' : 'Click the floor for a floor box, or close to a wall for a wall point. Esc finishes.'); },
     setWallKind: (segId, kind, film, top) => {
       const seg = wallsOf(get().design.plan).find(w => w.id === segId); if (!seg) return;
       edit(d => ({ ...d, plan: withWallKind(d.plan, seg, kind, film, top) }));
@@ -192,9 +181,6 @@ export const useStore = create<State>((set, get) => {
       edit(d => ({ ...d, plan: withoutWall(d.plan, seg) }));
       set({ selWall: null }); get().say('Wall removed. Undo brings it back.');
     },
-    addPoint: p => { const id = uid('c'); edit(d => ({ ...d, points: [...(d.points ?? []), { id, ...p }] })); return id; },
-    movePoint: (id, p) => edit(d => ({ ...d, points: (d.points ?? []).map(q => q.id === id ? { id, ...p } : q) }), false),
-    removePoint: id => { edit(d => ({ ...d, points: (d.points ?? []).filter(q => q.id !== id) })); if (get().selPoint === id) set({ selPoint: null }); },
     setPlacing: sku => { set({ ...NONE, placing: sku }); if (sku && PRODUCT[sku].tuck) set({ chairSku: sku }); },
     setWallMode: wallMode => set({ wallMode }),
     toggleSnap: () => set(s => ({ snap: !s.snap })),
@@ -250,7 +236,7 @@ export const useStore = create<State>((set, get) => {
     setFloor: (roomId, finish, all) => edit(d => ({ ...d, floors: all ? Object.fromEntries(d.plan.rooms.map(r => [r.id, finish])) : { ...d.floors, [roomId]: finish } })),
     setWallFinish: wallFinish => edit(d => ({ ...d, wallFinish })),
     clearItems: () => { edit(d => ({ ...d, items: [] })); set({ sel: null }); },
-    undo: () => { const { past, design, future } = get(); if (!past.length) return; set({ design: earlier(past[past.length - 1]), past: past.slice(0, -1), future: [JSON.stringify(design), ...future], sel: null, selPoint: null }); save(); },
-    redo: () => { const { past, design, future } = get(); if (!future.length) return; set({ design: earlier(future[0]), future: future.slice(1), past: [...past, JSON.stringify(design)], sel: null, selPoint: null }); save(); },
+    undo: () => { const { past, design, future } = get(); if (!past.length) return; set({ design: earlier(past[past.length - 1]), past: past.slice(0, -1), future: [JSON.stringify(design), ...future], sel: null }); save(); },
+    redo: () => { const { past, design, future } = get(); if (!future.length) return; set({ design: earlier(future[0]), future: future.slice(1), past: [...past, JSON.stringify(design)], sel: null }); save(); },
   };
 });

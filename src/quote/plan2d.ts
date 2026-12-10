@@ -1,3 +1,4 @@
+import { cablePoints } from '../model/cables.ts';
 import type { jsPDF } from 'jspdf';
 import { PRODUCT } from '../catalog/products.ts';
 import { corners, obb, type Pt } from '../model/obb.ts';
@@ -63,7 +64,7 @@ export function planDrawing(d: Design, opts: { names?: boolean } = {}): PlanDraw
     }
   }
 
-  for (const p of d.points ?? []) shapes.push({ k: 'circle', c: [p.x, p.z], r: 0.11, fill: POINT });
+  for (const p of cablePoints(d)) shapes.push({ k: 'circle', c: [p.x, p.z], r: 0.11, fill: POINT });
 
   if (opts.names) for (const r of plan.rooms) {
     if (!r.name.trim()) continue;

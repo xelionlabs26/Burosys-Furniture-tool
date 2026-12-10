@@ -1,3 +1,4 @@
+import { cablePoints } from '../model/cables.ts';
 import { FINISHES } from '../catalog/finishes.ts';
 import { PRODUCT } from '../catalog/products.ts';
 import { GLASS_FILMS, WALL_KINDS, type Design } from '../model/types.ts';
@@ -38,7 +39,7 @@ export function buildQuote(d: Design): Quote {
   const order = Object.keys(PRODUCT);
   const lines = [...map.values()].sort((a, b) => order.indexOf(a.sku) - order.indexOf(b.sku));
   const subtotal = lines.reduce((s, l) => s + (l.amount ?? 0), 0), gst = Math.round(subtotal * GST_RATE);
-  return { lines, extras: partitionLines(d), points: d.points?.length ?? 0, subtotal, gst, total: subtotal + gst, onRequest: lines.filter(l => l.unit == null).reduce((s, l) => s + l.qty, 0), pieces: d.items.length, seats, area: planArea(d.plan) };
+  return { lines, extras: partitionLines(d), points: cablePoints(d).length, subtotal, gst, total: subtotal + gst, onRequest: lines.filter(l => l.unit == null).reduce((s, l) => s + l.qty, 0), pieces: d.items.length, seats, area: planArea(d.plan) };
 }
 
 const grouped = (n: number) => Math.round(n).toLocaleString('en-IN');

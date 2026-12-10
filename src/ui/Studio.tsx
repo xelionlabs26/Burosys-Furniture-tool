@@ -1,3 +1,4 @@
+import { needsPower } from '../model/cables.ts';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { FABRICS, FINISHES, finishesOf, FRAMES, LEATHERS, MESHES, TOPS } from '../catalog/finishes.ts';
 import { CATEGORIES, PRODUCT, PRODUCTS, SITE, type CategoryId, type Product } from '../catalog/products.ts';
@@ -129,6 +130,7 @@ function TeamDialog({ onClose }: { onClose: () => void }) {
 /* ───────── right-hand dock ───────── */
 function Dock({ onQuote, onBoq, onTeam, onReview }: { onQuote: () => void; onBoq: () => void; onTeam: () => void; onReview: () => void }) {
   const design = useStore(s => s.design), placing = useStore(s => s.placing), selRoom = useStore(s => s.selRoom), selWall = useStore(s => s.selWall), wallMode = useStore(s => s.wallMode), snap = useStore(s => s.snap), rules = useStore(s => s.rules), cables = useStore(s => s.cables);
+  const hasDesks = design.items.some(needsPower);
   const a = useStore.getState();
   const startNew = () => { if (confirm('Start again with a new floor plan? This plan and its furniture will be cleared.')) a.reset(); };
   const [tab, setTab] = useState<'furnish' | 'finishes' | 'view'>('furnish');
@@ -254,7 +256,7 @@ function Dock({ onQuote, onBoq, onTeam, onReview }: { onQuote: () => void; onBoq
 
         {tab === 'view' && <>
           <section><h3>Walls</h3><div className="seg">{([['cut', 'Cut-away'], ['up', 'All up'], ['down', 'All down']] as const).map(([k, n]) => <button key={k} className={wallMode === k ? 'on' : ''} onClick={() => a.setWallMode(k)}>{n}</button>)}</div><p className="hint">Cut-away lowers the walls between you and the rooms.</p></section>
-          <section><h3>Cables</h3><label className="check"><input type="checkbox" checked={cables} onChange={a.toggleCables} disabled={!design.points?.length} />Show cable runs from the red points to the desks</label><p className="hint">{design.points?.length ? 'Each desk and table is fed from its nearest cable point, along the floor. A picture of the idea, not an electrical design.' : 'Add cable points first, with Cable point in the toolbar.'}</p></section>
+          <section><h3>Cables</h3><label className="check"><input type="checkbox" checked={cables} onChange={a.toggleCables} disabled={!hasDesks} />Show cable runs</label><p className="hint">{hasDesks ? 'Every desk and table has a floor box (red dot) at its centre; desks that stand together share one, in the middle of the set. A picture of the idea, not an electrical design.' : 'The red floor boxes appear under the desks and tables once you place some.'}</p></section>
           <section><h3>Snapping</h3><label className="check"><input type="checkbox" checked={snap} onChange={a.toggleSnap} />Snap to walls and to neighbouring pieces</label></section>
           <section><h3>Planning rules</h3><label className="check"><input type="checkbox" checked={rules} onChange={a.toggleRules} />Keep space behind seats, between rows and at doors</label><p className="hint">1.07 m (3′6″) behind a seat, 1.83 m (6′) between back-to-back rows, 1.22 m (4′) clear at doors. Hold Alt while placing or moving a piece to set the rules aside once.</p></section>
           <section><h3>Plan</h3>
@@ -341,33 +343,9 @@ function ItemCard() {
   );
 }
 
-/* ───────── card beside the selected cable point ───────── */
-function PointCard() {
-  const sel = useStore(s => s.selPoint), points = useStore(s => s.design.points), ref = useRef<HTMLDivElement>(null), a = useStore.getState();
-  const pt = points?.find(p => p.id === sel), n = points?.length ?? 0;
-  useEffect(() => {
-    if (!pt || !engine) return;
-    const place = () => {
-      const el = ref.current, cur = useStore.getState().design.points?.find(p => p.id === pt.id); if (!el || !engine || !cur) return;
-      if (isNarrow()) { el.style.transform = ''; return; }
-      const s = engine.project(cur.x, cur.wall ? 0.3 : 0, cur.z), w = el.offsetWidth, h = el.offsetHeight;
-      el.style.transform = `translate(${Math.round(Math.max(12, Math.min(innerWidth - w - 12, s.x + 36)))}px, ${Math.round(Math.max(12, Math.min(innerHeight - h - 84, s.y - h / 2)))}px)`;
-    };
-    place(); return engine.onFrame(place);
-  }, [pt?.id]);
-  if (!pt) return null;
-  return (
-    <div className="item-card point-card card" ref={ref} role="dialog" aria-label="Cable point">
-      <header><div><b>{pt.wall ? 'Cable point on the wall' : 'Cable point in the floor'}</b><span>{n} on this plan</span></div><button className="x" onClick={() => a.selectPoint(null)} aria-label="Close"><Icon name="close" size={16} /></button></header>
-      <p className="cardnote">Where power and data come in. The red lines show the desks it feeds. Drag it to move it; near a wall it goes onto the wall.</p>
-      <div className="acts one"><button onClick={() => a.removePoint(pt.id)}><Icon name="trash" size={18} />Delete</button></div>
-    </div>
-  );
-}
-
 /* ───────── toolbar ───────── */
 function Toolbar() {
-  const canUndo = useStore(s => s.past.length > 0), canRedo = useStore(s => s.future.length > 0), wallMode = useStore(s => s.wallMode), snap = useStore(s => s.snap), rules = useStore(s => s.rules), placingPoint = useStore(s => s.placingPoint);
+  const canUndo = useStore(s => s.past.length > 0), canRedo = useStore(s => s.future.length > 0), wallMode = useStore(s => s.wallMode), snap = useStore(s => s.snap), rules = useStore(s => s.rules);
   const a = useStore.getState(), [top, setTop] = useState(false), bar = useRef<HTMLDivElement>(null);
   // when the toolbar is wider than the room it has, it scrolls sideways: fade its end so people see there is more
   useEffect(() => {
@@ -388,7 +366,6 @@ function Toolbar() {
       <B icon="walls" label={wallMode === 'cut' ? 'Cut-away' : wallMode === 'up' ? 'Walls up' : 'Walls down'} tip={`Walls: ${wallMode === 'cut' ? 'cut-away' : wallMode === 'up' ? 'all up' : 'all down'} (click to change)`} onClick={() => a.setWallMode(wallMode === 'cut' ? 'up' : wallMode === 'up' ? 'down' : 'cut')} />
       <B icon="magnet" label={snap ? 'Snap on' : 'Snap off'} tip={snap ? 'Snapping on' : 'Snapping off'} on={snap} onClick={a.toggleSnap} />
       <B icon="ruler" label={rules ? 'Rules on' : 'Rules off'} tip={rules ? 'Planning rules on: space is kept behind seats, between rows and at doors' : 'Planning rules off'} on={rules} onClick={a.toggleRules} />
-      <B icon="cable" label="Cable point" tip={`Mark where power and data come in: ${tap} the floor for a floor box, or close to a wall for a wall point`} on={placingPoint} onClick={() => a.setPlacingPoint(!placingPoint)} />
       <i />
       <B icon="edit" label="Edit plan" tip="Edit floor plan" cls="wide-only" onClick={() => a.setStage('plan')} />
       <B icon="walk" label="Walkthrough" tip="Walk through the office at eye level" onClick={() => { if (!engine?.startWalk()) a.say('Add some rooms first'); }} />
@@ -456,10 +433,9 @@ export function Studio() {
       if ((ev.target as HTMLElement).closest('input,select,textarea') || quoteOpen || boqOpen || teamOpen || reviewOpen) return;
       const s = useStore.getState(), k = ev.key.toLowerCase(), mod = ev.ctrlKey || ev.metaKey;
       if (walking) { if (k === 'escape') engine?.stopWalk(); else if (k === ' ') { ev.preventDefault(); engine?.playWalk(); } return; }
-      if (k === 'escape') { if (s.placing) s.setPlacing(null); else if (s.placingPoint) s.setPlacingPoint(false); else { s.select(null); s.selectRoom(null); } }
+      if (k === 'escape') { if (s.placing) s.setPlacing(null); else { s.select(null); s.selectRoom(null); } }
       else if (k === 'r' && !mod) { const dr = ev.shiftKey ? Math.PI / 12 : Math.PI / 2; if (s.placing) engine?.rotateGhost(dr); else if (s.sel) s.rotateItem(s.sel, dr); }
       else if ((k === 'delete' || k === 'backspace') && s.sel) { ev.preventDefault(); s.removeItem(s.sel); }
-      else if ((k === 'delete' || k === 'backspace') && s.selPoint) { ev.preventDefault(); s.removePoint(s.selPoint); }
       else if ((k === 'delete' || k === 'backspace') && s.selWall) { ev.preventDefault(); s.removeWall(s.selWall); }
       else if (mod && k === 'z') { ev.preventDefault(); if (ev.shiftKey) s.redo(); else s.undo(); }
       else if (mod && k === 'y') { ev.preventDefault(); s.redo(); }
@@ -478,7 +454,6 @@ export function Studio() {
         {empty && !placing && <div className="coach card"><b>Your office in 3D</b><span>{TOUCH ? 'Drag to turn the view, pinch to zoom, drag with two fingers to slide. Pick a piece on the right and tap in a room to place it.' : 'Drag to turn the view, scroll to zoom, right-drag to slide. Pick a piece on the right and click in a room to place it.'}</span></div>}
         <Toolbar />
         <RuleMarks />
-        <PointCard />
         <RotateHandle />
         <ItemCard />
         <Dock onQuote={() => setQuoteOpen(true)} onBoq={() => setBoqOpen(true)} onTeam={() => setTeamOpen(true)} onReview={() => setReviewOpen(true)} />
