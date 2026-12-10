@@ -18,6 +18,7 @@ import { LensPass, warmEnvironment } from './post.ts';
 import { buildShell, PLINTH, type Shell } from './shell.ts';
 import { PointLayer } from './points.ts';
 import { CableLayer } from './cables.ts';
+import { SpotLayer } from './spots.ts';
 import { cablePoints, cableRuns } from '../model/cables.ts';
 import { planTour, poseAt, type Tour } from './walkthrough.ts';
 import { ZoneLayer, type FloorZone } from './zones.ts';
@@ -31,6 +32,8 @@ const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 const ACCENT = '#ff5733';   // Burosys accent orange
 /** the daylight every design is shown in */
 const LIGHT: Design['light'] = 'morning';
+/** how much darker the scene gets while pieces are lit up from the Pieces list */
+const DIM = 0.3;
 const GHOST_OK = new THREE.MeshStandardMaterial({ color: '#f4efe6', transparent: true, opacity: 0.72, roughness: 0.9, depthWrite: false });
 const GHOST_BAD = new THREE.MeshStandardMaterial({ color: '#d64a35', transparent: true, opacity: 0.55, roughness: 0.9, depthWrite: false });
 /** a spot that is free but inside the planning guidance: the piece can go there, with a warning */
@@ -102,6 +105,10 @@ export class Engine {
   private pointsOf: { items?: Item[]; plan?: Plan } = {};
   /** the animated cable runs from the points to the desks, rebuilt when points, furniture or rooms change */
   private cables = new CableLayer();
+  /** every copy of the product pointed at in the Pieces list, lit up */
+  private spots = new SpotLayer();
+  private spotOf: { sku: string | null; items?: Item[] } = { sku: null };
+  private exposure = 1.04;
   private cablesOf: { items?: unknown; plan?: unknown } = {};
   /** a bright line along the foot of the selected wall */
   private wallMark = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: ACCENT }));
@@ -136,7 +143,7 @@ export class Engine {
     this.sun.castShadow = true; this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.035; this.sun.shadow.radius = 5;
     this.fill.position.set(-14, 16, 18);
     this.ground.rotation.x = -Math.PI / 2; this.ground.position.y = -PLINTH; this.ground.receiveShadow = true;
-    this.scene.add(this.sun, this.sun.target, this.hemi, this.fill, this.ground, this.itemsG, this.roomLights, this.zones.group, this.points.group, this.cables.group, this.wallMark);
+    this.scene.add(this.sun, this.sun.target, this.hemi, this.fill, this.ground, this.itemsG, this.roomLights, this.zones.group, this.points.group, this.cables.group, this.spots.group, this.wallMark);
     this.wallMark.visible = false;
 
     // scene with soft contact shadows → soft focus and grade → glow round bright lights → anti-aliasing → screen
@@ -226,7 +233,8 @@ export class Engine {
   project(x: number, y: number, z: number): { x: number; y: number } { const v = new THREE.Vector3(x, y, z).project(this.camera); return { x: (v.x * 0.5 + 0.5) * this.W, y: (-v.y * 0.5 + 0.5) * this.H }; }
   /** a picture without selection marks. `overview` frames the whole plan from the standard angle, whatever the current view. */
   snapshot(type = 'image/jpeg', q = 0.9, overview = false): string {
-    const marks = [this.outline, this.hoverMesh, this.ghost?.g ?? null, this.wallMark], was = marks.map(m => m?.visible);
+    const marks = [this.outline, this.hoverMesh, this.ghost?.g ?? null, this.wallMark, this.spots.group], was = marks.map(m => m?.visible);
+    this.renderer.toneMappingExposure = this.exposure;
     marks.forEach(m => { if (m) m.visible = false; });
     const keep = { cam: { ...this.cam }, inset: this.inset, insetB: this.insetB };
     if (overview) {
@@ -312,7 +320,7 @@ export class Engine {
     const s = useStore.getState(), d = s.design;
     const tour = planTour(d.plan, wallsOf(d.plan), d.items, sku => PRODUCT[sku]);
     if (!tour) return false;
-    s.select(null); s.setPlacing(null); this.setHover(null); this.clearFades();
+    s.select(null); s.setPlacing(null); s.setSpot(null); this.setHover(null); this.clearFades();
     this.walk = { tour, time: 0, playing: true, rate: 1, yaw: tour.yaw, look: { yaw: 0, pitch: 0 }, room: '', fade: 0 };
     this.camera.near = 0.05; this.resize(); this.canvas.style.cursor = 'grab'; this.emitWalk(); return true;
   }
@@ -446,6 +454,10 @@ export class Engine {
     if (this.cables.group.visible && (c.items !== d.items || c.plan !== d.plan)) {
       this.cablesOf = { items: d.items, plan: d.plan }; this.cables.set(cableRuns(d), null);
     }
+    if (this.spotOf.sku !== s.spot || (s.spot && this.spotOf.items !== d.items)) {
+      this.spotOf = { sku: s.spot, items: d.items };
+      this.spots.set(s.spot ? d.items.filter(i => i.sku === s.spot && PRODUCT[i.sku]).map(i => { const p = PRODUCT[i.sku]; return { x: i.x, z: i.z, r: i.r, w: p.w, d: p.d, h: p.h }; }) : []);
+    }
     this.syncWallMark();
     this.syncZones();
     this.dirty = true;
@@ -503,7 +515,7 @@ export class Engine {
     this.sun.position.set(cx + L.dir.x * far, L.dir.y * far, cz + L.dir.z * far);
     this.hemi.color.copy(L.sky); this.hemi.groundColor.copy(L.gnd); this.hemi.intensity = L.hi; (this.scene.background as THREE.Color).copy(L.bg);
     (this.scene.fog as THREE.Fog).color.copy(L.bg); (this.ground.material as THREE.MeshStandardMaterial).color.copy(L.base); this.ground.position.x = cx; this.ground.position.z = cz;
-    this.lens.uniforms.uNight.value = L.night; this.renderer.toneMappingExposure = 1.04 * (1 + 0.16 * L.night);
+    this.lens.uniforms.uNight.value = L.night; this.exposure = 1.04 * (1 + 0.16 * L.night); this.renderer.toneMappingExposure = this.exposure * (1 - DIM * this.spots.level);
   }
   private pop(g: THREE.Group, isNew: boolean) {
     const from = isNew ? 0.55 : 0.94, dur = isNew ? 0.32 : 0.2; let t = 0; g.scale.setScalar(from);
@@ -734,6 +746,9 @@ export class Engine {
     let animating = false;
     for (const t of [...this.tweens]) { if (t(dt)) animating = true; else this.tweens.delete(t); }
     if (this.cables.tick(dt)) animating = true;
+    // while pieces are lit up, the rest of the scene is a little darker
+    if (this.spots.tick(dt, this.still)) animating = true;
+    this.renderer.toneMappingExposure = this.exposure * (1 - DIM * this.spots.level);
     if ((moving || this.dirty || animating || this.fades.size) && this.updateFades(dt)) animating = true;
     if (!moving && !this.dirty && !animating && !this.wallsMoving) return;
     this.placeCamera();

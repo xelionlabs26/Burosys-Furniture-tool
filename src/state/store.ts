@@ -41,6 +41,8 @@ interface State {
   rules: boolean;
   /** the cable runs from the floor boxes to the desks are shown */
   cables: boolean;
+  /** the product whose every copy is lit up in 3D (from the Pieces list), or null */
+  spot: string | null;
   chairSku: string;
   toast: { text: string; n: number } | null;
   past: string[];
@@ -75,6 +77,7 @@ interface State {
   toggleSnap(): void;
   toggleRules(): void;
   toggleCables(): void;
+  setSpot(sku: string | null): void;
   /** hide one layout-check entry for good (or bring them all back) */
   ignoreCheck(key: string | null): void;
 
@@ -134,7 +137,7 @@ export const useStore = create<State>((set, get) => {
   return {
     stage: saved ? saved.stage : 'start',
     design: saved ? saved.design : { ...emptyDesign(), profile: loadProfile() },
-    bg: null, planNote: null, sel: null, selRoom: null, selWall: null, placing: null, wallMode: 'cut', snap: true, rules: true, cables: false, chairSku: 'echo', toast: null, past: [], future: [],
+    bg: null, planNote: null, sel: null, selRoom: null, selWall: null, placing: null, wallMode: 'cut', snap: true, rules: true, cables: false, spot: null, chairSku: 'echo', toast: null, past: [], future: [],
 
     setStage: stage => { set({ stage, ...NONE }); save(); },
     say: text => set(s => ({ toast: { text, n: (s.toast?.n ?? 0) + 1 } })),
@@ -188,6 +191,7 @@ export const useStore = create<State>((set, get) => {
     setWallMode: wallMode => set({ wallMode }),
     toggleSnap: () => set(s => ({ snap: !s.snap })),
     toggleCables: () => set(s => ({ cables: !s.cables })),
+    setSpot: sku => { if (get().spot !== sku) set({ spot: sku }); },
     toggleRules: () => { set(s => ({ rules: !s.rules })); get().say(get().rules ? 'Planning guidance on' : 'Planning guidance off: no clearance warnings'); },
     ignoreCheck: key => edit(d => ({ ...d, ignoredChecks: key ? [...new Set([...(d.ignoredChecks ?? []), key])] : [] }), false),
 

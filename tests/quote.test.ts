@@ -181,3 +181,18 @@ test('a new lead is emailed to sales when the alert is set up, and a failing ema
     assert.equal(errors.length, 2); assert.ok(errors.every(e => !/Asha|98765|example\.com/.test(e)), errors.join(' | '));
   } finally { globalThis.fetch = realFetch; console.error = realError; process.env = before; rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('the pieces in the plan: one line per product, the most used first, with every copy listed', async () => {
+  const { usedPieces } = await import('../src/quote/used.ts');
+  // a planning piece joins the catalogue when a design with it is opened
+  (await import('../src/catalog/products.ts')).cadProduct('cad-desk-1500x750');
+  const it = (id: string, sku: string, fin: Record<string, string> = {}) => ({ id, sku, x: 0, z: 0, r: 0, fin });
+  const lines = usedPieces([it('a', 'flexi-linear-2'), it('c1', 'echo'), it('c2', 'echo', { seat: 'fab-teal' }), it('c3', 'echo'), it('b', 'flexi-sharing-4'), it('x', 'no-such-piece'), it('p', 'cad-desk-1500x750')]);
+  // chairs in two finishes are still one line; the two workstations tie, so the catalogue's order decides
+  assert.deepEqual(lines.map(l => [l.sku, l.qty]), [['echo', 3], ['flexi-sharing-4', 1], ['flexi-linear-2', 1], ['cad-desk-1500x750', 1]]);
+  assert.deepEqual(lines[0].ids, ['c1', 'c2', 'c3']);
+  assert.equal(lines[0].amount, 3 * lines[0].unit!); assert.equal(lines[0].seats, 3);
+  // a planning piece is priced on request
+  assert.equal(lines[3].unit, null); assert.equal(lines[3].amount, null);
+  assert.deepEqual(usedPieces([]), []);
+});

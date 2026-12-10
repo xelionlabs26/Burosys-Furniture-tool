@@ -119,9 +119,9 @@ a { color: inherit; }
 .dock-actions .btn.sm { padding: 0 9px; gap: 6px; }
 .brandline { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.kpis div { background: rgba(255, 255, 255, .7); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; box-shadow: inset 0 0 0 1px var(--line); }
+.kpis div, .kpis button { background: rgba(255, 255, 255, .7); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; box-shadow: inset 0 0 0 1px var(--line); }
 .kpis b { font-size: 16px; font-weight: 600; letter-spacing: -.01em; } .kpis span { font-size: 11.5px; color: var(--ink3); }
-.tabs { display: grid; grid-template-columns: repeat(3, 1fr); border-bottom: 1px solid var(--line); }
+.tabs { display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid var(--line); }
 .tabs button { height: 38px; font-weight: 500; color: var(--ink3); border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .tabs button.on { color: var(--ink); border-color: var(--ink); }
 .dock-body { flex: 1; overflow: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; scrollbar-width: thin; }
@@ -195,6 +195,23 @@ a { color: inherit; }
 .role { display: grid; gap: 6px; }
 .rolehead { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink3); } .rolehead em { font-style: normal; color: var(--ink2); }
 .item-card .sw { width: 26px; height: 26px; }
+/* the pieces in the plan: point at a line and every copy lights up in 3D */
+.kpis button { text-align: left; transition: box-shadow var(--t), background var(--t); }
+.kpis button:hover, .kpis button.on { background: #fff; box-shadow: inset 0 0 0 1.5px var(--ink); }
+.usedhint { min-height: 2.9em; flex: none; } .usedhint b { color: var(--acc); font-weight: 600; }
+.usedlist { display: grid; gap: 6px; flex: none; }
+.used { border-radius: 12px; background: rgba(255, 255, 255, .75); box-shadow: inset 0 0 0 1px var(--line); transition: box-shadow var(--t), background var(--t); }
+.used.lit { background: #fff; box-shadow: inset 0 0 0 1.5px var(--acc); }
+.used.pin { box-shadow: inset 0 0 0 2px var(--acc); }
+.usedrow { display: grid; grid-template-columns: 54px 1fr auto; gap: 10px; align-items: center; width: 100%; padding: 6px 12px 6px 8px; text-align: left; }
+.usedrow .pic { aspect-ratio: 4 / 3; } .usedrow .nm { min-height: 0; }
+.usedrow .what { display: grid; gap: 2px; min-width: 0; } .usedrow .each { font-size: 11.5px; color: var(--ink3); }
+.usedrow .qty { display: grid; justify-items: end; gap: 1px; } .usedrow .qty b { font-size: 15px; font-weight: 600; } .usedrow .qty span { font-size: 11.5px; color: var(--ink2); white-space: nowrap; }
+.used.lit .qty b { color: var(--acc); }
+.usedstep { display: flex; align-items: center; gap: 8px; padding: 2px 12px 9px 72px; font-size: 12.5px; color: var(--ink2); }
+.usedstep > button:not(.link) { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line); background: #fff; }
+.usedstep > button:not(.link):hover { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .28); }
+.usedstep .back svg { transform: scaleX(-1); } .usedstep span { min-width: 4.6em; text-align: center; } .usedstep .link { margin-left: auto; }
 /* the other products of the same kind, to switch the piece to */
 .swaps { display: grid; gap: 6px; }
 .swaplist { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: thin; padding-bottom: 2px; }
@@ -312,6 +329,11 @@ a { color: inherit; }
   /* the card of a selected piece is a sheet over the panel, so the piece itself stays in view */
   .item-card { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-height: calc(50dvh - 8px); overflow: auto; overscroll-behavior: contain; }
   .tools { grid-template-columns: repeat(5, 1fr); }
+}
+/* a phone held upright: four tabs need the room, so Edit plan is its icon only */
+@media (max-width: 479px) {
+  .dock-actions .lbl-wide { display: none; }
+  .tabs { margin-right: 92px; } .tabs button { font-size: 14px; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
