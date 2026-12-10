@@ -125,7 +125,7 @@ export interface Design {
 }
 
 /** what a line of the drawing's bill of quantities is */
-export type BoqKind = 'chair' | 'run' | 'sharing' | 'cabin' | 'meeting' | 'round' | 'desk' | 'table' | 'counter' | 'storage' | 'sofa' | 'other';
+export type BoqKind = 'chair' | 'run' | 'sharing' | 'cabin' | 'meeting' | 'round' | 'desk' | 'table' | 'counter' | 'storage' | 'sofa' | 'tall' | 'other';
 /** One type of furniture as drawn in a CAD layout, and what was placed for it. */
 export interface BoqLine {
   kind: BoqKind;

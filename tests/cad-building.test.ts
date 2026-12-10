@@ -4,12 +4,12 @@ import { test } from 'node:test';
 import { PRODUCTS, cadProduct } from '../src/catalog/products.ts';
 import { dwgToDxf } from '../src/ingest/cad/dwg.ts';
 import { withGlass } from '../src/ingest/cad/glass.ts';
-import { openCad, plansToOffer, readGlass, readPlanContents, readRooms, readRoomsOrShell, type CadDrawing, type CatalogItem } from '../src/ingest/cad/index.ts';
+import { drawnAt, openCad, plansToOffer, readGlass, readPlanContents, readRooms, readRoomsOrShell, type CadDrawing, type CatalogItem } from '../src/ingest/cad/index.ts';
 import { nameRooms, typeByFurniture } from '../src/ingest/cad/labels.ts';
 import { regularize } from '../src/model/planTools.ts';
 import type { Plan, Room } from '../src/model/types.ts';
 import { deriveWalls } from '../src/model/walls.ts';
-import { BOQ_KINDS } from '../src/quote/boq.ts';
+import { BOQ_KINDS, boqNote, boqPlaced, boqTotals } from '../src/quote/boq.ts';
 import { arc, circle, dxf, insert, line, rect } from './helpers/dxf.ts';
 
 /*
@@ -116,7 +116,7 @@ test('a café, a training room, a corridor and a store room are told from what s
 
 /* ───── pieces nobody sits at ───── */
 
-test('pieces drawn with no chairs: lockers, storage, counters, a table and an armchair', () => {
+test('pieces drawn with no chairs: storage, counters, a table and an armchair are placed; lockers are listed and left out', () => {
   const locker = { name: 'L1', ents: [rect('0', 0, 0, 0.4, 0.45), line('0', 0, 0, 0.4, 0.45), line('0', 0, 0.45, 0.4, 0)] };
   const seater = { name: 'single seater', ents: [rect('0', 0, 0, 1.2, 0.95), line('0', 0.15, 0.15, 1.05, 0.15)] };
   const { furniture: { items, report } } = office([
@@ -130,26 +130,29 @@ test('pieces drawn with no chairs: lockers, storage, counters, a table and an ar
   ], [CHAIR, locker, seater]);
   assert.equal(report.chairsDrawn, 0, 'a box with a cross through it is not a chair');
   const of = (k: string) => report.boq.filter(l => l.kind === k).map(l => `${l.qty} × ${l.w}×${l.d} ${JSON.stringify(l.placed)}`);
-  assert.deepEqual(of('storage').sort(), ['1 × 2400×400 {"lhs-1200":2}', '1 × 2400×450 {"fhs-800":3}'], 'the lockers are one bank of full-height storage');
+  assert.deepEqual(of('tall'), ['6 × 450×400 {}'], 'the lockers are counted, and nothing is placed for them');
+  assert.deepEqual(of('storage'), ['1 × 2400×400 {"lhs-1200":2}']);
   assert.deepEqual(of('counter').sort(), ['1 × 1500×650 {"cad-counter-1500x650":1}', '1 × 1800×650 {"cad-counter-1800x650":1}', '1 × 650×650 {"cad-counter-650x650":1}']);
   assert.deepEqual(of('table'), ['1 × 1200×800 {"cad-table-1200x800":1}']);
   assert.deepEqual(of('sofa'), ['1 × 1200×950 {"zara-1":1}']);
   assert.deepEqual(of('other'), ['1 × 450×450 {}']);
-  assert.equal(items.length, 3 + 2 + 3 + 1 + 1);
+  assert.equal(items.length, 2 + 3 + 1 + 1);
+  assert.equal(report.skipped, 1, 'only the small square is a piece we could not name');
   // a counter is a piece at its drawn size, priced on request, with a name for the quotation
   const p = cadProduct('cad-counter-1800x650')!;
   assert.equal(p.name, 'Counter, 1800 × 650 mm'); assert.equal(p.price, null); near(p.w, 1.8); near(p.d, 0.65); near(p.h, 0.9);
   for (const l of report.boq) assert.ok(BOQ_KINDS[l.kind], l.kind);
-  // the lockers back onto the wall they stand at
-  const bank = items.filter(i => i.sku === 'fhs-800'); assert.equal(new Set(bank.map(i => i.r.toFixed(2))).size, 1);
+  const lockers = report.boq.find(l => l.kind === 'tall')!;
+  assert.equal(boqPlaced(lockers), 'Not placed'); assert.match(boqNote(lockers), /left out on purpose/i);
+  assert.equal(boqTotals({ file: 'f.dxf', lines: report.boq, blocks: [] }).unknown, 1);
 });
 
 /* ───── the client's ground floor ───── */
 
 const SAMPLES = new URL('../samples/', import.meta.url);
-test('base drawing D: glass, columns, stairs, lockers and counters on a real ground floor', { skip: existsSync(new URL('base-d.dwg', SAMPLES)) ? false : 'base drawings not present' }, async () => {
+test('base drawing D: glass, columns, stairs and counters on a real ground floor; its lockers are not chairs', { skip: existsSync(new URL('base-d.dwg', SAMPLES)) ? false : 'base drawings not present' }, async () => {
   const cad = openCad(await dwgToDxf(new Uint8Array(readFileSync(new URL('base-d.dwg', SAMPLES))))); cad.plans = plansToOffer(cad.plans);
-  const { a, toPlan } = planOf(cad), { furniture, labels } = readPlanContents(cad, a, catalog, toPlan), got = readRoomsOrShell(cad, a, toPlan, furniture.items)!;
+  const { a, toPlan } = planOf(cad), { furniture, labels } = readPlanContents(cad, a, catalog, toPlan), got = readRoomsOrShell(cad, a, toPlan, drawnAt(furniture))!;
   const plan = withGlass(typeByFurniture(nameRooms(regularize(got.plan, 0.18, false), labels), furniture.report.boq), readGlass(cad, a, toPlan));
   const names = (re: RegExp) => plan.rooms.filter(r => re.test(r.name)).length;
   assert.equal(names(/^Stairs/), 2); assert.equal(names(/^Shaft/), 2); assert.equal(names(/^Café/), 1); assert.equal(names(/^Training room/), 1); assert.equal(names(/^Store room/), 2);
@@ -159,6 +162,8 @@ test('base drawing D: glass, columns, stairs, lockers and counters on a real gro
   assert.ok(segs.filter(s => s.kind === 'glass').length >= 10, 'the glass rooms have glass partitions');
   const { report, items } = furniture, count = (sku: string) => items.filter(i => i.sku === sku).length;
   assert.equal(report.chairsPlaced, report.chairsDrawn); assert.ok(report.chairsDrawn >= 250 && report.chairsDrawn <= 270, `${report.chairsDrawn} chairs: the lockers are not chairs`);
-  assert.equal(count('zara-1'), 3); assert.ok(count('fhs-800') >= 20); assert.ok(items.filter(i => i.sku.startsWith('cad-counter-')).length >= 20);
+  assert.equal(count('zara-1'), 3); assert.equal(count('fhs-800'), 0, 'lockers are left out, not furnished');
+  assert.equal(report.boq.filter(l => l.kind === 'tall').reduce((t, l) => t + l.qty, 0), 51);
+  assert.ok(items.filter(i => i.sku.startsWith('cad-counter-')).length >= 20);
   assert.ok(report.skipped <= 8, `${report.skipped} pieces left out`);
 });

@@ -84,7 +84,7 @@ const DWG_HELP = 'We could not read this DWG file. In your CAD program choose Fi
 
 /** DXF and DWG: both end up in the same CAD reader */
 async function fromCad(file: File, opts: ReadOptions): Promise<PlanImage> {
-  const { dwgVersion } = await import('./cad/dxf.ts'), { openCad, plansToOffer, readGlass, readPlanContents, readRoomsOrShell, strokesOf } = await import('./cad/index.ts');
+  const { dwgVersion } = await import('./cad/dxf.ts'), { openCad, plansToOffer, drawnAt, readGlass, readPlanContents, readRoomsOrShell, strokesOf } = await import('./cad/index.ts');
   const bytes = new Uint8Array(await file.arrayBuffer());
   let src: string | Uint8Array = bytes;
   // told by its content, so a DWG saved with a .dxf name still opens
@@ -114,7 +114,7 @@ async function fromCad(file: File, opts: ReadOptions): Promise<PlanImage> {
   } catch (e) { console.warn('Furniture in the CAD file could not be read:', e); }
   try {
     // only trusted when the drawing says its units: a guessed scale makes every wall and door size a guess
-    if (known) { const r = readRoomsOrShell(cad, area, toPlan, out.furniture?.items); if (r) { out.cadPlan = r.plan; if (r.shell) out.cadShell = true; out.cadGlass = readGlass(cad, area, toPlan); } }
+    if (known) { const r = readRoomsOrShell(cad, area, toPlan, out.furniture ? drawnAt(out.furniture) : undefined); if (r) { out.cadPlan = r.plan; if (r.shell) out.cadShell = true; out.cadGlass = readGlass(cad, area, toPlan); } }
   } catch (e) { console.warn('Rooms in the CAD file could not be read:', e); }
   return out;
 }

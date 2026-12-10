@@ -441,12 +441,12 @@ An audit of drawing D (the client's ground floor) in the running app found six t
 4. **Stairs and shafts** (`readRooms`). An empty room with a flight of treads in it (8 or more equal steps, 0.2 to 0.4 m apart) is "Stairs". A small empty room with a cross drawn corner to corner is a "Shaft". An empty room under 1.5 m² with no door is a "Service area". All three are service rooms, so nothing is furnished or cabled there. The large crossed box in drawing D's reception is a double-height space above a ground floor, with no walls round it: its floor stays.
 5. **More rooms told from their furniture** (`typeByFurniture` in `labels.ts`): four or more small tables and no desks, in 30 m² or more, is a "Café"; two or more long rows seated tightly (900 mm a person or less) is a "Training room"; an empty room at least 6 m long and three times as long as wide is a "Corridor"; a room with nothing but storage is a "Store room"; a room with one single-person desk is a "Cabin".
 6. **Pieces nobody sits at** (`furniture.ts` step 6b, `placeShapes`). Before, a shape with no chair and no note was left out. Now:
-   - a chair-sized block drawn as a box with a cross through it is a tall unit, never a chair; a row of them is one bank of full-height storage (lockers);
+   - a chair-sized block drawn as a box with a cross through it is a locker or tall unit, never a chair. **It is left blank** (Nitish, 10 Dec): nothing is placed or quoted, the bill of quantities lists it as "Locker or tall unit, not placed", and its room is a "Store room";
    - long and shallow (up to 0.5 m deep), against a wall or 1.5 m long or more: storage, our nearest unit as many times as fit, else at its drawn size; a wall unit in a cabin or a meeting room is storage too (a credenza);
    - deeper (up to 0.95 m), against a wall or in a line with others like it: a counter (`cad-counter-…`, 0.9 m high, priced on request);
    - standing by itself: a table drawn without chairs, at its drawn size (the Corse centre table when it is close in size and beside a sofa or armchair);
    - a block whose name says people sit on it (sofa, seater, lounge) and that is too large for a chair: the ZARA armchair, its back to the nearest wall.
-   - Small loose squares (under 0.6 m) are still left out: they could be a stool, a pedestal or a bin.
+   - Small loose squares (under 0.6 m) are still left out: they could be a stool, a pedestal or a bin. Agreed with Nitish (10 Dec), as are the floor under the double-height space and making up no reception desk when none is drawn.
 
 **Result on drawing D** (opened in the running app, 10 Dec):
 
@@ -459,7 +459,8 @@ An audit of drawing D (the client's ground floor) in the running app found six t
 | Rooms named from furniture | 0 | a café, a training room, 2 store rooms, a corridor, 5 more cabins |
 | Chairs | 314, of which 51 were lockers | 263 |
 | Drawn pieces left out | 47 | 6 (small squares) |
-| Lockers, storage, counters, tables, armchairs placed | 0 | 23 locker units, 15 storage, 29 counters, 5 tables, 3 armchairs |
+| Storage, counters, tables, armchairs placed | 0 | 15 storage, 29 counters, 5 tables, 3 armchairs |
+| Lockers | 51, placed as chairs | 51, listed in the bill of quantities and left blank |
 
 The other drawings gained from the same rules: A has 57 windows, 23 glass partitions and 36 columns; B has 13 windows and 11 glass partitions; the reference layout has 8 columns and 5 counters.
 

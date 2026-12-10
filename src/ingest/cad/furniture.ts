@@ -94,7 +94,7 @@ export function findFurniture(model: CadModel, flat: Flat, area: Box, u: number,
   const plain = new Set<Shape>();
   /** chair-sized blocks that do not say what they are and are drawn with straight lines only */
   const weak: Chair[] = [];
-  /** chair-sized blocks drawn as a box with a cross through it: tall units (lockers, cupboards), never chairs */
+  /** chair-sized blocks drawn as a box with a cross through it: tall units (lockers, cupboards), never chairs and never placed */
   const tall: Shape[] = [];
   /** a box with both of its diagonals drawn, and no curve: the drawing sign for a full-height unit */
   const crossed = (list: Leaf[], f: { cw: Pt; w: number; d: number; ex: V; ey: V }) => {
@@ -208,7 +208,7 @@ export function findFurniture(model: CadModel, flat: Flat, area: Box, u: number,
     if (chairSized(w, d)) {
       const ch: Chair = { c: M(f.cw), w, d, name: r.name, ex, ey, front: ey };
       if (c === 'seat' || saysSeat(r.name, r.layer) || (of.get(i) ?? []).some(curved)) chairs.push(ch);
-      else if (crossed(of.get(i) ?? [], f)) tall.push({ c: M(f.cw), w, d, a: ex, b: ey, fromBlock: r.name, A: [], B: [], E: [] });
+      else if (crossed(of.get(i) ?? [], f)) tall.push(w >= d ? { c: M(f.cw), w, d, a: ex, b: ey, fromBlock: r.name, A: [], B: [], E: [], tall: true } : { c: M(f.cw), w: d, d: w, a: ey, b: [-ex[0], -ex[1]], fromBlock: r.name, A: [], B: [], E: [], tall: true });
       else weak.push(ch);
     } else if (Math.max(w, d) > 1.0 && Math.min(w, d) >= 0.3) {
       const parts = opened(i, r, f);
@@ -367,34 +367,12 @@ export function findFurniture(model: CadModel, flat: Flat, area: Box, u: number,
     }
     return best;
   };
-  // tall units side by side are one bank of storage, as long as the row
-  {
-    const top = tall.map((_, k) => k), root = (k: number): number => top[k] === k ? k : (top[k] = root(top[k]));
-    /** half sizes of a unit along two fixed directions (units stand square to each other) */
-    const half = (t: Shape, e: V) => Math.abs(dot(t.a, e)) > 0.7 ? t.w / 2 : t.d / 2;
-    const join = (rowAlong: (t: Shape) => V, only: (k: number) => boolean) => {
-      for (let p = 0; p < tall.length; p++) for (let q = p + 1; q < tall.length; q++) {
-        if (!only(p) || !only(q) || root(p) === root(q)) continue;
-        const e = rowAlong(tall[p]), n: V = [-e[1], e[0]], r = sub(tall[q].c, tall[p].c);
-        const turn = Math.abs(dot(tall[q].a, e)); if (turn > 0.035 && turn < 0.999) continue;
-        if (Math.abs(dot(r, n)) <= 0.05 && Math.abs(dot(r, e)) - half(tall[p], e) - half(tall[q], e) <= 0.06 && Math.abs(half(tall[p], n) - half(tall[q], n)) <= 0.03) top[root(p)] = root(q);
-      }
-    };
-    join(t => t.a, () => true);
-    const alone = () => { const n = new Map<number, number>(); tall.forEach((_, k) => n.set(root(k), (n.get(root(k)) ?? 0) + 1)); return (k: number) => n.get(root(k)) === 1; };
-    join(t => t.b, alone());
-    const rows = new Map<number, Shape[]>(); tall.forEach((t, k) => (rows.get(root(k)) ?? rows.set(root(k), []).get(root(k))!).push(t));
-    for (const list of rows.values()) {
-      const f = list[0], e = f.a, n = f.b; let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-      for (const t of list) { const x = dot(t.c, e), y = dot(t.c, n), hx = half(t, e), hy = half(t, n); x0 = Math.min(x0, x - hx); x1 = Math.max(x1, x + hx); y0 = Math.min(y0, y - hy); y1 = Math.max(y1, y + hy); }
-      const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, c: V = [e[0] * cx + n[0] * cy, e[1] * cx + n[1] * cy], wx = x1 - x0, wy = y1 - y0;
-      all.push({ c, ...(wx >= wy ? { w: wx, d: wy, a: e, b: n } : { w: wy, d: wx, a: n, b: [-e[0], -e[1]] as V }), fromBlock: f.fromBlock, A: [], B: [], E: [], note: 'tall unit' });
-    }
-  }
+  // lockers and tall units are listed, each as drawn, and left out: we do not make them, and they are not chairs
+  all.push(...tall);
   for (const l of labels) {
     if (!STORE.test(l.text) || NOT_FLOOR.test(l.text)) continue;
     let best: Shape | null = null, bd = 1.0;
-    for (const s of all) { if (s.round || s.note || s.A.length + s.B.length + s.E.length || s.d > 0.75 || s.w < 0.6) continue; const d = reach(s, l.at).dist; if (d < bd) { bd = d; best = s; } }
+    for (const s of all) { if (s.round || s.tall || s.note || s.A.length + s.B.length + s.E.length || s.d > 0.75 || s.w < 0.6) continue; const d = reach(s, l.at).dist; if (d < bd) { bd = d; best = s; } }
     if (best) best.note = l.text;
   }
 
@@ -402,7 +380,7 @@ export function findFurniture(model: CadModel, flat: Flat, area: Box, u: number,
      Deeper, against a wall or in a line with others like it: a counter (a servery, a pantry or reception unit).
      Standing by itself: a table drawn without its chairs. Small loose squares stay out: they could be anything */
   {
-    const bare = (s: Shape) => !s.round && !s.note && !s.lounge && !s.sofa && !(s.A.length + s.B.length + s.E.length);
+    const bare = (s: Shape) => !s.round && !s.tall && !s.note && !s.lounge && !s.sofa && !(s.A.length + s.B.length + s.E.length);
     const neg = (v: V): V => [-v[0], -v[1]], size = (t: Shape, e: V) => Math.abs(dot(t.a, e)) > 0.7 ? t.w : t.d;
     /** another bare piece of the same depth in a line with this one, along either of its sides */
     const inLine = (s: Shape) => [s.a, s.b].some(e => { const n: V = [-e[1], e[0]]; return all.some(t => { if (t === s || !bare(t) || Math.abs(Math.abs(dot(t.a, e)) - 0.5) < 0.46) return false; const r = sub(t.c, s.c), gap = Math.abs(dot(r, e)) - (size(s, e) + size(t, e)) / 2; return Math.abs(dot(r, n)) <= 0.06 && gap >= -0.08 && gap <= 0.25 && Math.abs(size(s, n) - size(t, n)) <= 0.06; }); });

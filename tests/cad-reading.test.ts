@@ -5,7 +5,7 @@ import { PRODUCTS } from '../src/catalog/products.ts';
 import { classOf, wetKind } from '../src/ingest/cad/classify.ts';
 import { dwgToDxf } from '../src/ingest/cad/dwg.ts';
 import { outlineOf } from '../src/ingest/cad/furniture.ts';
-import { classify, openCad, plansToOffer, readPlanContents, readRooms, readRoomsOrShell, type CadDrawing, type CatalogItem } from '../src/ingest/cad/index.ts';
+import { classify, drawnAt, openCad, plansToOffer, readPlanContents, readRooms, readRoomsOrShell, type CadDrawing, type CatalogItem } from '../src/ingest/cad/index.ts';
 import { nameRooms, typeByFurniture } from '../src/ingest/cad/labels.ts';
 import { regularize } from '../src/model/planTools.ts';
 import { arc, circle, dxf, insert, line, poly, rect, text } from './helpers/dxf.ts';
@@ -215,7 +215,7 @@ const SAMPLES = new URL('../samples/', import.meta.url);
 const base = (f: string) => existsSync(new URL(f, SAMPLES));
 const readBase = async (f: string) => {
   const cad = openCad(await dwgToDxf(new Uint8Array(readFileSync(new URL(f, SAMPLES))))); cad.plans = plansToOffer(cad.plans);
-  const { a, toPlan } = planOf(cad), { furniture, labels } = readPlanContents(cad, a, catalog, toPlan), got = readRoomsOrShell(cad, a, toPlan, furniture.items);
+  const { a, toPlan } = planOf(cad), { furniture, labels } = readPlanContents(cad, a, catalog, toPlan), got = readRoomsOrShell(cad, a, toPlan, drawnAt(furniture));
   return { cad, furniture, got, plan: got ? typeByFurniture(nameRooms(regularize(got.plan, 0.18, false), labels), furniture.report.boq) : null };
 };
 

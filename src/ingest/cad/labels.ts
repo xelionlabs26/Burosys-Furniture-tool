@@ -91,7 +91,7 @@ export function typeByFurniture(plan: Plan, pieces: { kind: string; w?: number; 
       const little = l.seats >= 2 && l.seats <= 6 && (l.kind === 'meeting' || l.kind === 'round' || (l.kind === 'sharing' && (l.w ?? 9999) <= 2000));
       if (little) small++;
       if (l.kind === 'cabin') cabins++;
-      if (l.kind === 'storage') stores++;
+      if (l.kind === 'storage' || l.kind === 'tall') stores++;
       else if (l.kind === 'run' || l.kind === 'sharing' || l.kind === 'desk') {
         if (!little) desks++;
         if (l.kind !== 'sharing' && l.seats <= 1) solo++;
@@ -107,7 +107,7 @@ export function typeByFurniture(plan: Plan, pieces: { kind: string; w?: number; 
       const long = Math.max(Math.max(...r.rects.map(q => q[2])) - Math.min(...r.rects.map(q => q[0])), Math.max(...r.rects.map(q => q[3])) - Math.min(...r.rects.map(q => q[1]))), wide = area / long;
       return long >= 6 && wide <= 3.6 && long >= wide * 3 ? call(r, 'Corridor', 'corridor') : r;
     }
-    // nothing in it but storage: lockers, files
+    // nothing in it but storage or lockers
     if (stores >= 2 && stores === all && area <= 40) return call(r, 'Store room', 'utility');
     if (solo === 1 && desks === 1 && !cabins && tables <= 1 && area <= 35) return call(r, 'Cabin', 'cabin');
     if (desks) return r;

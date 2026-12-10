@@ -120,6 +120,11 @@ export function strokesOf(cad: CadDrawing, area: Box): Stroke[] {
 export interface FurnitureDraft { sku: string; x: number; z: number; r: number; src?: string }
 /** `alts`: the ways each drawn piece can be furnished, in plan coordinates (the review panel) */
 export interface CadFurniture { items: FurnitureDraft[]; report: ImportReport; alts: Record<string, DrawnAlts> }
+/**
+ * Where everything drawn as furniture stands, placed or not (lockers are listed and left out), in plan metres:
+ * what the room reader needs to know that a room is in use.
+ */
+export const drawnAt = (f: CadFurniture): { x: number; z: number }[] => [...f.items, ...f.report.boq.filter(l => l.kind === 'tall').flatMap(l => (l.at ?? []).map(([x, z]) => ({ x, z })))];
 export interface PlanLabel { text: string; x: number; z: number }
 
 /**
@@ -206,7 +211,7 @@ export function wallLike(maybe: Pt[][], walls: Pt[][], u: number): Pt[][] {
  * Rooms and doors read from the CAD line work itself (no AI), as an unregularised plan in plan
  * coordinates; null when the drawing's walls do not enclose rooms well enough to trust.
  */
-export function readRooms(cad: CadDrawing, area: Box, toPlan: (x: number, y: number) => [number, number], furniture?: FurnitureDraft[], shell = false): Plan | null {
+export function readRooms(cad: CadDrawing, area: Box, toPlan: (x: number, y: number) => [number, number], furniture?: { x: number; z: number }[], shell = false): Plan | null {
   const u = cad.unit, m = Math.max(area.x1 - area.x0, area.y1 - area.y0) * 0.01;
   const near = (p: Pt) => p[0] >= area.x0 - m && p[0] <= area.x1 + m && p[1] >= area.y0 - m && p[1] <= area.y1 + m;
   const cls = classify(cad), { leaves } = cad.flat;
@@ -435,7 +440,7 @@ export function readGlass(cad: CadDrawing, area: Box, toPlan: (x: number, y: num
  * them: then nothing is enclosed, and the rooms are read again inside a boundary drawn round the
  * line work (`shell`), which the customer is told about.
  */
-export function readRoomsOrShell(cad: CadDrawing, area: Box, toPlan: (x: number, y: number) => [number, number], furniture?: FurnitureDraft[]): { plan: Plan; shell: boolean } | null {
+export function readRoomsOrShell(cad: CadDrawing, area: Box, toPlan: (x: number, y: number) => [number, number], furniture?: { x: number; z: number }[]): { plan: Plan; shell: boolean } | null {
   const plan = readRooms(cad, area, toPlan, furniture);
   if (plan) return { plan, shell: false };
   const boxed = readRooms(cad, area, toPlan, furniture, true);

@@ -70,6 +70,8 @@ export interface Shape {
   sofa?: boolean;
   /** a block whose name says people sit on it (a sofa, an armchair), too large to be a chair */
   lounge?: boolean;
+  /** a locker or a tall unit (CAD: a box with a cross through it): listed in the bill of quantities, never placed */
+  tall?: boolean;
   /** nobody sits at it and no note names it: the reader took it for a counter (a servery, a pantry or reception unit) or a table */
   role?: 'counter' | 'table';
   /** the return of an L-shaped desk: a person sitting at it sits at this desk */
@@ -162,6 +164,7 @@ export function placeShapes(all: Shape[], seats: Chair[], ctx: PlaceContext): { 
   const one = (s: Shape): BoqKind => {
     const from = placed.length;
     const nA = s.A.length, nB = s.B.length, nE = s.E.length, n = nA + nB + nE;
+    if (s.tall) return 'tall';
     if (s.round) {
       if (!n && s.w > 1.6) { report.skipped++; return 'other'; }
       const p = catalog.find(q => q.round && Math.abs(q.w - s.w) <= 0.15);
@@ -298,7 +301,7 @@ export function placeShapes(all: Shape[], seats: Chair[], ctx: PlaceContext): { 
     const n = list.filter(ch => sat.has(ch)).length;
     lines.set('chair|' + name, { kind: 'chair', w: mm(list[0].w), d: mm(list[0].d), ...(name ? { block: name } : {}), qty: list.length, seats: 1, placed: chair && n ? { [chair.sku]: n } : {}, fit: n ? 'match' : 'none', at: list.map(ch => [ch.c[0], ch.c[1]]), ids: list.map(ch => srcOf.get(ch) ?? '') });
   }
-  const ORDER: BoqKind[] = ['run', 'sharing', 'cabin', 'desk', 'meeting', 'round', 'table', 'counter', 'storage', 'sofa', 'chair', 'other'];
+  const ORDER: BoqKind[] = ['run', 'sharing', 'cabin', 'desk', 'meeting', 'round', 'table', 'counter', 'storage', 'sofa', 'chair', 'tall', 'other'];
   report.boq = [...lines.values()].sort((p, q) => ORDER.indexOf(p.kind) - ORDER.indexOf(q.kind) || q.qty - p.qty || q.w - p.w);
   return { placed, report };
 }
