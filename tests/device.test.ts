@@ -14,3 +14,19 @@ test('the phone layout breakpoint is the same in the code and in the stylesheet'
 test('without a browser the planner reads as a desktop', () => {
   assert.equal(TOUCH, false); assert.equal(tap, 'click');
 });
+
+test('the light on lit pieces is one colour in 3D and in the list, far from the red of the floor boxes', async () => {
+  const { SPOT_COLOR } = await import('../src/three/spots.ts');
+  const css = readFileSync(new URL('../src/ui/styles.css', import.meta.url), 'utf8');
+  assert.equal(css.match(/--spot:\s*(#[0-9a-f]{6})/i)?.[1].toLowerCase(), SPOT_COLOR.toLowerCase());
+  const red = readFileSync(new URL('../src/three/points.ts', import.meta.url), 'utf8').match(/const RED = '(#[0-9a-f]{6})'/i)?.[1];
+  assert.ok(red, 'the floor boxes have their colour in points.ts');
+  // hue, in degrees round the colour wheel
+  const hue = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255), max = Math.max(r, g, b), d = max - Math.min(r, g, b);
+    const h = d === 0 ? 0 : max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4; return (h * 60 + 360) % 360;
+  };
+  const apart = (a: string, b: string) => { const d = Math.abs(hue(a) - hue(b)); return Math.min(d, 360 - d); };
+  assert.ok(apart(SPOT_COLOR, red!) > 90, 'not a red');
+  assert.ok(apart(SPOT_COLOR, '#ff5733') > 90, 'not the orange of the selection');
+});

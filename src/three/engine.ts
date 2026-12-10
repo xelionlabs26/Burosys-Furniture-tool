@@ -33,7 +33,7 @@ const ACCENT = '#ff5733';   // Burosys accent orange
 /** the daylight every design is shown in */
 const LIGHT: Design['light'] = 'morning';
 /** how much darker the scene gets while pieces are lit up from the Pieces list */
-const DIM = 0.3;
+const DIM = 0.42;
 const GHOST_OK = new THREE.MeshStandardMaterial({ color: '#f4efe6', transparent: true, opacity: 0.72, roughness: 0.9, depthWrite: false });
 const GHOST_BAD = new THREE.MeshStandardMaterial({ color: '#d64a35', transparent: true, opacity: 0.55, roughness: 0.9, depthWrite: false });
 /** a spot that is free but inside the planning guidance: the piece can go there, with a warning */
@@ -200,24 +200,48 @@ export class Engine {
     if (this.walk) this.camera.fov = Math.min(100, this.camera.aspect >= 1 ? 62 : (2 * Math.atan(Math.tan((45 * Math.PI) / 180) / this.camera.aspect) * 180) / Math.PI);
     this.camera.setViewOffset(w, h, this.inset / 2, this.insetB / 2, w, h); this.camera.updateProjectionMatrix(); this.dirty = true;
   }
-  /** the view that frames the whole plan in the part of the window the dock leaves free */
-  private home(): Cam {
-    const b = planBounds(useStore.getState().design.plan), tanV = Math.tan((this.camera.fov * Math.PI) / 360), free = Math.max(0.4, (this.W - this.inset) / this.W), freeV = Math.max(0.4, (this.H - this.insetB) / this.H);
-    const dist = Math.max(this.radius / (tanV * this.camera.aspect * free), (this.radius * 0.85) / (tanV * freeV)) * 1.22;
-    return { az: -0.62, el: 0.72, dist, tx: (b.x0 + b.x1) / 2, tz: (b.z0 + b.z1) / 2 };
+  /** the standard view of the whole plan */
+  private home(): Cam { return this.fit(-0.62, 0.72); }
+  private fitCam = new THREE.PerspectiveCamera();
+  /**
+   * The view from one angle that shows the whole plan as large as the part of the window the dock leaves free allows:
+   * the plan's box (floor to wall tops) is put in the middle of that part, with a margin round it.
+   */
+  private fit(az: number, el: number): Cam {
+    const d = useStore.getState().design, b = planBounds(d.plan), top = d.plan.height || 2.7, cam = this.fitCam;
+    const tanV = Math.tan((this.camera.fov * Math.PI) / 360), free = Math.max(0.4, (this.W - this.inset) / this.W), freeV = Math.max(0.4, (this.H - this.insetB) / this.H);
+    let tx = (b.x0 + b.x1) / 2, tz = (b.z0 + b.z1) / 2, dist = Math.max(this.radius / (tanV * this.camera.aspect * free), (this.radius * 0.85) / (tanV * freeV)) * 1.22;
+    cam.fov = this.camera.fov; cam.aspect = this.camera.aspect; cam.near = this.camera.near; cam.far = this.camera.far; cam.updateProjectionMatrix();
+    const ce = Math.cos(el), se = Math.sin(el), v = new THREE.Vector3(), MARGIN = 0.9;
+    for (let i = 0; i < 10; i++) {
+      cam.position.set(tx + dist * ce * Math.sin(az), dist * se, tz + dist * ce * Math.cos(az)); cam.lookAt(tx, 0.4, tz); cam.updateMatrixWorld();
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      for (const x of [b.x0, b.x1]) for (const z of [b.z0, b.z1]) for (const y of [0, top]) { v.set(x, y, z).project(cam); x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); }
+      if (![x0, x1, y0, y1].every(Number.isFinite)) break;
+      // slide the target so the box sits in the middle, then step in or out until it fills the free part
+      const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, right = cx * tanV * cam.aspect * dist, fwd = (cy * tanV * dist) / Math.max(0.3, se);
+      tx += right * Math.cos(az) - fwd * Math.sin(az); tz += -right * Math.sin(az) - fwd * Math.cos(az);
+      dist *= Math.max((x1 - x0) / 2 / (free * MARGIN), (y1 - y0) / 2 / (freeV * MARGIN), 0.05);
+    }
+    return { az, el, dist: clamp(dist, 3, this.radius * 9), tx, tz };
+  }
+  /** how far away a room of this size is looked at from */
+  private reach(rad: number) {
+    const tanV = Math.tan((this.camera.fov * Math.PI) / 360), free = Math.max(0.4, (this.W - this.inset) / this.W), freeV = Math.max(0.4, (this.H - this.insetB) / this.H);
+    return Math.max(rad / (tanV * this.camera.aspect * free), (rad * 0.85) / (tanV * freeV)) * 1.22;
   }
   recentre() { this.goal = this.home(); this.dirty = true; }
   /** bring a spot on the floor to the middle of the view, close enough to see what is wrong there */
   lookAt(x: number, z: number) { this.intro = false; this.goal = { ...this.goal, tx: x, tz: z, dist: Math.min(this.goal.dist, 16) }; this.dirty = true; }
   /** fly to one room, or back to the whole plan with null */
   focusRoom(id: string | null) {
-    const r = useStore.getState().design.plan.rooms.find(q => q.id === id), h = this.home();
-    if (!r) { this.goal = { ...h, az: this.goal.az, el: Math.min(this.goal.el, 1.2) }; this.dirty = true; return; }
+    const r = useStore.getState().design.plan.rooms.find(q => q.id === id);
+    if (!r) { this.goal = this.fit(this.goal.az, clamp(this.goal.el, 0.45, 1.2)); this.dirty = true; return; }
     const x0 = Math.min(...r.rects.map(q => q[0])), x1 = Math.max(...r.rects.map(q => q[2])), z0 = Math.min(...r.rects.map(q => q[1])), z1 = Math.max(...r.rects.map(q => q[3]));
     const rad = Math.max(2.5, Math.hypot(x1 - x0, z1 - z0) / 2);
-    this.goal = { az: this.goal.az, el: clamp(this.goal.el, 0.55, 1.05), dist: Math.max(7, (h.dist * rad) / this.radius * 1.15), tx: (x0 + x1) / 2, tz: (z0 + z1) / 2 }; this.dirty = true;
+    this.goal = { az: this.goal.az, el: clamp(this.goal.el, 0.55, 1.05), dist: Math.max(7, Math.min(this.reach(rad) * 1.15, this.home().dist)), tx: (x0 + x1) / 2, tz: (z0 + z1) / 2 }; this.dirty = true;
   }
-  topView(on: boolean) { const h = this.home(); this.goal = on ? { ...h, az: 0, el: 1.5, dist: h.dist * 0.86 } : h; this.dirty = true; }
+  topView(on: boolean) { this.goal = on ? this.fit(0, 1.5) : this.home(); this.dirty = true; }
   get isTop() { return this.goal.el > 1.3; }
   private placeCamera() {
     const c = this.cam, ce = Math.cos(c.el);
@@ -234,7 +258,7 @@ export class Engine {
   /** a picture without selection marks. `overview` frames the whole plan from the standard angle, whatever the current view. */
   snapshot(type = 'image/jpeg', q = 0.9, overview = false): string {
     const marks = [this.outline, this.hoverMesh, this.ghost?.g ?? null, this.wallMark, this.spots.group], was = marks.map(m => m?.visible);
-    this.renderer.toneMappingExposure = this.exposure;
+    this.renderer.toneMappingExposure = this.exposure; this.points.fade(1);
     marks.forEach(m => { if (m) m.visible = false; });
     const keep = { cam: { ...this.cam }, inset: this.inset, insetB: this.insetB };
     if (overview) {
@@ -449,13 +473,15 @@ export class Engine {
     this.canvas.style.cursor = s.placing ? 'crosshair' : '';
     // the floor boxes follow the desks: one under every desk or table, or under the middle of a set
     if (this.pointsOf.items !== d.items || this.pointsOf.plan !== d.plan) { this.pointsOf = { items: d.items, plan: d.plan }; this.points.set(cablePoints(d), null); }
-    this.cables.group.visible = s.cables;
+    // lit pieces have the floor to themselves: the red cable runs and floor boxes come back when the lights go out
+    this.cables.group.visible = s.cables && !s.spot;
     const c = this.cablesOf;
     if (this.cables.group.visible && (c.items !== d.items || c.plan !== d.plan)) {
       this.cablesOf = { items: d.items, plan: d.plan }; this.cables.set(cableRuns(d), null);
     }
     if (this.spotOf.sku !== s.spot || (s.spot && this.spotOf.items !== d.items)) {
       this.spotOf = { sku: s.spot, items: d.items };
+      this.spots.pinScale = clamp(this.W / 1000, 0.7, 1);
       this.spots.set(s.spot ? d.items.filter(i => i.sku === s.spot && PRODUCT[i.sku]).map(i => { const p = PRODUCT[i.sku]; return { x: i.x, z: i.z, r: i.r, w: p.w, d: p.d, h: p.h }; }) : []);
     }
     this.syncWallMark();
@@ -748,7 +774,7 @@ export class Engine {
     if (this.cables.tick(dt)) animating = true;
     // while pieces are lit up, the rest of the scene is a little darker
     if (this.spots.tick(dt, this.still)) animating = true;
-    this.renderer.toneMappingExposure = this.exposure * (1 - DIM * this.spots.level);
+    this.renderer.toneMappingExposure = this.exposure * (1 - DIM * this.spots.level); this.points.fade(1 - this.spots.level);
     if ((moving || this.dirty || animating || this.fades.size) && this.updateFades(dt)) animating = true;
     if (!moving && !this.dirty && !animating && !this.wallsMoving) return;
     this.placeCamera();

@@ -394,7 +394,20 @@ function Pieces({ pics, onWhole }: { pics: Record<string, string>; onWhole: () =
     count(); return e.onFrame(count);
   }, [spot]);
   const lit = lines.find(l => l.sku === spot);
+  const back = useRef(0);
+  useEffect(() => () => clearTimeout(back.current), []);
+  /**
+   * Pointing at a line lights its pieces up and, after a moment on the line, steps the view back to the whole office,
+   * so every copy is on screen. The line that is kept lit does not do this: the view was set when it was clicked,
+   * and may have been moved on purpose since.
+   */
+  const point = (sku: string) => {
+    a.setSpot(sku); clearTimeout(back.current); if (pin === sku) return;
+    back.current = window.setTimeout(() => { if (step >= 0) { setStep(-1); a.select(null); } onWhole(); }, 160);
+  };
+  const leave = () => { clearTimeout(back.current); a.setSpot(pin); };
   const keep = (sku: string) => {
+    clearTimeout(back.current);
     if (pin === sku) { setPin(null); if (TOUCH) a.setSpot(null); return; }
     setPin(sku); setStep(-1); a.setSpot(sku); a.select(null); onWhole();
   };
@@ -408,13 +421,13 @@ function Pieces({ pics, onWhole }: { pics: Record<string, string>; onWhole: () =
   return <>
     <p className="hint usedhint" aria-live="polite">{lit
       ? <><b>{lit.qty} lit up</b>{away > 0 ? ` · ${away} outside this view. ${pin === lit.sku ? 'Choose Show all to see them.' : `${Tap} the line to see them all.`}` : pin === lit.sku ? ` · ${Tap} the line again to switch the lights off.` : ` · ${Tap} to keep ${lit.qty > 1 ? 'them' : 'it'} lit.`}</>
-      : TOUCH ? 'Tap a line to light up every one of that piece in the 3D view.' : 'Point at a line to light up every one of that piece in the 3D view. Click to keep it lit.'}</p>
+      : TOUCH ? 'Tap a line to see every one of that piece lit up in blue on the whole plan.' : 'Point at a line to see every one of that piece lit up in blue on the whole plan. Click to keep it lit.'}</p>
     <div className="usedlist">
       {lines.map(l => (
         <div key={l.sku} className={'used' + (spot === l.sku ? ' lit' : '') + (pin === l.sku ? ' pin' : '')}>
           <button className="usedrow" aria-pressed={pin === l.sku} onClick={() => keep(l.sku)}
-            onPointerEnter={e => { if (e.pointerType === 'mouse') a.setSpot(l.sku); }} onPointerLeave={e => { if (e.pointerType === 'mouse') a.setSpot(pin); }}
-            onFocus={() => a.setSpot(l.sku)} onBlur={() => a.setSpot(pin)}>
+            onPointerEnter={e => { if (e.pointerType === 'mouse') point(l.sku); }} onPointerLeave={e => { if (e.pointerType === 'mouse') leave(); }}
+            onFocus={() => point(l.sku)} onBlur={leave}>
             <span className="pic">{pics[l.sku] ? <img src={pics[l.sku]} alt="" /> : <span className="ph" />}</span>
             <span className="what"><span className="nm">{l.name}</span><span className="each">{l.unit == null ? 'Price on request' : `${inr(l.unit)} each`}</span></span>
             <span className="qty"><b>× {l.qty}</b><span>{l.amount == null ? 'On request' : inr(l.amount)}</span></span>
@@ -509,7 +522,7 @@ export function Studio() {
     if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__planner = { engine: e, store: useStore };
     // the panels leave room for the model; during a walkthrough the view takes the whole screen
     let full = false;
-    const inset = () => full ? e.setInset(0, 0) : !isNarrow() ? e.setInset(392, 0) : e.setInset(0, Math.round(innerHeight * 0.5)); inset(); addEventListener('resize', inset);
+    const inset = () => full ? e.setInset(0, 0) : !isNarrow() ? e.setInset(392, 64) : e.setInset(0, Math.round(innerHeight * 0.5)); inset(); addEventListener('resize', inset);
     let was = false;
     const offWalk = e.onWalk(s => { if (s.active !== was) { was = s.active; full = s.active; inset(); } setWalk(prev => (prev && prev.active === s.active && prev.playing === s.playing && prev.room === s.room && prev.rate === s.rate && prev.total === s.total) ? prev : s); });
     setReady(true);

@@ -56,6 +56,8 @@ export class PointLayer {
   private ghostG: THREE.Group | null = null;
   constructor() { this.group.add(this.marks); }
   set(points: CablePoint[], selected: string | null) { this.marks.clear(); for (const p of points) this.marks.add(marker(p, p.id, p.id === selected)); }
+  /** 1 shows the points, 0 hides them: they step back while pieces are lit up in the Pieces tab */
+  fade(k: number) { pin.opacity = 0.95 * k; pinGhost.opacity = 0.6 * k; this.group.visible = k > 0.03; }
   /** the point that would be dropped here; null hides it */
   ghost(p: PointSpot | null) { if (this.ghostG) { this.group.remove(this.ghostG); this.ghostG = null; } if (p) { this.ghostG = marker(p, null, false, true); this.group.add(this.ghostG); } }
   /** everything a click can land on */

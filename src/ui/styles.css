@@ -1,7 +1,7 @@
 :root {
   /* Burosys office palette, from burosys.com: black ink on white, neutral greys, one orange accent */
   --bg: #f3f3f3; --paper: #ffffff; --ink: #000000; --ink2: #4d4d4d; --ink3: #757575;
-  --line: rgba(0, 0, 0, .1); --soft: rgba(0, 0, 0, .05); --acc: #ff5733; --acc-soft: rgba(255, 87, 51, .1);
+  --line: rgba(0, 0, 0, .1); --soft: rgba(0, 0, 0, .05); --acc: #ff5733; --acc-soft: rgba(255, 87, 51, .1); --spot: #1463ff;
   --ok: #0f9f4f; --bad: #a3271f; --r: 16px; --t: .16s ease;
   --sans: Inter, 'Helvetica Neue', Arial, system-ui, sans-serif;
   /* display type: the site sets headlines in bold upper case with tight tracking */
@@ -198,16 +198,16 @@ a { color: inherit; }
 /* the pieces in the plan: point at a line and every copy lights up in 3D */
 .kpis button { text-align: left; transition: box-shadow var(--t), background var(--t); }
 .kpis button:hover, .kpis button.on { background: #fff; box-shadow: inset 0 0 0 1.5px var(--ink); }
-.usedhint { min-height: 2.9em; flex: none; } .usedhint b { color: var(--acc); font-weight: 600; }
+.usedhint { min-height: 2.9em; flex: none; } .usedhint b { color: var(--spot); font-weight: 600; }
 .usedlist { display: grid; gap: 6px; flex: none; }
 .used { border-radius: 12px; background: rgba(255, 255, 255, .75); box-shadow: inset 0 0 0 1px var(--line); transition: box-shadow var(--t), background var(--t); }
-.used.lit { background: #fff; box-shadow: inset 0 0 0 1.5px var(--acc); }
-.used.pin { box-shadow: inset 0 0 0 2px var(--acc); }
+.used.lit { background: #fff; box-shadow: inset 0 0 0 1.5px var(--spot); }
+.used.pin { box-shadow: inset 0 0 0 2px var(--spot); }
 .usedrow { display: grid; grid-template-columns: 54px 1fr auto; gap: 10px; align-items: center; width: 100%; padding: 6px 12px 6px 8px; text-align: left; }
 .usedrow .pic { aspect-ratio: 4 / 3; } .usedrow .nm { min-height: 0; }
 .usedrow .what { display: grid; gap: 2px; min-width: 0; } .usedrow .each { font-size: 11.5px; color: var(--ink3); }
 .usedrow .qty { display: grid; justify-items: end; gap: 1px; } .usedrow .qty b { font-size: 15px; font-weight: 600; } .usedrow .qty span { font-size: 11.5px; color: var(--ink2); white-space: nowrap; }
-.used.lit .qty b { color: var(--acc); }
+.used.lit .qty b { color: var(--spot); }
 .usedstep { display: flex; align-items: center; gap: 8px; padding: 2px 12px 9px 72px; font-size: 12.5px; color: var(--ink2); }
 .usedstep > button:not(.link) { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line); background: #fff; }
 .usedstep > button:not(.link):hover { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .28); }
