@@ -1,6 +1,5 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pointSpot, pointsInRooms } from '../src/model/points.ts';
 import { regularize, scalePlan } from '../src/model/planTools.ts';
 import type { Design, Plan } from '../src/model/types.ts';
 import { deriveWalls, orphanPartitions, withWallKind } from '../src/model/walls.ts';
@@ -55,29 +54,6 @@ test('partitions are quoted by the running metre', () => {
   assert.match(lines[0].finish, /Frosted band/); assert.match(lines[0].note, /8\.0 m run × 3\.0 m high = 24\.0 sq m/);
 });
 
-test('a cable point lands on the floor, or on a wall when it is close to one', () => {
-  const p = plan(), walls = deriveWalls(p), at = (x: number, z: number) => pointSpot(walls, p.rooms, x, z);
-  assert.deepEqual(at(5.02, 3.98), { x: 5, z: 4 });
-  assert.equal(at(-2, 4), null); assert.equal(at(5, 9), null);
-  // near the north wall (outer, 0.2 m thick): onto its inside face, facing into the room
-  let s = at(5.02, 0.3)!; assert.equal(s.wall, true); near(s.x, 5); near(s.z, 0.1); near(s.r!, 0);
-  // either side of the wall between the rooms
-  s = at(9.8, 2)!; near(s.x, 9.95); near(s.r!, -Math.PI / 2);
-  s = at(10.2, 2)!; near(s.x, 10.05); near(s.r!, Math.PI / 2);
-  // not across a doorway: the point stays on the floor
-  assert.deepEqual(at(9.8, 4), { x: 9.8, z: 4 });
-  // and nothing is fixed to a glass partition
-  const g = withWallKind(p, between(p), 'glass');
-  assert.equal(pointSpot(deriveWalls(g), g.rooms, 9.8, 2)!.wall, undefined);
-});
-
-test('cable points outside the rooms are dropped when the plan changes', () => {
-  const p = plan(), pts = [{ id: 'a', x: 5, z: 4 }, { id: 'b', x: 12, z: 4 }, { id: 'c', x: 10.05, z: 2, wall: true, r: Math.PI / 2 }];
-  assert.deepEqual(pointsInRooms(pts, p.rooms).map(q => q.id), ['a', 'b', 'c']);
-  assert.deepEqual(pointsInRooms(pts, p.rooms.slice(0, 1)).map(q => q.id), ['a']);
-  assert.deepEqual(pointsInRooms(undefined, p.rooms), []);
-});
-
 test('a partition can stop below the ceiling, keeps its height through changes, and is quoted at that height', () => {
   let p = withWallKind(plan(), between(plan()), 'glass', 'band', 2.1);
   assert.equal(between(p).top, 2.1); assert.equal(p.partitions![0].top, 2.1);
@@ -92,33 +68,41 @@ test('a partition can stop below the ceiling, keeps its height through changes, 
   p = withWallKind(p, between(p), 'glass', undefined, 3.2); assert.equal(between(p).top, undefined);
 });
 
-test('cable runs: each desk is fed from its nearest point in the same room, along the floor and up into the desk', async () => {
-  const { cableRuns, CABLE_Y } = await import('../src/model/cables.ts');
+test('floor boxes follow the desks: one under each desk or table, one in the middle of desks that stand together', async () => {
+  const { cablePoints, cableRuns, CABLE_Y } = await import('../src/model/cables.ts');
+  // flexi-linear-2 is 2.4 × 0.64 m; loop-cabin 1.8 × 1.82 m
   const d = {
     plan: plan(),
     items: [
       { id: 'w1', sku: 'flexi-linear-2', x: 3, z: 2, r: 0, fin: {} },
-      { id: 'w2', sku: 'flexi-linear-2', x: 7, z: 6, r: 0, fin: {} },
-      { id: 'c1', sku: 'loop-cabin', x: 12, z: 6, r: 0, fin: {} },
+      { id: 'w2', sku: 'flexi-linear-2', x: 5.4, z: 2, r: 0, fin: {} },   // end to end with w1: one set
+      { id: 'w3', sku: 'flexi-linear-2', x: 4.2, z: 2.64, r: 0, fin: {} }, // back to back with both: the same set
+      { id: 'w4', sku: 'flexi-linear-2', x: 3, z: 6, r: 0, fin: {} },     // on its own
+      { id: 'c1', sku: 'loop-cabin', x: 12, z: 4, r: Math.PI / 2, fin: {} },
+      { id: 'c2', sku: 'loop-cabin', x: 9, z: 6.9, r: 0, fin: {} },       // close to the cabin's table, but in the office
       { id: 'ch', sku: 'echo', x: 3, z: 3, r: 0, fin: {} },
     ],
-    // a floor box in the office, and a wall point in the cabin facing into it (−x)
-    points: [{ id: 'f', x: 4, z: 4 }, { id: 'w', x: 13.95, z: 2, wall: true, r: -Math.PI / 2 }],
   } as unknown as Design;
+  const pts = cablePoints(d);
+  assert.equal(pts.length, 4, 'chairs need no box; the three desks together share one');
+  const at = (x: number, z: number) => assert.ok(pts.some(p => Math.abs(p.x - x) < 1e-6 && Math.abs(p.z - z) < 1e-6), `a box at ${x}, ${z}`);
+  at(4.2, (1.68 + 2.96) / 2); at(3, 6); at(12, 4); at(9, 6.9);
   const runs = cableRuns(d), by = new Map(runs.map(r => [r.item, r]));
-  assert.deepEqual([...by.keys()].sort(), ['c1', 'w1', 'w2'], 'desks and tables, not chairs');
-  // the cabin's own wall point feeds the cabin table, though the office floor box is nearer as the crow flies
-  assert.equal(by.get('w1')!.point, 'f'); assert.equal(by.get('w2')!.point, 'f'); assert.equal(by.get('c1')!.point, 'w');
+  assert.deepEqual([...by.keys()].sort(), ['c1', 'c2', 'w1', 'w2', 'w3', 'w4'], 'desks and tables, not chairs');
+  assert.equal(by.get('w1')!.point, by.get('w2')!.point); assert.equal(by.get('w1')!.point, by.get('w3')!.point);
+  assert.notEqual(by.get('c1')!.point, by.get('c2')!.point, 'a wall between them: two boxes');
   for (const r of runs) {
     // every leg is straight along one axis, and the run ends up inside the desk
     for (let i = 1; i < r.path.length; i++) assert.equal(r.path[i].filter((v, k) => Math.abs(v - r.path[i - 1][k]) > 1e-9).length, 1);
     const end = r.path[r.path.length - 1], it = d.items.find(i => i.id === r.item)!;
-    near(end[0], it.x); near(end[2], it.z); assert.ok(end[1] > 0.5);
-    assert.ok(r.path.slice(0, -1).some(p => p[1] === CABLE_Y), 'runs along the floor');
+    near(end[0], it.x); near(end[2], it.z); assert.ok(end[1] > 0.5); near(r.path[0][1], CABLE_Y);
   }
-  // the wall point's cable first comes down its stem
-  assert.ok(by.get('c1')!.path[0][1] > by.get('c1')!.path[1][1]);
-  assert.deepEqual(cableRuns({ ...d, points: [] }), []);
+  // a lone table's box is under its middle: the cable just rises into it
+  assert.equal(by.get('w4')!.path.length, 2);
+  // moving a desk moves its box
+  const moved = cablePoints({ ...d, items: d.items.map(i => i.id === 'w4' ? { ...i, x: 6 } : i) });
+  assert.ok(moved.some(p => p.x === 6 && p.z === 6));
+  assert.deepEqual(cablePoints({ ...d, items: [] }), []);
 });
 
 test('one wall can be removed: nothing is built there, its door and partition go with it, and undo brings it back', async () => {

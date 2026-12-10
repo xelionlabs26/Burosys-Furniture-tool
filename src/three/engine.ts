@@ -8,7 +8,6 @@ import { X } from '../catalog/builders.ts';
 import { FINISHES } from '../catalog/finishes.ts';
 import { PRODUCT, type Product } from '../catalog/products.ts';
 import { blockedBy, resolveMove, ruleNudge, snapTarget } from '../model/placement.ts';
-import { pointSpot } from '../model/points.ts';
 import { explain, fmtLen, newRuleBreaks, openChecks, zonesFor, type Violation } from '../model/rules.ts';
 import type { CablePoint, Design, Item, Plan } from '../model/types.ts';
 import { planBounds } from '../model/walls.ts';
@@ -19,7 +18,7 @@ import { LensPass, warmEnvironment } from './post.ts';
 import { buildShell, PLINTH, type Shell } from './shell.ts';
 import { PointLayer } from './points.ts';
 import { CableLayer } from './cables.ts';
-import { cableRuns } from '../model/cables.ts';
+import { cablePoints, cableRuns } from '../model/cables.ts';
 import { planTour, poseAt, type Tour } from './walkthrough.ts';
 import { ZoneLayer, type FloorZone } from './zones.ts';
 import { Tap } from '../device.ts';
@@ -53,7 +52,6 @@ const copyLight = (l: Light): Light => ({ dir: l.dir.clone(), sun: l.sun.clone()
 type Drag =
   | { kind: 'orbit' | 'pan'; sx: number; sy: number; lx: number; ly: number; moved: boolean }
   | { kind: 'item'; id: string; sx: number; sy: number; ox: number; oz: number; moved: boolean }
-  | { kind: 'point'; id: string; sx: number; sy: number; moved: boolean }
   | { kind: 'look'; sx: number; sy: number; lx: number; ly: number; moved: boolean };
 
 export class Engine {
@@ -99,10 +97,10 @@ export class Engine {
   private ghost: { g: THREE.Group; sku: string; x: number; z: number; r: number; ok: boolean; manual: boolean; shown: boolean; why: string | null; breaks: Violation[] } | null = null;
   private zones = new ZoneLayer();
   private points = new PointLayer();
-  private pointsOf: { list?: CablePoint[]; sel?: string | null } = {};
+  private pointsOf: { items?: Item[]; plan?: Plan } = {};
   /** the animated cable runs from the points to the desks, rebuilt when points, furniture or rooms change */
   private cables = new CableLayer();
-  private cablesOf: { points?: unknown; items?: unknown; plan?: unknown; focus?: string | null } = {};
+  private cablesOf: { items?: unknown; plan?: unknown } = {};
   /** a bright line along the foot of the selected wall */
   private wallMark = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: ACCENT }));
   private zoneKey = '';
@@ -438,13 +436,13 @@ export class Engine {
     this.syncOutline(d.items.find(i => i.id === s.sel));
     this.syncHover(d.items.find(i => i.id === this.hoverId && i.id !== s.sel));
     if ((s.placing ?? '') !== (this.ghost?.sku ?? '')) this.setGhost(s.placing);
-    this.canvas.style.cursor = s.placing || s.placingPoint ? 'crosshair' : '';
-    if (this.pointsOf.list !== d.points || this.pointsOf.sel !== s.selPoint) { this.pointsOf = { list: d.points, sel: s.selPoint }; this.points.set(d.points ?? [], s.selPoint); }
-    if (!s.placingPoint) this.points.ghost(null);
-    this.cables.group.visible = s.cables || s.placingPoint || !!s.selPoint;
+    this.canvas.style.cursor = s.placing ? 'crosshair' : '';
+    // the floor boxes follow the desks: one under every desk or table, or under the middle of a set
+    if (this.pointsOf.items !== d.items || this.pointsOf.plan !== d.plan) { this.pointsOf = { items: d.items, plan: d.plan }; this.points.set(cablePoints(d), null); }
+    this.cables.group.visible = s.cables;
     const c = this.cablesOf;
-    if (this.cables.group.visible && (c.points !== d.points || c.items !== d.items || c.plan !== d.plan || c.focus !== s.selPoint)) {
-      this.cablesOf = { points: d.points, items: d.items, plan: d.plan, focus: s.selPoint }; this.cables.set(cableRuns(d), s.selPoint);
+    if (this.cables.group.visible && (c.items !== d.items || c.plan !== d.plan)) {
+      this.cablesOf = { items: d.items, plan: d.plan }; this.cables.set(cableRuns(d), null);
     }
     this.syncWallMark();
     this.syncZones();
@@ -619,14 +617,6 @@ export class Engine {
     this.aim(e); const hit = this.ray.intersectObjects(this.itemsG.children, true)[0];
     return hit ? (hit.object.userData.itemId as string) ?? null : null;
   }
-  private pickPoint(e: { clientX: number; clientY: number }): string | null {
-    this.aim(e); const hit = this.ray.intersectObjects(this.points.pickable, true)[0];
-    return hit ? (hit.object.userData.pointId as string) ?? null : null;
-  }
-  /** where a cable point would land under the pointer */
-  private spotAt(e: { clientX: number; clientY: number }) {
-    const p = this.floorPoint(e), d = useStore.getState().design; return p ? pointSpot(wallsOf(d.plan), d.plan.rooms, p.x, p.z) : null;
-  }
   private down(e: PointerEvent) {
     this.intro = false; this.camRate = 11; this.alt = e.altKey;
     this.canvas.setPointerCapture(e.pointerId); this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -634,10 +624,7 @@ export class Engine {
     if (this.pointers.size === 2) { const [a, b] = [...this.pointers.values()]; this.pinch = Math.hypot(a.x - b.x, a.y - b.y); this.drag = { kind: 'pan', sx: (a.x + b.x) / 2, sy: (a.y + b.y) / 2, lx: (a.x + b.x) / 2, ly: (a.y + b.y) / 2, moved: true }; return; }
     const s = useStore.getState(), base = { sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, moved: false };
     if (e.button === 2 || e.button === 1 || e.shiftKey) { this.drag = { kind: 'pan', ...base }; return; }
-    if (!s.placing && !s.placingPoint) {
-      // a cable point is small and shows through furniture, so it is tried first
-      const pid = this.pickPoint(e);
-      if (pid) { s.selectPoint(pid); this.drag = { kind: 'point', id: pid, sx: e.clientX, sy: e.clientY, moved: false }; return; }
+    if (!s.placing) {
       const id = this.pickItem(e);
       if (id) { const it = s.design.items.find(i => i.id === id), p = this.floorPoint(e); if (it && p) { s.select(id); this.drag = { kind: 'item', id, sx: e.clientX, sy: e.clientY, ox: it.x - p.x, oz: it.z - p.z, moved: false }; return; } }
     }
@@ -657,15 +644,8 @@ export class Engine {
       if (this.pinch > 0) this.goal.dist = clamp(this.goal.dist * (this.pinch / dist), 3, this.radius * 9); this.pinch = dist;
       this.pan(mx - dg.lx, my - dg.ly); dg.lx = mx; dg.ly = my; return;
     }
-    if (!dg && s.placingPoint) { this.points.ghost(this.spotAt(e)); this.dirty = true; return; }
-    if (!dg) { if (this.ghost) { if (this.awayFromPlaced(e)) { const p = this.floorPoint(e); if (p) this.updateGhost(p.x, p.z); } } else if (this.pickPoint(e)) { this.setHover(null); this.canvas.style.cursor = 'grab'; } else { const id = this.pickItem(e); this.setHover(id); this.canvas.style.cursor = id ? 'grab' : ''; } return; }
+    if (!dg) { if (this.ghost) { if (this.awayFromPlaced(e)) { const p = this.floorPoint(e); if (p) this.updateGhost(p.x, p.z); } } else { const id = this.pickItem(e); this.setHover(id); this.canvas.style.cursor = id ? 'grab' : ''; } return; }
     const far = Math.hypot(e.clientX - dg.sx, e.clientY - dg.sy) > 5;
-    if (dg.kind === 'point') {
-      if (!dg.moved && !far) return;
-      if (!dg.moved) { dg.moved = true; s.checkpoint(); this.canvas.style.cursor = 'grabbing'; }
-      const spot = this.spotAt(e); if (spot) s.movePoint(dg.id, spot);
-      return;
-    }
     if (dg.kind === 'item') {
       if (!dg.moved && !far) return;
       if (!dg.moved) { dg.moved = true; s.checkpoint(); this.canvas.style.cursor = 'grabbing'; this.setHover(null); if (!this.still) { this.lifted = dg.id; this.tweens.add(this.liftTween); } }
@@ -692,16 +672,11 @@ export class Engine {
     if (this.pointers.size === 1 && dg?.kind === 'pan') { const [f] = [...this.pointers.values()]; this.drag = { kind: 'orbit', sx: f.x, sy: f.y, lx: f.x, ly: f.y, moved: true }; return; }
     if (this.pointers.size) return; this.drag = null; this.lifted = null; this.syncZones();
     if (this.walk) { this.canvas.style.cursor = 'grab'; if (dg && !dg.moved && !cancelled) this.playWalk(); return; }
-    this.canvas.style.cursor = useStore.getState().placing || useStore.getState().placingPoint ? 'crosshair' : '';
+    this.canvas.style.cursor = useStore.getState().placing ? 'crosshair' : '';
     if (!dg || cancelled || dg.moved) return;
     const s = useStore.getState();
-    if (dg.kind === 'item' || dg.kind === 'point') return;
-    if (dg.kind === 'pan') { if (e.button === 2) { if (s.placing) s.setPlacing(null); if (s.placingPoint) s.setPlacingPoint(false); } return; }
-    if (s.placingPoint) {
-      const spot = this.spotAt(e);
-      if (spot) s.addPoint(spot); else s.say(`${Tap} inside a room, or close to a wall`);
-      return;
-    }
+    if (dg.kind === 'item') return;
+    if (dg.kind === 'pan') { if (e.button === 2) { if (s.placing) s.setPlacing(null); } return; }
     if (this.ghost) {
       const p = this.floorPoint(e); if (p) this.updateGhost(p.x, p.z);
       const gh = this.ghost;

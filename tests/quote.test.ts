@@ -18,7 +18,7 @@ const desk = Object.values(PRODUCT).find(p => p.surface && !p.round)!, chair = O
 const design = (): Design => ({
   plan: { ...samplePlan(), partitions: [{ id: 'p1', hz: false, c: 6, u: 2, kind: 'glass', film: 'band' }] },
   items: [{ id: 'i1', sku: desk.sku, x: 12, z: 4, r: 0, fin: {} }, { id: 'i2', sku: chair.sku, x: 12, z: 5, r: Math.PI, fin: {} }],
-  floors: {}, wallFinish: 'paint-white', light: 'morning', points: [{ id: 'c1', x: 10, z: 3 }],
+  floors: {}, wallFinish: 'paint-white', light: 'morning',
 });
 const person: Customer = { name: ' Asha Rao ', company: 'Northwind Interiors', city: 'Pune', phone: '98765 43210', email: '', notes: '', offers: false };
 
@@ -36,7 +36,7 @@ test('lead: name, company, city and a phone number are needed; the phone is kept
   for (const bad of ['', 'hello', 'not a site.com', 'javascript:alert(1)', 'a@b.com']) assert.equal(cleanWebsite(bad), '', bad);
 });
 
-test('2D layout: floors, furniture, walls cut at doors, door leaves, the cable point; names only when asked', () => {
+test('2D layout: floors, furniture, walls cut at doors, door leaves, the floor box under the desk; names only when asked', () => {
   const d = design(), dr = planDrawing(d), named = planDrawing(d, { names: true });
   const count = (k: string) => dr.shapes.filter(s => s.k === k).length;
   assert.ok(count('poly') > d.plan.rooms.length + 2);
