@@ -8,6 +8,7 @@ import { RULE_TITLES, explain, fmtLen, openChecks, type RuleId, type Violation }
 import { GLASS_FILMS, PARTITION_TOPS, WALL_KINDS, type GlassFilm, type WallKind } from '../model/types.ts';
 import { useStore, wallsOf, worldOf } from '../state/store.ts';
 import { swapsFor } from '../state/swap.ts';
+import { usedPieces } from '../quote/used.ts';
 import { Engine, type RuleMark, type WalkState } from '../three/engine.ts';
 import { loadModels, onModelLoaded, pictureOf, prefetchModel, renderThumbs } from '../three/models.ts';
 import { swatchCss } from '../three/textures.ts';
@@ -134,7 +135,7 @@ function Dock({ onQuote, onBoq, onTeam, onReview }: { onQuote: () => void; onBoq
   const hasDesks = design.items.some(needsPower);
   const a = useStore.getState();
   const startNew = () => { if (confirm('Start again with a new floor plan? This plan and its furniture will be cleared.')) a.reset(); };
-  const [tab, setTab] = useState<'furnish' | 'finishes' | 'view'>('furnish');
+  const [tab, setTab] = useState<'furnish' | 'pieces' | 'finishes' | 'view'>('furnish');
   const [cat, setCat] = useState<CategoryId>('workstations');
   const [q, setQ] = useState('');
   const selId = useStore(s => s.sel), selItem = design.items.find(i => i.id === selId);
@@ -177,14 +178,14 @@ function Dock({ onQuote, onBoq, onTeam, onReview }: { onQuote: () => void; onBoq
         <div className="dock-top">
           <div className="brandline"><Wordmark small /><span className="tag">Space Planner</span></div>
           <div className="dock-actions">
-            <button className="btn sm" onClick={() => a.setStage('plan')} title="Check or correct rooms, doors, windows and scale"><Icon name="edit" size={15} />Edit plan</button>
+            <button className="btn sm" onClick={() => a.setStage('plan')} title="Check or correct rooms, doors, windows and scale" aria-label="Edit plan"><Icon name="edit" size={15} /><span className="lbl-wide">Edit plan</span></button>
             <button className="btn sm" onClick={startNew} title="Upload a different floor plan" aria-label="New plan"><Icon name="upload" size={15} /><span className="lbl">New plan</span></button>
           </div>
         </div>
         <div className="kpis">
           <div><b>{quote.area.toFixed(0)} m²</b><span>{(quote.area * 10.764).toFixed(0)} sq ft</span></div>
           <div><b>{quote.seats}</b><span>seats</span></div>
-          <div><b>{quote.pieces}</b><span>pieces</span></div>
+          <button className={tab === 'pieces' ? 'on' : ''} onClick={() => setTab('pieces')} title="See every piece in the plan"><b>{quote.pieces}</b><span>pieces</span></button>
         </div>
         <div className="focusrow">
           {/* always there: one click back to the whole office, from any room */}
@@ -197,7 +198,7 @@ function Dock({ onQuote, onBoq, onTeam, onReview }: { onQuote: () => void; onBoq
           </label>
         </div>
         <nav className="tabs" role="tablist">
-          {(['furnish', 'finishes', 'view'] as const).map(t => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t === 'furnish' ? 'Furnish' : t === 'finishes' ? 'Finishes' : 'View'}</button>)}
+          {(['furnish', 'pieces', 'finishes', 'view'] as const).map(t => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t === 'furnish' ? 'Furnish' : t === 'pieces' ? 'Pieces' : t === 'finishes' ? 'Finishes' : 'View'}</button>)}
         </nav>
       </header>
 
@@ -224,6 +225,7 @@ function Dock({ onQuote, onBoq, onTeam, onReview }: { onQuote: () => void; onBoq
           </div>
         </>}
 
+        {tab === 'pieces' && <Pieces pics={pics} onWhole={() => lookAt('')} />}
         {tab === 'finishes' && <>
           <section>
             <h3>Looks</h3>
@@ -264,7 +266,7 @@ function Dock({ onQuote, onBoq, onTeam, onReview }: { onQuote: () => void; onBoq
 
         {tab === 'view' && <>
           <section><h3>Walls</h3><div className="seg">{([['cut', 'Cut-away'], ['up', 'All up'], ['down', 'All down']] as const).map(([k, n]) => <button key={k} className={wallMode === k ? 'on' : ''} onClick={() => a.setWallMode(k)}>{n}</button>)}</div><p className="hint">Cut-away lowers the walls between you and the rooms.</p></section>
-          <section><h3>Cables</h3><label className="check"><input type="checkbox" checked={cables} onChange={a.toggleCables} disabled={!hasDesks} />Show cable runs</label><p className="hint">{hasDesks ? 'Every desk and table has a floor box (red dot) at its centre; desks that stand together share one. Thick lines join the floor boxes of a room, thin ones run up into the desks. A picture of the idea, not an electrical design.' : 'The red floor boxes appear under the desks and tables once you place some.'}</p></section>
+          <section><h3>Cables</h3><label className="check"><input type="checkbox" checked={cables} onChange={a.toggleCables} disabled={!hasDesks} />Show cable runs</label><p className="hint">{hasDesks ? 'Every desk and table has a floor box (red dot) at its centre; desks that stand together share one. Thick lines join the floor boxes, from room to room through the doors; thin ones run up into the desks. A picture of the idea, not an electrical design.' : 'The red floor boxes appear under the desks and tables once you place some.'}</p></section>
           <section><h3>Snapping</h3><label className="check"><input type="checkbox" checked={snap} onChange={a.toggleSnap} />Snap to walls and to neighbouring pieces</label></section>
           <section><h3>Planning rules</h3><label className="check"><input type="checkbox" checked={rules} onChange={a.toggleRules} />Warn about space behind seats, between rows and at doors</label><p className="hint">1.07 m (3′6″) behind a seat, 1.83 m (6′) between back-to-back rows, 1.22 m (4′) clear at doors. A piece can still go closer: it turns amber, is placed, and the Layout check lists it.</p></section>
           <section><h3>Plan</h3>
@@ -359,6 +361,74 @@ function ItemCard() {
       {p.slug && <a className="link" href={`${SITE}/products/${p.slug}`} target="_blank" rel="noreferrer">View on burosys.com</a>}
     </div>
   );
+}
+
+/* ───────── the pieces in the plan ───────── */
+/**
+ * Every product used in the plan, with how many. Pointing at a line lights up every copy of it in the
+ * 3D view; a click keeps it lit, shows the whole office, and lets the visitor step from one copy to the next.
+ */
+function Pieces({ pics, onWhole }: { pics: Record<string, string>; onWhole: () => void }) {
+  const items = useStore(s => s.design.items), spot = useStore(s => s.spot), a = useStore.getState();
+  const lines = useMemo(() => usedPieces(items), [items]);
+  const [pin, setPin] = useState<string | null>(null), [step, setStep] = useState(-1), [away, setAway] = useState(0);
+  // leaving the tab puts the lights out
+  useEffect(() => () => useStore.getState().setSpot(null), []);
+  // the pinned product was deleted or switched to another
+  useEffect(() => { if (pin && !lines.some(l => l.sku === pin)) { setPin(null); a.setSpot(null); } }, [lines, pin]);
+  // how many of the lit pieces are outside the 3D view, or behind this panel
+  useEffect(() => {
+    if (!spot || !engine) { setAway(0); return; }
+    const e = engine; let last = 0;
+    const count = () => {
+      // a few times a second is enough
+      const now = performance.now(); if (now - last < 250) return; last = now;
+      const dock = document.querySelector('.dock')?.getBoundingClientRect(), W = innerWidth, H = innerHeight; let out = 0;
+      for (const it of useStore.getState().design.items) {
+        if (it.sku !== spot) continue;
+        const p = e.project(it.x, 0.4, it.z);
+        if (p.x < 0 || p.y < 0 || p.x > W || p.y > H || (dock && p.x > dock.left && p.x < dock.right && p.y > dock.top && p.y < dock.bottom)) out++;
+      }
+      setAway(v => (v === out ? v : out));
+    };
+    count(); return e.onFrame(count);
+  }, [spot]);
+  const lit = lines.find(l => l.sku === spot);
+  const keep = (sku: string) => {
+    if (pin === sku) { setPin(null); if (TOUCH) a.setSpot(null); return; }
+    setPin(sku); setStep(-1); a.setSpot(sku); a.select(null); onWhole();
+  };
+  /** look at the next (or the one before) copy of the pinned product */
+  const go = (l: { ids: string[] }, by: number) => {
+    const k = step < 0 ? (by > 0 ? 0 : l.ids.length - 1) : (step + by + l.ids.length) % l.ids.length, it = useStore.getState().design.items.find(i => i.id === l.ids[k]);
+    // the copy looked at is selected, so it has its outline and its card
+    setStep(k); if (it) { engine?.lookAt(it.x, it.z); a.select(it.id); }
+  };
+  if (!lines.length) return <p className="hint">No furniture in the plan yet. Pick pieces in the Furnish tab and {tap} in a room to place them.</p>;
+  return <>
+    <p className="hint usedhint" aria-live="polite">{lit
+      ? <><b>{lit.qty} lit up</b>{away > 0 ? ` · ${away} outside this view. ${pin === lit.sku ? 'Choose Show all to see them.' : `${Tap} the line to see them all.`}` : pin === lit.sku ? ` · ${Tap} the line again to switch the lights off.` : ` · ${Tap} to keep ${lit.qty > 1 ? 'them' : 'it'} lit.`}</>
+      : TOUCH ? 'Tap a line to light up every one of that piece in the 3D view.' : 'Point at a line to light up every one of that piece in the 3D view. Click to keep it lit.'}</p>
+    <div className="usedlist">
+      {lines.map(l => (
+        <div key={l.sku} className={'used' + (spot === l.sku ? ' lit' : '') + (pin === l.sku ? ' pin' : '')}>
+          <button className="usedrow" aria-pressed={pin === l.sku} onClick={() => keep(l.sku)}
+            onPointerEnter={e => { if (e.pointerType === 'mouse') a.setSpot(l.sku); }} onPointerLeave={e => { if (e.pointerType === 'mouse') a.setSpot(pin); }}
+            onFocus={() => a.setSpot(l.sku)} onBlur={() => a.setSpot(pin)}>
+            <span className="pic">{pics[l.sku] ? <img src={pics[l.sku]} alt="" /> : <span className="ph" />}</span>
+            <span className="what"><span className="nm">{l.name}</span><span className="each">{l.unit == null ? 'Price on request' : `${inr(l.unit)} each`}</span></span>
+            <span className="qty"><b>× {l.qty}</b><span>{l.amount == null ? 'On request' : inr(l.amount)}</span></span>
+          </button>
+          {pin === l.sku && <div className="usedstep">
+            {l.qty > 1 && <><button className="back" onClick={() => go(l, -1)} aria-label="The one before"><Icon name="arrow" size={15} /></button>
+              <span>{step < 0 ? `All ${l.qty}` : `${step + 1} of ${l.qty}`}</span>
+              <button onClick={() => go(l, 1)} aria-label="The next one"><Icon name="arrow" size={15} /></button></>}
+            <button className="link" onClick={() => { setStep(-1); a.select(null); onWhole(); }}>Show all</button>
+          </div>}
+        </div>
+      ))}
+    </div>
+  </>;
 }
 
 /* ───────── toolbar ───────── */

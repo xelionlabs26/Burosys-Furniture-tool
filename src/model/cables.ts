@@ -78,28 +78,82 @@ function floorRoute(path: [number, number, number][]): { path: [number, number, 
   return { path: clean, length };
 }
 
+/** a stop on the floor network: a floor box, or a doorway between two rooms that cables pass through */
+interface Stop {
+  id: string; x: number; z: number; rooms: string[];
+  /** a doorway is crossed straight through its wall: along x for a wall that runs along z, along z for one along x */
+  cross?: 'x' | 'z';
+}
+
+/** the doorways (doors and open sides) between two rooms, as stops */
+function doorways(plan: Design['plan']): Stop[] {
+  const out: Stop[] = [];
+  for (const o of plan.openings) {
+    if (o.kind !== 'door' && o.kind !== 'open') continue;
+    const x = o.hz ? o.u : o.c, z = o.hz ? o.c : o.u;
+    // the room on each side; in a thick wall the nearest room can be well past the wall's centre line
+    const side = (k: number) => { for (const e of [0.25, 0.4, 0.6, 0.8]) { const r = roomAt(plan.rooms, o.hz ? x : x + k * e, o.hz ? z + k * e : z); if (r) return r; } return null; };
+    const a = side(-1), b = side(1);
+    if (a && b && a.id !== b.id) out.push({ id: 'door-' + o.id, x, z, rooms: [a.id, b.id], cross: o.hz ? 'z' : 'x' });
+  }
+  return out;
+}
+
+/** two stops in one room joined on the floor in straight legs; a doorway is left or reached straight through its wall */
+function link(a: Stop, b: Stop): CableRun {
+  const y = CABLE_Y, at = (x: number, z: number): [number, number, number] => [x, y, z];
+  let mid: [number, number, number][];
+  if (a.cross && b.cross && a.cross === b.cross) {
+    // two doorways in walls that run the same way: out of one, across, and into the other
+    const m = a.cross === 'z' ? (a.z + b.z) / 2 : (a.x + b.x) / 2;
+    mid = a.cross === 'z' ? [at(a.x, m), at(b.x, m)] : [at(m, a.z), at(m, b.z)];
+  } else {
+    // which leg comes first: a doorway's leg crosses its wall; otherwise the longer leg first, as before
+    const first: 'x' | 'z' = a.cross ? a.cross : b.cross ? (b.cross === 'x' ? 'z' : 'x') : Math.abs(b.x - a.x) >= Math.abs(b.z - a.z) ? 'x' : 'z';
+    mid = [first === 'x' ? at(b.x, a.z) : at(a.x, b.z)];
+  }
+  return { point: a.id, item: b.id, link: true, ...floorRoute([at(a.x, a.z), ...mid, at(b.x, b.z)]) };
+}
+
+const linkMemo = new WeakMap<Item[], { plan: Design['plan']; runs: CableRun[] }>();
 /**
- * The floor boxes of a room joined to each other, as floor trunking would join them: the shortest
- * network that reaches every box in the room (a minimum spanning tree, distances measured along the
- * two legs a cable takes). A room with one box has no links.
+ * The floor boxes joined into one network, as floor trunking would join them: in a room, the boxes are
+ * linked by the shortest network that reaches them all; from room to room the trunk passes through the
+ * doorways, so a room is fed through its door. The network grows from one box, each time by the box
+ * nearest to it along the floor (a box in another room is reached through doorways only), and a doorway
+ * it passes through stays on it, so the next room fed through that door shares the trunk.
+ * Rooms that no doorway reaches get their own network. Distances are measured along the legs a cable takes.
  */
 export function boxLinks(d: Pick<Design, 'items' | 'plan'>): CableRun[] {
-  const byRoom = new Map<string, CablePoint[]>();
-  for (const p of cablePoints(d)) { const r = roomAt(d.plan.rooms, p.x, p.z)?.id ?? ''; byRoom.set(r, [...(byRoom.get(r) ?? []), p]); }
-  const runs: CableRun[] = [];
-  for (const pts of byRoom.values()) {
-    if (pts.length < 2) continue;
-    // Prim: grow the network from the first box, each time by the nearest box not yet on it
-    const on = new Set([0]), best = pts.map(p => Math.abs(p.x - pts[0].x) + Math.abs(p.z - pts[0].z)), from = pts.map(() => 0);
-    while (on.size < pts.length) {
-      let k = -1; for (let i = 0; i < pts.length; i++) if (!on.has(i) && (k < 0 || best[i] < best[k])) k = i;
-      on.add(k);
-      const a = pts[from[k]], b = pts[k];
-      const corner: [number, number, number] = Math.abs(b.x - a.x) >= Math.abs(b.z - a.z) ? [b.x, CABLE_Y, a.z] : [a.x, CABLE_Y, b.z];
-      runs.push({ point: a.id, item: b.id, link: true, ...floorRoute([[a.x, CABLE_Y, a.z], corner, [b.x, CABLE_Y, b.z]]) });
-      for (let i = 0; i < pts.length; i++) { const dd = Math.abs(pts[i].x - b.x) + Math.abs(pts[i].z - b.z); if (!on.has(i) && dd < best[i]) { best[i] = dd; from[i] = k; } }
+  const hit = linkMemo.get(d.items); if (hit && hit.plan === d.plan) return hit.runs;
+  const boxes: Stop[] = cablePoints(d).map(p => ({ id: p.id, x: p.x, z: p.z, rooms: [roomAt(d.plan.rooms, p.x, p.z)?.id ?? ''] }));
+  const stops = [...boxes, ...doorways(d.plan)], n = stops.length, nb = boxes.length;
+  // the stops in each room: a stop is joined straight to every other stop of a room it is in
+  const inRoom = new Map<string, number[]>();
+  stops.forEach((s, i) => { for (const r of s.rooms) inRoom.set(r, [...(inRoom.get(r) ?? []), i]); });
+  const far = (i: number, j: number) => Math.abs(stops[i].x - stops[j].x) + Math.abs(stops[i].z - stops[j].z);
+  const onNet = new Array<boolean>(n).fill(false), runs: CableRun[] = [];
+  let left = nb;
+  while (left > 0) {
+    // from everything on the network, the nearest box not yet on it (Dijkstra from many starts)
+    const dist = new Array<number>(n).fill(Infinity), prev = new Array<number>(n).fill(-1), seen = new Array<boolean>(n).fill(false);
+    for (let i = 0; i < n; i++) if (onNet[i]) dist[i] = 0;
+    let target = -1;
+    for (;;) {
+      let k = -1; for (let i = 0; i < n; i++) if (!seen[i] && dist[i] < Infinity && (k < 0 || dist[i] < dist[k])) k = i;
+      if (k < 0) break;
+      seen[k] = true;
+      if (k < nb && !onNet[k]) { target = k; break; }
+      for (const r of stops[k].rooms) for (const j of inRoom.get(r)!) if (!seen[j] && dist[k] + far(k, j) < dist[j]) { dist[j] = dist[k] + far(k, j); prev[j] = k; }
     }
+    // nothing reachable: a new network starts at the next box
+    if (target < 0) { const k = onNet.findIndex((on, i) => i < nb && !on); onNet[k] = true; left--; continue; }
+    const path = [target]; while (prev[path[0]] >= 0 && !onNet[path[0]]) path.unshift(prev[path[0]]);
+    for (let i = 1; i < path.length; i++) runs.push(link(stops[path[i - 1]], stops[path[i]]));
+    for (const i of path) onNet[i] = true;
+    left--;
   }
+  linkMemo.set(d.items, { plan: d.plan, runs });
   return runs;
 }
 
