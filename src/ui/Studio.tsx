@@ -253,7 +253,6 @@ function Dock({ onQuote, onBoq, onTeam, onReview }: { onQuote: () => void; onBoq
         </>}
 
         {tab === 'view' && <>
-          <section><h3>Light</h3><div className="seg">{(['morning', 'noon', 'evening', 'night'] as const).map(l => <button key={l} className={design.light === l ? 'on' : ''} onClick={() => a.setLight(l)}>{l[0].toUpperCase() + l.slice(1)}</button>)}</div></section>
           <section><h3>Walls</h3><div className="seg">{([['cut', 'Cut-away'], ['up', 'All up'], ['down', 'All down']] as const).map(([k, n]) => <button key={k} className={wallMode === k ? 'on' : ''} onClick={() => a.setWallMode(k)}>{n}</button>)}</div><p className="hint">Cut-away lowers the walls between you and the rooms.</p></section>
           <section><h3>Cables</h3><label className="check"><input type="checkbox" checked={cables} onChange={a.toggleCables} disabled={!design.points?.length} />Show cable runs from the red points to the desks</label><p className="hint">{design.points?.length ? 'Each desk and table is fed from its nearest cable point, along the floor. A picture of the idea, not an electrical design.' : 'Add cable points first, with Cable point in the toolbar.'}</p></section>
           <section><h3>Snapping</h3><label className="check"><input type="checkbox" checked={snap} onChange={a.toggleSnap} />Snap to walls and to neighbouring pieces</label></section>

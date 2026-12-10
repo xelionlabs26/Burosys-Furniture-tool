@@ -35,7 +35,7 @@ const TOOLS: { id: Tool; label: string; icon: string; tip: string }[] = [
 ];
 
 export function PlanEditor() {
-  const plan = useStore(s => s.design.plan), items = useStore(s => s.design.items), cablePoints = useStore(s => s.design.points), bg = useStore(s => s.bg), note = useStore(s => s.planNote), boq = useStore(s => s.design.boq);
+  const plan = useStore(s => s.design.plan), items = useStore(s => s.design.items), cablePoints = useStore(s => s.design.points), bg = useStore(s => s.bg), boq = useStore(s => s.design.boq);
   const [boqOpen, setBoqOpen] = useState(false), [reviewOpen, setReviewOpen] = useState(false);
   /** pieces outlined after "Show" in the review panel, until the next click on the plan */
   const [marked, setMarked] = useState<string[]>([]);
@@ -246,7 +246,6 @@ export function PlanEditor() {
       </header>
       <div className="ed-body">
         <aside className="ed-side">
-          {note && <p className="note"><Icon name="info" size={16} /><span>{note}</span></p>}
           {boq?.alts && <button className="btn sm wide" onClick={() => setReviewOpen(true)}><Icon name="check" size={16} />Review furniture from your drawing</button>}
           {boq && <button className="btn sm wide" onClick={() => setBoqOpen(true)}><Icon name="list" size={16} />Bill of quantities from your drawing</button>}
           <div className="tools">

@@ -99,7 +99,6 @@ interface State {
   setFinish(id: string, role: string, finish: string, all?: boolean): void;
   setFloor(roomId: string, finish: string, all?: boolean): void;
   setWallFinish(finish: string): void;
-  setLight(l: Design['light']): void;
   clearItems(): void;
   undo(): void;
   redo(): void;
@@ -250,7 +249,6 @@ export const useStore = create<State>((set, get) => {
     setFinish: (id, role, finish, all) => edit(d => { const src = d.items.find(i => i.id === id); return { ...d, items: d.items.map(i => (i.id === id || (all && src && i.sku === src.sku)) ? { ...i, fin: { ...i.fin, [role]: finish } } : i) }; }),
     setFloor: (roomId, finish, all) => edit(d => ({ ...d, floors: all ? Object.fromEntries(d.plan.rooms.map(r => [r.id, finish])) : { ...d.floors, [roomId]: finish } })),
     setWallFinish: wallFinish => edit(d => ({ ...d, wallFinish })),
-    setLight: light => edit(d => ({ ...d, light }), false),
     clearItems: () => { edit(d => ({ ...d, items: [] })); set({ sel: null }); },
     undo: () => { const { past, design, future } = get(); if (!past.length) return; set({ design: earlier(past[past.length - 1]), past: past.slice(0, -1), future: [JSON.stringify(design), ...future], sel: null, selPoint: null }); save(); },
     redo: () => { const { past, design, future } = get(); if (!future.length) return; set({ design: earlier(future[0]), future: future.slice(1), past: [...past, JSON.stringify(design)], sel: null, selPoint: null }); save(); },
