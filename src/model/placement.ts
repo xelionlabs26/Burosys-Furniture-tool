@@ -1,7 +1,7 @@
-import { corners, obb, overlap, wallBox } from './obb.ts';
+import { columnBox, corners, obb, overlap, wallBox } from './obb.ts';
 import { newRuleBreaks, type SeatSide } from './rules.ts';
 import type { Item, Plan } from './types.ts';
-import { roomAt, solidRuns, type WallSeg } from './walls.ts';
+import { columnsOf, roomAt, solidRuns, type WallSeg } from './walls.ts';
 
 export interface Footprint {
   w: number; d: number; wall?: boolean; tuck?: boolean; surface?: boolean; flat?: boolean;
@@ -19,7 +19,18 @@ export interface World {
 /** Chairs may slide under desks and tables; rugs and other flat pieces block nothing. */
 const passes = (a: Footprint, b: Footprint) => a.flat || b.flat || (a.tuck && b.surface) || (a.surface && b.tuck);
 
-/** Why a piece cannot stand at (x, z, r), or null when it can. */
+/**
+ * Whether a piece at (x, z, r) would stand in one of the building's columns. A column stops furniture as a wall does;
+ * like a wall, it is not planning guidance and the Layout check says nothing about it.
+ */
+export function inColumn(plan: Plan, f: Footprint | undefined, x: number, z: number, r: number): boolean {
+  if (!f || f.flat) return false;
+  const cols = columnsOf(plan); if (!cols.length) return false;
+  const o = obb(x, z, r, f.w, f.d), reach = Math.hypot(f.w, f.d) / 2;
+  return cols.some(c => Math.abs(c.x - x) < reach + c.w / 2 && Math.abs(c.z - z) < reach + c.d / 2 && overlap(o, columnBox(c)));
+}
+
+/** Why a piece cannot stand at (x, z, r), or null when it can. A column counts as a wall. */
 export function blockedBy(w: World, it: Pick<Item, 'id' | 'sku'>, x: number, z: number, r: number): 'outside' | 'wall' | 'item' | 'rule' | null {
   const f = w.fp(it.sku);
   if (!f) return null;
@@ -29,6 +40,7 @@ export function blockedBy(w: World, it: Pick<Item, 'id' | 'sku'>, x: number, z: 
   if (!f.flat) for (const s of w.walls) for (const [a0, a1] of solidRuns(s)) {
     if (overlap(o, wallBox(s, a0, a1))) return 'wall';
   }
+  if (inColumn(w.plan, f, x, z, r)) return 'wall';
   for (const other of w.items) {
     if (other.id === it.id) continue;
     const g = w.fp(other.sku);

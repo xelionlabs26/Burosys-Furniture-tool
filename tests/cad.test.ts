@@ -424,14 +424,14 @@ test('bill of quantities: each type drawn is one line, with its count and what w
     rect(F, 1, 1, 3.4, 1.6), ch(1.6, 1.95, 180), ch(2.8, 1.95, 180),
     rect(F, 1, 7, 3.4, 7.6), ch(1.6, 7.95, 180), ch(2.8, 7.95, 180),
     rect(F, 5, 3, 7.4, 4.2), ch(5.6, 4.55, 180), ch(6.8, 4.55, 180), ch(5.6, 2.65, 0), ch(6.8, 2.65, 0),
-    rect(F, 14, 8, 15.5, 8.45),
+    rect(F, 14, 8, 14.45, 8.45),
   ]);
   // where each one stands is checked in the per-room test
   const of = (k: string) => report.boq.filter(l => l.kind === k).map(({ at: _, ids: __, ...l }) => l);
   assert.deepEqual(of('run'), [{ kind: 'run', w: 2400, d: 600, qty: 2, seats: 2, placed: { 'flexi-linear-2': 2 }, fit: 'match' }]);
   assert.deepEqual(of('sharing'), [{ kind: 'sharing', w: 2400, d: 1200, qty: 1, seats: 4, placed: { 'flexi-sharing-4': 1 }, fit: 'match' }]);
   assert.deepEqual(of('chair'), [{ kind: 'chair', w: 500, d: 550, block: 'CH1', qty: 8, seats: 1, placed: { echo: 8 }, fit: 'match' }]);
-  assert.deepEqual(of('other'), [{ kind: 'other', w: 1500, d: 450, qty: 1, seats: 0, placed: {}, fit: 'none' }]);
+  assert.deepEqual(of('other'), [{ kind: 'other', w: 450, d: 450, qty: 1, seats: 0, placed: {}, fit: 'none' }]);
   assert.deepEqual(report.boq.map(l => l.kind), ['run', 'sharing', 'chair', 'other'], 'desks first, chairs after, unknown shapes last');
   assert.deepEqual(report.blocks, [{ name: 'CH1', count: 8 }]);
   // the lines add up to what was placed
@@ -548,8 +548,9 @@ test('the client reference layout reads as expected', { skip: drawings.includes(
   const into = (list: typeof items) => list.filter(it => { const p = size(it.sku); return p && !p.tuck && deriveWalls(tidy).some(s => solidRuns(s).some(([a0, a1]) => overlap(obb(it.x, it.z, it.r, p.w, p.d, 0.01), wallBox(s, a0, a1)))); });
   const before = keepInRooms(items, tidy), after = clearOfWalls(before, tidy, size);
   assert.ok(into(before).length > 10, `${into(before).length} pieces reach into walls as drawn`);
-  // one storage unit is drawn across a wall and stays as drawn
-  assert.ok(into(after).length <= 1, JSON.stringify(into(after).map(i => i.sku)));
+  // one storage unit is drawn across a wall and stays as drawn; so do counters built in from wall to wall
+  const loose = into(after).filter(i => !i.sku.startsWith('cad-counter-'));
+  assert.ok(loose.length <= 1, JSON.stringify(loose.map(i => i.sku)));
 });
 
 test('the bill of quantities counts each drawn piece in the room it stands in', () => {

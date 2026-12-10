@@ -143,11 +143,12 @@ export function autoSlots(w: number, d: number, seats: number): Slot[] {
  */
 export function cadProduct(sku: string): Product | null {
   if (PRODUCT[sku]) return PRODUCT[sku];
-  const m = /^cad-(desk|table|round|store)-(\d{2,5})(?:x(\d{2,5}))?(?:-(low|full))?$/.exec(sku); if (!m) return null;
+  const m = /^cad-(desk|table|round|store|counter)-(\d{2,5})(?:x(\d{2,5}))?(?:-(low|full))?$/.exec(sku); if (!m) return null;
   const w = +m[2] / 1000, d = +(m[3] ?? m[2]) / 1000, size = m[3] ? `${m[2]} × ${m[3]}` : `Ø ${m[2]}`;
   const base = { sku, price: null, generic: true, hidden: true, w, d, note: 'Sized from your CAD layout. Burosys will suggest the closest model.' };
   let p: Product;
   if (m[1] === 'store') { const h = m[4] === 'full' ? 2.1 : 0.9; p = { ...base, name: `${m[4] === 'full' ? 'Full-height' : 'Low'} storage, ${size} mm`, cat: 'storage', h, wall: true, roles: { body: role('Body', TOPS, 'lam-white') }, build: b => B.storage(b, { w, d, h, doors: Math.max(1, Math.round(w / 0.45)), kind: 'cabinet' }) }; }
+  else if (m[1] === 'counter') p = { ...base, name: `Counter, ${size} mm`, cat: 'storage', h: 0.9, roles: { body: role('Body', TOPS, 'lam-white') }, build: b => B.storage(b, { w, d, h: 0.9, doors: Math.max(1, Math.round(w / 0.6)), kind: 'cabinet' }) };
   else if (m[1] === 'round') p = { ...base, name: `Round table, ${size} mm`, cat: 'tables', h: 0.75, round: true, surface: true, roles: { top: TOP('lam-walnut'), frame: FRAME() }, build: b => B.table(b, { w, d, shape: 'round', base: 'disc' }) };
   else if (m[1] === 'table') p = { ...base, name: `Table, ${size} mm`, cat: 'tables', h: 0.75, surface: true, roles: { top: TOP('lam-walnut'), frame: FRAME() }, build: b => B.table(b, { w, d, base: w > 2.6 ? 'panel' : 'legs' }) };
   else p = { ...base, name: `Desk, ${size} mm`, cat: 'desks', h: 0.75, surface: true, roles: { top: TOP('lam-oak'), frame: FRAME('met-white') }, build: b => B.desk(b, { w, d, modesty: true }) };

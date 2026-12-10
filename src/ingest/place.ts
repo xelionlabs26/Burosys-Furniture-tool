@@ -19,7 +19,7 @@ export interface CatalogItem {
   topAt?: [x: number, z: number];
 }
 
-export type PieceKind = 'run' | 'sharing' | 'cabin' | 'meeting' | 'desk' | 'round' | 'storage' | 'sofa' | 'chair';
+export type PieceKind = 'run' | 'sharing' | 'cabin' | 'meeting' | 'desk' | 'round' | 'table' | 'counter' | 'storage' | 'sofa' | 'chair';
 /** `src` names the drawn piece it was placed for (d0, d1, … for desks and tables; c0, c1, … for a chair at no desk) */
 export interface Placed { sku: string; x: number; y: number; front: number; kind: PieceKind; src?: string }
 /** what was placed for a drawn piece: our product (flexi), the drawn size (drawn), the nearest product of its kind (near), or nothing */
@@ -68,6 +68,10 @@ export interface Shape {
   pair?: boolean;
   /** read as a sofa by a reader that knows (CAD knows a sofa by its block) */
   sofa?: boolean;
+  /** a block whose name says people sit on it (a sofa, an armchair), too large to be a chair */
+  lounge?: boolean;
+  /** nobody sits at it and no note names it: the reader took it for a counter (a servery, a pantry or reception unit) or a table */
+  role?: 'counter' | 'table';
   /** the return of an L-shaped desk: a person sitting at it sits at this desk */
   ret?: Shape;
 }
@@ -143,7 +147,7 @@ export function placeShapes(all: Shape[], seats: Chair[], ctx: PlaceContext): { 
   };
   /** the catalogue product closest in size to a piece shown at its drawn size, in its place, with the drawn chairs */
   const nearOf = (kind: BoqKind, s: Shape, main: Placed, chairs: Placed[]): Placed[] | null => {
-    const list = kind === 'cabin' ? catalog.filter(q => q.cat === 'desks') : kind === 'meeting' ? catalog.filter(q => q.cat === 'tables' && !q.round)
+    const list = kind === 'cabin' ? catalog.filter(q => q.cat === 'desks') : kind === 'meeting' || kind === 'table' ? catalog.filter(q => q.cat === 'tables' && !q.round)
       : kind === 'round' ? catalog.filter(q => q.cat === 'tables' && q.round) : kind === 'storage' ? catalog.filter(q => q.cat === 'storage') : [];
     const p = list.sort((x, y) => Math.abs(x.w - s.w) + Math.abs(x.d - s.d) - Math.abs(y.w - s.w) - Math.abs(y.d - s.d))[0];
     if (!p || !chair && chairs.length) return null;
@@ -172,12 +176,34 @@ export function placeShapes(all: Shape[], seats: Chair[], ctx: PlaceContext): { 
         if (p) { const k = Math.floor((s.w + 0.12) / p.w); for (let i = 0; i < k; i++) put(p.sku, [s.c[0] + s.a[0] * (i - (k - 1) / 2) * p.w, s.c[1] + s.a[1] * (i - (k - 1) / 2) * p.w], front, 'storage'); }
         else put(generic('store', s, full ? '-full' : '-low'), s.c, front, 'storage');
         report.shapes++;
+      } else if ((s.lounge || s.sofa) && s.w >= 0.7 && s.w < 1.3 && s.d >= 0.6) {
+        // an armchair: its back is to the nearest wall; in the open it faces the nearest table
+        const p = catalog.filter(q => q.cat === 'lounge' && q.seats === 1).sort((x, y) => Math.abs(x.w - s.w) - Math.abs(y.w - s.w))[0];
+        if (!p || Math.abs(p.w - s.w) > 0.4) { report.skipped++; return 'other'; }
+        const dirs: V[] = [s.b, neg(s.b), s.a, neg(s.a)], gaps = dirs.map(v => wallGap(s.c, v)), k = gaps.indexOf(Math.min(...gaps));
+        let front = neg(dirs[k]);
+        if (gaps[k] >= 1.19) {
+          const t = all.filter(o => o !== s && !o.lounge && len(sub(o.c, s.c)) <= 3).sort((x, y) => len(sub(x.c, s.c)) - len(sub(y.c, s.c)))[0];
+          if (t) { const v = sub(t.c, s.c); front = [...dirs].sort((x, y) => dot(y, v) - dot(x, v))[0]; }
+        }
+        put(p.sku, s.c, front, 'sofa'); report.shapes++; return 'sofa';
       } else if ((s.fromBlock || s.sofa) && s.w >= 1.3 && s.w <= 2.7 && s.d >= 0.7 && s.d <= 1.15) {
         const p = catalog.filter(q => q.cat === 'lounge' && (q.seats ?? 0) >= 2).sort((x, y) => Math.abs(x.w - s.w) - Math.abs(y.w - s.w))[0];
         const back = wallGap(s.c, s.b) <= wallGap(s.c, neg(s.b)) ? s.b : neg(s.b);
-        if (p && Math.abs(p.w - s.w) <= 0.4) { put(p.sku, s.c, neg(back), 'sofa'); report.shapes++; } else report.skipped++;
+        if (p && Math.abs(p.w - s.w) <= 0.4) { put(p.sku, s.c, neg(back), 'sofa'); report.shapes++; return 'sofa'; }
+        report.skipped++;
+      } else if (s.role === 'counter') {
+        // a servery, pantry or reception unit: at its drawn size, its back to the wall behind it
+        const back = wallGap(s.c, s.b) <= wallGap(s.c, neg(s.b)) ? s.b : neg(s.b);
+        put(generic('counter', s), s.c, neg(back), 'counter'); report.shapes++; return 'counter';
+      } else if (s.role === 'table') {
+        // a table drawn with no chairs: beside a sofa or an armchair, the centre table we make when it is close in size; else at its drawn size
+        const sofas = all.some(o => o !== s && (o.lounge || o.sofa) && len(sub(o.c, s.c)) <= 2.5);
+        const p = !sofas ? null : catalog.filter(q => q.cat === 'lounge' && !q.seats && !q.round).sort((x, y) => Math.abs(x.w - s.w) + Math.abs(x.d - s.d) - Math.abs(y.w - s.w) - Math.abs(y.d - s.d))[0];
+        if (p && Math.abs(p.w - s.w) <= 0.25 && Math.abs(p.d - s.d) <= 0.2) put(p.sku, s.c, s.b, 'table'); else put(generic('table', s), s.c, s.b, 'table');
+        report.shapes++; return 'table';
       } else report.skipped++;
-      return s.note ? 'storage' : placed.length > from ? 'sofa' : 'other';
+      return s.note ? 'storage' : 'other';
     }
     report.shapes++;
     const both = nA > 0 && nB > 0;
@@ -272,7 +298,7 @@ export function placeShapes(all: Shape[], seats: Chair[], ctx: PlaceContext): { 
     const n = list.filter(ch => sat.has(ch)).length;
     lines.set('chair|' + name, { kind: 'chair', w: mm(list[0].w), d: mm(list[0].d), ...(name ? { block: name } : {}), qty: list.length, seats: 1, placed: chair && n ? { [chair.sku]: n } : {}, fit: n ? 'match' : 'none', at: list.map(ch => [ch.c[0], ch.c[1]]), ids: list.map(ch => srcOf.get(ch) ?? '') });
   }
-  const ORDER: BoqKind[] = ['run', 'sharing', 'cabin', 'desk', 'meeting', 'round', 'storage', 'sofa', 'chair', 'other'];
+  const ORDER: BoqKind[] = ['run', 'sharing', 'cabin', 'desk', 'meeting', 'round', 'table', 'counter', 'storage', 'sofa', 'chair', 'other'];
   report.boq = [...lines.values()].sort((p, q) => ORDER.indexOf(p.kind) - ORDER.indexOf(q.kind) || q.qty - p.qty || q.w - p.w);
   return { placed, report };
 }

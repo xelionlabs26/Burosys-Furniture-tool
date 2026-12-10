@@ -1,3 +1,4 @@
+import type { Column } from './types.ts';
 import type { WallSeg } from './walls.ts';
 
 /** An oriented rectangle on the floor: centre, half sizes, and the cosine and sine of its turn. */
@@ -27,6 +28,9 @@ export const wallBox = (s: WallSeg, a0: number, a1: number): OBB => {
   const len = a1 - a0, mid = (a0 + a1) / 2;
   return s.hz ? { x: mid, z: s.c, hw: len / 2, hd: s.t / 2, c: 1, s: 0 } : { x: s.c, z: mid, hw: s.t / 2, hd: len / 2, c: 1, s: 0 };
 };
+
+/** a column of the building, as a rectangle */
+export const columnBox = (c: Column): OBB => ({ x: c.x, z: c.z, hw: c.w / 2, hd: c.d / 2, c: 1, s: 0 });
 
 const segPoint = (p: Pt, a: Pt, b: Pt): number => {
   const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz, t = l2 ? Math.min(1, Math.max(0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l2)) : 0;

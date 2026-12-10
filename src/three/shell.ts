@@ -1,7 +1,8 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FINISHES } from '../catalog/finishes.ts';
 import { ROOM_TYPES, type GlassFilm, type Plan, type WallMode } from '../model/types.ts';
-import { isGone, type WallSeg } from '../model/walls.ts';
+import { columnsOf, isGone, type WallSeg } from '../model/walls.ts';
 import { materialFor } from './textures.ts';
 
 const LOW = 1.1, STUB = 0.12, DOOR_H = 2.1, SILL = 0.9;
@@ -189,6 +190,17 @@ export function buildShell(plan: Plan, walls: WallSeg[], floors: Record<string, 
     return { mesh, skirt, segs: v.segs, glass: v.glass };
   });
 
+  // the building's columns, all in one mesh in the wall paint. Each is drawn a hair smaller than it is and stops a hair
+  // under the wall tops, so a face that lies in a wall's face is hidden in the wall and does not flicker
+  const cols = columnsOf(plan), COL_IN = 0.002, colTop = H - 0.003;
+  const colMesh = (grow: number, h: number, mat: THREE.Material) => {
+    const one = cols.map(c => new THREE.BoxGeometry(Math.max(0.02, c.w - COL_IN * 2) + grow, h, Math.max(0.02, c.d - COL_IN * 2) + grow).translate(c.x, h / 2, c.z));
+    const m = new THREE.Mesh(mergeGeometries(one, false), mat); one.forEach(g => g.dispose()); m.receiveShadow = true; group.add(m); return m;
+  };
+  // drawn 1 m tall and scaled to its height; a skirting like the walls', and the walls' pale top when it is cut down
+  const column = cols.length ? { body: colMesh(0, 1, wallMat), skirt: colMesh(SKIRT_OUT * 2, SKIRT, skirtMat), cap: colMesh(0, 0.004, capMat), h: -1 } : null;
+  if (column) { column.body.castShadow = true; column.body.userData.wall = true; wallMeshes.push(column.body); }
+
   // the ceiling: grid tiles, and a 600 × 1200 light panel about every 2.4 m, kept clear of the walls
   const ceiling = new THREE.Group(); ceiling.visible = false;
   const ceilMat = new THREE.MeshStandardMaterial({ map: ceilingGrid(), color: '#ffffff', emissive: '#fbfaf6', emissiveIntensity: 0.22, emissiveMap: ceilingGrid(), roughness: 0.95, side: THREE.DoubleSide });
@@ -233,6 +245,14 @@ export function buildShell(plan: Plan, walls: WallSeg[], floors: Record<string, 
         const d = shown(v);
         v.groups.forEach((g, i) => { g.visible = i === d; });
         v.groups[d].scale.y = Math.max(0.001, v.h / heights[d]);
+      }
+      if (column) {
+        // columns stand at full height in the cut-away view, and go down only when the walls are all down
+        const target = mode === 'down' ? STUB : colTop;
+        if (column.h < 0) column.h = dt >= 1 ? target : 0;
+        if (column.h !== target) { column.h += (target - column.h) * ease; if (Math.abs(target - column.h) < 0.012) column.h = target; else moving = true; }
+        column.body.scale.y = Math.max(0.001, column.h); column.skirt.visible = column.h > 0.5;
+        column.cap.visible = column.h < colTop - 0.01; column.cap.position.y = column.h;
       }
       for (const p of posts) { let h = 0.001; for (const i of p.segs) h = Math.max(h, views[i].h); p.mesh.scale.y = h; p.skirt.visible = h > 0.5 && !p.glass; }
       return moving;

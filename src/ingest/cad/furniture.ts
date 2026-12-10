@@ -38,6 +38,7 @@ const WET = /wash|toilet|w\.?c\.?\b|lavat|bath|rest\s*room/i;
 const STORE = /storage|cabinet|credenza|locker|shel[fv]|rack|cupboard|wardrobe/i;
 const NOT_FLOOR = /overhead|hanging|above|loft/i;
 const MEET = /conf|meet|board|discuss|huddle|collab/i;
+const LOUNGE = /sofa|seater|couch|settee|lounge|arm ?chair/;
 const CABIN = /cabin|chamber|director|manager|\bmd\b|\bceo\b|\bcfo\b|\bhod\b|\bvp\b|president|partner|principal/i;
 
 /** [x0, y0, x1, y1] in the frame at hand */
@@ -93,6 +94,19 @@ export function findFurniture(model: CadModel, flat: Flat, area: Box, u: number,
   const plain = new Set<Shape>();
   /** chair-sized blocks that do not say what they are and are drawn with straight lines only */
   const weak: Chair[] = [];
+  /** chair-sized blocks drawn as a box with a cross through it: tall units (lockers, cupboards), never chairs */
+  const tall: Shape[] = [];
+  /** a box with both of its diagonals drawn, and no curve: the drawing sign for a full-height unit */
+  const crossed = (list: Leaf[], f: { cw: Pt; w: number; d: number; ex: V; ey: V }) => {
+    const c = M(f.cw), corner = (p: Pt): [number, number] | null => { const r = sub(M(p), c), i = dot(r, f.ex) / (f.w / 2), j = dot(r, f.ey) / (f.d / 2); return Math.abs(Math.abs(i) - 1) <= 0.08 && Math.abs(Math.abs(j) - 1) <= 0.08 ? [Math.sign(i), Math.sign(j)] : null; };
+    let up = false, down = false;
+    for (const l of list) {
+      if (l.pts.length !== 2) continue;
+      const p = corner(l.pts[0]), q = corner(l.pts[1]); if (!p || !q || p[0] !== -q[0] || p[1] !== -q[1]) continue;
+      if (p[0] * p[1] > 0) up = true; else down = true;
+    }
+    return up && down;
+  };
   const of = new Map<number, Leaf[]>();
   for (const l of flat.leaves) if (l.ref >= 0) (of.get(l.ref) ?? of.set(l.ref, []).get(l.ref)!).push(l);
   const subs = flat.subs ?? [];
@@ -193,11 +207,17 @@ export function findFurniture(model: CadModel, flat: Flat, area: Box, u: number,
     const { w, d, ex, ey } = f;
     if (chairSized(w, d)) {
       const ch: Chair = { c: M(f.cw), w, d, name: r.name, ex, ey, front: ey };
-      if (c === 'seat' || saysSeat(r.name, r.layer) || (of.get(i) ?? []).some(curved)) chairs.push(ch); else weak.push(ch);
+      if (c === 'seat' || saysSeat(r.name, r.layer) || (of.get(i) ?? []).some(curved)) chairs.push(ch);
+      else if (crossed(of.get(i) ?? [], f)) tall.push({ c: M(f.cw), w, d, a: ex, b: ey, fromBlock: r.name, A: [], B: [], E: [] });
+      else weak.push(ch);
     } else if (Math.max(w, d) > 1.0 && Math.min(w, d) >= 0.3) {
       const parts = opened(i, r, f);
       if (parts) { chairs.push(...parts.chairs); shapes.push(...parts.shapes); }
-      else shapes.push(w >= d ? { c: M(f.cw), w, d, a: ex, b: ey, fromBlock: r.name, A: [], B: [], E: [] } : { c: M(f.cw), w: d, d: w, a: ey, b: [-ex[0], -ex[1]], fromBlock: r.name, A: [], B: [], E: [] });
+      else {
+        // a block too large to be a chair whose name says people sit on it: a sofa or an armchair
+        const lounge = classOf(r.name) === 'seat' || LOUNGE.test(plainName(r.name)) ? { lounge: true } : {};
+        shapes.push(w >= d ? { c: M(f.cw), w, d, a: ex, b: ey, fromBlock: r.name, A: [], B: [], E: [], ...lounge } : { c: M(f.cw), w: d, d: w, a: ey, b: [-ex[0], -ex[1]], fromBlock: r.name, A: [], B: [], E: [], ...lounge });
+      }
     }
   });
 
@@ -347,11 +367,55 @@ export function findFurniture(model: CadModel, flat: Flat, area: Box, u: number,
     }
     return best;
   };
+  // tall units side by side are one bank of storage, as long as the row
+  {
+    const top = tall.map((_, k) => k), root = (k: number): number => top[k] === k ? k : (top[k] = root(top[k]));
+    /** half sizes of a unit along two fixed directions (units stand square to each other) */
+    const half = (t: Shape, e: V) => Math.abs(dot(t.a, e)) > 0.7 ? t.w / 2 : t.d / 2;
+    const join = (rowAlong: (t: Shape) => V, only: (k: number) => boolean) => {
+      for (let p = 0; p < tall.length; p++) for (let q = p + 1; q < tall.length; q++) {
+        if (!only(p) || !only(q) || root(p) === root(q)) continue;
+        const e = rowAlong(tall[p]), n: V = [-e[1], e[0]], r = sub(tall[q].c, tall[p].c);
+        const turn = Math.abs(dot(tall[q].a, e)); if (turn > 0.035 && turn < 0.999) continue;
+        if (Math.abs(dot(r, n)) <= 0.05 && Math.abs(dot(r, e)) - half(tall[p], e) - half(tall[q], e) <= 0.06 && Math.abs(half(tall[p], n) - half(tall[q], n)) <= 0.03) top[root(p)] = root(q);
+      }
+    };
+    join(t => t.a, () => true);
+    const alone = () => { const n = new Map<number, number>(); tall.forEach((_, k) => n.set(root(k), (n.get(root(k)) ?? 0) + 1)); return (k: number) => n.get(root(k)) === 1; };
+    join(t => t.b, alone());
+    const rows = new Map<number, Shape[]>(); tall.forEach((t, k) => (rows.get(root(k)) ?? rows.set(root(k), []).get(root(k))!).push(t));
+    for (const list of rows.values()) {
+      const f = list[0], e = f.a, n = f.b; let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      for (const t of list) { const x = dot(t.c, e), y = dot(t.c, n), hx = half(t, e), hy = half(t, n); x0 = Math.min(x0, x - hx); x1 = Math.max(x1, x + hx); y0 = Math.min(y0, y - hy); y1 = Math.max(y1, y + hy); }
+      const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, c: V = [e[0] * cx + n[0] * cy, e[1] * cx + n[1] * cy], wx = x1 - x0, wy = y1 - y0;
+      all.push({ c, ...(wx >= wy ? { w: wx, d: wy, a: e, b: n } : { w: wy, d: wx, a: n, b: [-e[0], -e[1]] as V }), fromBlock: f.fromBlock, A: [], B: [], E: [], note: 'tall unit' });
+    }
+  }
   for (const l of labels) {
     if (!STORE.test(l.text) || NOT_FLOOR.test(l.text)) continue;
     let best: Shape | null = null, bd = 1.0;
     for (const s of all) { if (s.round || s.note || s.A.length + s.B.length + s.E.length || s.d > 0.75 || s.w < 0.6) continue; const d = reach(s, l.at).dist; if (d < bd) { bd = d; best = s; } }
     if (best) best.note = l.text;
+  }
+
+  /* 6b. pieces nobody sits at and no note names. Long and shallow, against a wall or long enough to divide a room: storage.
+     Deeper, against a wall or in a line with others like it: a counter (a servery, a pantry or reception unit).
+     Standing by itself: a table drawn without its chairs. Small loose squares stay out: they could be anything */
+  {
+    const bare = (s: Shape) => !s.round && !s.note && !s.lounge && !s.sofa && !(s.A.length + s.B.length + s.E.length);
+    const neg = (v: V): V => [-v[0], -v[1]], size = (t: Shape, e: V) => Math.abs(dot(t.a, e)) > 0.7 ? t.w : t.d;
+    /** another bare piece of the same depth in a line with this one, along either of its sides */
+    const inLine = (s: Shape) => [s.a, s.b].some(e => { const n: V = [-e[1], e[0]]; return all.some(t => { if (t === s || !bare(t) || Math.abs(Math.abs(dot(t.a, e)) - 0.5) < 0.46) return false; const r = sub(t.c, s.c), gap = Math.abs(dot(r, e)) - (size(s, e) + size(t, e)) / 2; return Math.abs(dot(r, n)) <= 0.06 && gap >= -0.08 && gap <= 0.25 && Math.abs(size(s, n) - size(t, n)) <= 0.06; }); });
+    for (const s of all) {
+      if (!bare(s)) continue;
+      // from its long side to the wall behind it; a near-square piece may back onto a wall on any side
+      const square = s.w - s.d < 0.12, off = Math.min(wallGap(s.c, s.b), wallGap(s.c, neg(s.b))) - s.d / 2, offEnd = square ? Math.min(wallGap(s.c, s.a), wallGap(s.c, neg(s.a))) - s.w / 2 : Infinity;
+      if (s.d <= 0.5 && s.w >= 0.6 && (off <= 0.2 || s.w >= 1.5)) s.note = 'storage';
+      // a unit along the wall of a cabin or a meeting room is a credenza
+      else if (s.d <= 0.8 && s.w >= 0.75 && off <= 0.2 && (nearLabel(s.c, 3.5, CABIN) || nearLabel(s.c, 3.5, MEET))) s.note = 'storage';
+      else if (s.d > 0.5 && s.d <= 0.95 && s.w >= 0.55 && s.w <= 6 && (Math.min(off, offEnd) <= 0.35 || inLine(s))) s.role = 'counter';
+      else if (s.d >= 0.5 && s.d <= 1.3 && s.w >= 0.6 && s.w <= 2.6) s.role = 'table';
+    }
   }
 
   /* 7. shapes to catalogue pieces */

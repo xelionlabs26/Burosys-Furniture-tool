@@ -33,13 +33,14 @@ export function regularize(plan: Plan, tol = 0.18, recentre = true): Plan {
       .filter(q => q[2] - q[0] >= 0.6 && q[3] - q[1] >= 0.6),
   })).filter(r => r.rects.length);
   rooms = fillGaps(resolveOverlaps(rooms));
-  let openings = plan.openings.map(o => ({ ...o })), partitions = (plan.partitions ?? []).map(o => ({ ...o }));
+  let openings = plan.openings.map(o => ({ ...o })), partitions = (plan.partitions ?? []).map(o => ({ ...o })), columns = (plan.columns ?? []).map(c => ({ ...c }));
   if (recentre && rooms.length) {
     const mx = Math.min(...rooms.flatMap(r => r.rects.map(q => q[0]))), mz = Math.min(...rooms.flatMap(r => r.rects.map(q => q[1])));
     if (Math.abs(mx) > 1e-6 || Math.abs(mz) > 1e-6) {
       rooms = rooms.map(r => ({ ...r, rects: r.rects.map(q => [snapTo(q[0] - mx), snapTo(q[1] - mz), snapTo(q[2] - mx), snapTo(q[3] - mz)] as Rect) }));
       openings = openings.map(o => ({ ...o, c: o.c - (o.hz ? mz : mx), u: o.u - (o.hz ? mx : mz) }));
       partitions = partitions.map(o => ({ ...o, c: o.c - (o.hz ? mz : mx), u: o.u - (o.hz ? mx : mz) }));
+      columns = columns.map(c => ({ ...c, x: c.x - mx, z: c.z - mz }));
     }
   }
   const out: Plan = { height: plan.height, rooms, openings: [] };
@@ -56,6 +57,8 @@ export function regularize(plan: Plan, tol = 0.18, recentre = true): Plan {
     const hit = nearestWall(segs.filter(s => s.hz === p.hz), p.hz ? p.u : p.c, p.hz ? p.c : p.u, 0.5);
     if (hit) (out.partitions ??= []).push({ ...p, c: hit.seg.c, u: hit.u });
   }
+  // columns stand where the building has them: they move with the rooms and are not snapped to anything
+  if (columns.length) out.columns = columns;
   return out;
 }
 
@@ -143,6 +146,7 @@ export function scalePlan(plan: Plan, f: number): Plan {
     rooms: plan.rooms.map(r => ({ ...r, rects: r.rects.map(q => q.map(v => v * f) as Rect) })),
     openings: plan.openings.map(o => ({ ...o, c: o.c * f, u: o.u * f, w: o.kind === 'door' || o.kind === 'glassdoor' ? o.w : o.w * f })),
     ...(plan.partitions ? { partitions: plan.partitions.map(p => ({ ...p, c: p.c * f, u: p.u * f })) } : {}),
+    ...(plan.columns ? { columns: plan.columns.map(c => ({ ...c, x: c.x * f, z: c.z * f, w: c.w * f, d: c.d * f })) } : {}),
   };
 }
 

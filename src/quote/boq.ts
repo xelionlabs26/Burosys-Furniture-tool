@@ -10,8 +10,10 @@ export const BOQ_KINDS: Record<BoqKind, string> = {
   desk: 'Desk',
   meeting: 'Meeting table',
   round: 'Round table',
+  table: 'Table, no chairs drawn',
+  counter: 'Counter or unit, no chairs drawn',
   storage: 'Storage',
-  sofa: 'Sofa',
+  sofa: 'Sofa or armchair',
   chair: 'Chair',
   other: 'Shape with no chairs or note',
 };

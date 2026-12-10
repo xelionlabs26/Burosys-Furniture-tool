@@ -1,4 +1,4 @@
-import { uid, type GlassFilm, type Opening, type OpeningKind, type Partition, type Plan, type Rect, type Room, type WallKind } from './types.ts';
+import { uid, type Column, type GlassFilm, type Opening, type OpeningKind, type Partition, type Plan, type Rect, type Room, type WallKind } from './types.ts';
 
 export interface WallOp { id: string; kind: OpeningKind; s: number; w: number }
 
@@ -41,6 +41,28 @@ export function planBounds(plan: Plan): { x0: number; z0: number; x1: number; z1
   }
   if (x0 > x1) return { x0: 0, z0: 0, x1: 12, z1: 8, empty: true };
   return { x0, z0, x1, z1, empty: false };
+}
+
+/** a column this close to a room still belongs to it: one in an outer wall, or just outside it */
+const COLUMN_REACH = 0.3;
+const columnCache = new WeakMap<Plan, Column[]>();
+/**
+ * The columns that stand in the plan as it is now: in a room, or within 0.3 m of one. A column whose room was
+ * deleted stays in `plan.columns` (the room may be drawn again) but is not shown and blocks nothing.
+ * One drawn twice in the same place counts once.
+ */
+export function columnsOf(plan: Plan): Column[] {
+  let out = columnCache.get(plan);
+  if (!out) {
+    const rects = plan.rooms.flatMap(r => r.rects), e = COLUMN_REACH, seen = new Set<string>();
+    out = (plan.columns ?? []).filter(c => {
+      if (!rects.some(q => c.x + c.w / 2 > q[0] - e && c.x - c.w / 2 < q[2] + e && c.z + c.d / 2 > q[1] - e && c.z - c.d / 2 < q[3] + e)) return false;
+      const k = [c.x, c.z, c.w, c.d].map(v => Math.round(v * 100)).join();
+      return !seen.has(k) && !!seen.add(k);
+    });
+    columnCache.set(plan, out);
+  }
+  return out;
 }
 
 export const rectArea = (q: Rect) => (q[2] - q[0]) * (q[3] - q[1]);

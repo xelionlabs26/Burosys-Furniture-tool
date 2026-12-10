@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { PRODUCT, PRODUCTS, cadProduct, defaultFinish } from '../catalog/products.ts';
 import { nameRooms, typeByFurniture } from '../ingest/cad/labels.ts';
+import { withGlass } from '../ingest/cad/glass.ts';
 import { DetectError, detectFurniture, detectPlan, readPlanFile, refineDetection, type PlanChoice, type PlanImage } from '../ingest/files.ts';
 import { furnitureFromAnswer } from '../ingest/imageFurniture.ts';
 import { detectedToPlan, regularize } from '../model/planTools.ts';
@@ -82,7 +83,8 @@ export function Start() {
       setPhase({ k: 'busy', text: 'Reading walls, rooms and doors…' });
       if (img.cadPlan) {
         // a CAD file whose walls close: rooms, doors and scale come straight from the drawing
-        const plan = typeByFurniture(nameRooms(regularize(img.cadPlan, 0.18, false), img.labels ?? []), img.furniture?.report.boq ?? []);
+        // the glass goes in last, onto the walls as they stand after the rooms were squared up
+        const plan = withGlass(typeByFurniture(nameRooms(regularize(img.cadPlan, 0.18, false), img.labels ?? []), img.furniture?.report.boq ?? []), img.cadGlass ?? []);
         const doors = plan.openings.filter(o => o.kind !== 'open').length;
         const shell = img.cadShell ? 'Your drawing shows no outer walls, so we drew a boundary round it: check the outer walls.' : '';
         const note = `Found ${plan.rooms.length} room${plan.rooms.length === 1 ? '' : 's'} and ${doors} door${doors === 1 ? '' : 's'} in your CAD file, to scale. ${shell} ${about} Compare it with your drawing underneath and fix anything that differs.`.replace(/\s+/g, ' ').trim();
