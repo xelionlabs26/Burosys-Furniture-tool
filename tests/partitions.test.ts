@@ -89,11 +89,18 @@ test('floor boxes follow the desks: one under each desk or table, one in the mid
   at(4.2, (1.68 + 2.96) / 2); at(3, 6); at(12, 4); at(9, 6.9);
   const all = cableRuns(d), runs = all.filter(r => !r.link), by = new Map(runs.map(r => [r.item, r]));
   assert.deepEqual([...by.keys()].sort(), ['c1', 'c2', 'w1', 'w2', 'w3', 'w4'], 'desks and tables, not chairs');
-  // the boxes of a room are joined to each other: three boxes in the office make two links; the cabin's lone box has none
+  // the boxes are joined into one network: two links in the office, and the cabin's box through the door
   const links = all.filter(r => r.link);
-  assert.equal(links.length, 2);
-  const office = pts.filter(p => p.x < 10).map(p => p.id).sort();
-  assert.deepEqual([...new Set(links.flatMap(l => [l.point, l.item]))].sort(), office, 'the links reach every box in the office');
+  assert.equal(links.length, 4);
+  assert.deepEqual([...new Set(links.flatMap(l => [l.point, l.item]))].filter(id => !id.startsWith('door-')).sort(), pts.map(p => p.id).sort(), 'the links reach every box');
+  const door = links.filter(l => l.point === 'door-d' || l.item === 'door-d');
+  assert.equal(door.length, 2, 'one link on each side of the door');
+  for (const l of door) {
+    // the leg at the door crosses its wall straight, along x, at the door's place along the wall
+    const end = l.point === 'door-d' ? [l.path[0], l.path[1]] : [l.path[l.path.length - 1], l.path[l.path.length - 2]];
+    near(end[0][0], 10); near(end[0][2], 4); near(end[1][2], 4);
+  }
+  assert.ok(door.some(l => l.point === 'p-c1' || l.item === 'p-c1') && door.some(l => l.point === 'p-c2' || l.item === 'p-c2'), 'the office side starts at the box nearest the door');
   for (const l of links) {
     assert.ok(l.path.every(q => q[1] === CABLE_Y), 'links lie on the floor');
     for (let i = 1; i < l.path.length; i++) assert.equal(l.path[i].filter((v, k) => Math.abs(v - l.path[i - 1][k]) > 1e-9).length, 1);
@@ -141,4 +148,22 @@ test('one wall can be removed: nothing is built there, its door and partition go
   assert.ok(isGone(between(useStore.getState().design.plan))); assert.equal(useStore.getState().selWall, null);
   useStore.getState().undo();
   assert.ok(!isGone(between(useStore.getState().design.plan)));
+});
+
+test('floor boxes in different rooms are joined through the doorways, and only through them', async () => {
+  const { boxLinks } = await import('../src/model/cables.ts');
+  // three rooms in a row: A | B | C, doors A–B at z = 2 and B–C at z = 5; desks in A and C only
+  const rooms: Plan['rooms'] = [
+    { id: 'A', name: 'A', type: 'open', rects: [[0, 0, 5, 8]] }, { id: 'B', name: 'B', type: 'open', rects: [[5, 0, 8, 8]] }, { id: 'C', name: 'C', type: 'open', rects: [[8, 0, 13, 8]] },
+  ];
+  const items = [{ id: 'a', sku: 'flexi-linear-2', x: 2, z: 4, r: 0, fin: {} }, { id: 'c', sku: 'flexi-linear-2', x: 11, z: 4, r: 0, fin: {} }];
+  const doors: Plan['openings'] = [{ id: 'ab', kind: 'door', hz: false, c: 5, u: 2, w: 0.9 }, { id: 'bc', kind: 'door', hz: false, c: 8, u: 5, w: 0.9 }];
+  const links = boxLinks({ plan: { height: 3, rooms, openings: doors }, items } as unknown as Design);
+  assert.deepEqual(links.map(l => `${l.point}>${l.item}`), ['p-a>door-ab', 'door-ab>door-bc', 'door-bc>p-c'], 'through B, door to door');
+  // from door to door across B: out of one door along x, along z, and into the other along x
+  assert.deepEqual(links[1].path.map(q => [q[0], q[2]]), [[5, 2], [6.5, 2], [6.5, 5], [8, 5]]);
+  // no door between the rooms: two networks, no link
+  assert.equal(boxLinks({ plan: { height: 3, rooms, openings: [] }, items: [...items] } as unknown as Design).length, 0);
+  // a door to the outside joins nothing
+  assert.equal(boxLinks({ plan: { height: 3, rooms, openings: [{ id: 'out', kind: 'door', hz: true, c: 8, u: 2, w: 0.9 }] }, items: [...items] } as unknown as Design).length, 0);
 });
