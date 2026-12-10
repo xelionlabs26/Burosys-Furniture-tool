@@ -17,10 +17,16 @@ const SIZE = /\d+\s*['′]\s*-?\s*\d*\s*["″]?\s*[x×]\s*\d+|\d+(?:\.\d+)?\s*m?
 const NOT_A_ROOM = /^(north|south|east|west|up|dn|down|entry|back entry|exit|cutout|openable|s\.s\.?|from ground|lift.*|to \d+.*|\d+\s*x\s*\d+)$/i;
 
 /** "GCO WORKSTATION\n27 PEOPLE\n24'-7\" x 21'-8\"\n(486 SQ.FT)" → a tidy name, a room type and a head count */
+/** a dimension or level note ("300mm", "1200 THK", "FFL +150", "R600"): numbers and units only, no name */
+const MEASURE = (l: string) => /\d/.test(l) && !/[a-z]{2}/i.test(l.replace(/(?:(?<=\d)|\b)(?:mm|cm|mtrs?|m|ft|feet|in|inch|sq\.?\s?(?:ft|m)|sft|m2|thk|thick|ht|lvl|ffl|aff|sffl|dia|nos?|r|w|h|d|l)\b\.?/gi, ' '));
+
+/** a note about the building, not a room: "300MM SUNK SLAB" marks a wet area's floor recess */
+const BUILDING_NOTE = /\b(?:sunk|slab|cut\s?-?out|beam|lintel|shaft opening)\b/i;
+
 export function parseLabel(text: string): RoomLabel | null {
   const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
-  const first = lines.find(l => !SIZE.test(l) && !/^\(?\d+\s*(people|pax|persons?|seats?|nos?\.?)\)?$/i.test(l) && /[a-z]{2}/i.test(l));
-  if (!first || NOT_A_ROOM.test(first)) return null;
+  const first = lines.find(l => !SIZE.test(l) && !MEASURE(l) && !/^\(?\d+\s*(people|pax|persons?|seats?|nos?\.?)\)?$/i.test(l) && /[a-z]{2}/i.test(l));
+  if (!first || NOT_A_ROOM.test(first) || BUILDING_NOTE.test(text)) return null;
   const seats = /(\d+)\s*(?:people|pax|persons?|seats?|seater)/i.exec(text);
   const clean = first.replace(/\(?\s*\d+\s*(?:people|pax|persons?|seats?)\s*\)?/i, '').replace(/\s+/g, ' ').trim();
   const name = clean.toLowerCase().replace(/(^|[\s(.'-])([a-z])/g, (_, a: string, b: string) => a + b.toUpperCase()).replace(/'S\b/g, '’s').slice(0, 40);

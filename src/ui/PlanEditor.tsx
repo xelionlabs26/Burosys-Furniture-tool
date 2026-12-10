@@ -48,7 +48,7 @@ export function PlanEditor() {
   const [sel, setSel] = useState<Sel>(null);
   const [newType, setNewType] = useState<RoomType>('open');
   const [view, setView] = useState({ k: 40, ox: 60, oy: 60 });
-  const [size, setSize] = useState({ w: 800, h: 600 });
+  const [size, setSize] = useState({ w: 0, h: 0 });
   const [bgOpacity, setBgOpacity] = useState(0.55);
   const [hover, setHover] = useState<{ x: number; z: number } | null>(null);
   const [box, setBox] = useState<Rect | null>(null);
@@ -64,11 +64,19 @@ export function PlanEditor() {
     const el = wrap.current; if (!el) return;
     const ro = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight })); ro.observe(el); return () => ro.disconnect();
   }, []);
+  /** the whole plan as large as the canvas allows, in its middle: the rooms when there are any, else the drawing to trace */
+  const fit = () => {
+    const b = planBounds(cur);
+    let x0 = 0, z0 = 0, x1 = 30, z1 = 18;
+    if (!b.empty) ({ x0, z0, x1, z1 } = b);
+    else if (bg) { x1 = bg.wPx * bg.mPerPx; z1 = bg.hPx * bg.mPerPx; }
+    const w = Math.max(x1 - x0, 4), h = Math.max(z1 - z0, 3), pad = size.w < 600 ? 24 : 48;
+    const k = Math.min(400, Math.max(4, Math.min((size.w - 2 * pad) / w, (size.h - 2 * pad) / h)));
+    setView({ k, ox: size.w / 2 - ((x0 + x1) / 2) * k, oy: size.h / 2 - ((z0 + z1) / 2) * k });
+  };
+  // once, when the canvas has its real size (it starts at 0 until the layout is done)
   useEffect(() => {
-    if (fitted.current || size.w < 50) return; fitted.current = true;
-    const b = planBounds(plan), blank = b.empty && !bg, x1 = Math.max(b.empty ? 0 : b.x1, bg ? bg.wPx * bg.mPerPx : 0, blank ? 30 : 6), z1 = Math.max(b.empty ? 0 : b.z1, bg ? bg.hPx * bg.mPerPx : 0, blank ? 18 : 4);
-    const k = Math.min((size.w - 80) / x1, (size.h - 80) / z1);
-    setView({ k, ox: (size.w - x1 * k) / 2, oy: (size.h - z1 * k) / 2 });
+    if (fitted.current || size.w < 50 || size.h < 50) return; fitted.current = true; fit();
   }, [size, plan, bg]);
 
   const X = (x: number) => view.ox + x * view.k, Z = (z: number) => view.oy + z * view.k;
@@ -360,7 +368,7 @@ export function PlanEditor() {
             })()}
           </svg>
           {!cur.rooms.length && tool !== 'scale' && <div className="ed-empty"><b>{bg ? 'Trace your rooms over the drawing' : 'Draw your first room'}</b><span>Pick “Room”, then drag from one corner to the opposite corner. Rooms snap to each other, and shared edges become walls.</span></div>}
-          <div className="zoomer"><button onClick={() => setView(v => ({ ...v, k: Math.min(400, v.k * 1.25) }))} aria-label="Zoom in"><Icon name="plus" size={16} /></button><button onClick={() => setView(v => ({ ...v, k: Math.max(4, v.k / 1.25) }))} aria-label="Zoom out"><Icon name="minus" size={16} /></button></div>
+          <div className="zoomer"><button onClick={fit} aria-label="Fit the plan to the screen" title="Fit the plan to the screen"><Icon name="centre" size={16} /></button><button onClick={() => setView(v => ({ ...v, k: Math.min(400, v.k * 1.25) }))} aria-label="Zoom in"><Icon name="plus" size={16} /></button><button onClick={() => setView(v => ({ ...v, k: Math.max(4, v.k / 1.25) }))} aria-label="Zoom out"><Icon name="minus" size={16} /></button></div>
         </div>
       </div>
       {boqOpen && boq && <BoqDialog boq={boq} rooms={plan.rooms} items={items} onClose={() => setBoqOpen(false)} />}

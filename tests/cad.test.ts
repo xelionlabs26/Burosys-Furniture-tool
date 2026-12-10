@@ -326,6 +326,7 @@ test('room labels give names, types and head counts', () => {
   assert.deepEqual(parseLabel('BIG CONFERENCE ROOM\n20\'-10" x 9\'-0"'), { name: 'Big Conference Room', type: 'conference', seats: null });
   assert.equal(parseLabel("MD'S CABIN")!.type, 'cabin');
   assert.equal(parseLabel("MD'S CABIN")!.name, 'Md’s Cabin');
+  for (const t of ['300mm', '1200 THK', 'FFL +150', 'R600', '300MM\nSUNK SLAB', '2400 MM']) assert.equal(parseLabel(t), null, `${t} is a dimension note, not a room name`);
   assert.equal(parseLabel('FEMALE STAFF WASHROOM')!.type, 'utility');
   for (const note of ['NORTH', 'UP', 'CUTOUT', 'LIFT-5', 'FROM GROUND', 'TO 33RD FLOOR', 'ENTRY', '12 PEOPLE']) assert.equal(parseLabel(note), null, note);
 });
