@@ -7,7 +7,7 @@ import { N8AOPass } from 'n8ao';
 import { X } from '../catalog/builders.ts';
 import { FINISHES } from '../catalog/finishes.ts';
 import { PRODUCT, type Product } from '../catalog/products.ts';
-import { blockedBy, resolveMove, ruleNudge, snapTarget } from '../model/placement.ts';
+import { blockedBy, resolveMove, snapTarget } from '../model/placement.ts';
 import { explain, fmtLen, newRuleBreaks, openChecks, zonesFor, type Violation } from '../model/rules.ts';
 import type { CablePoint, Design, Item, Plan } from '../model/types.ts';
 import { planBounds } from '../model/walls.ts';
@@ -33,6 +33,8 @@ const ACCENT = '#ff5733';   // Burosys accent orange
 const LIGHT: Design['light'] = 'morning';
 const GHOST_OK = new THREE.MeshStandardMaterial({ color: '#f4efe6', transparent: true, opacity: 0.72, roughness: 0.9, depthWrite: false });
 const GHOST_BAD = new THREE.MeshStandardMaterial({ color: '#d64a35', transparent: true, opacity: 0.55, roughness: 0.9, depthWrite: false });
+/** a spot that is free but inside the planning guidance: the piece can go there, with a warning */
+const GHOST_WARN = new THREE.MeshStandardMaterial({ color: '#e9a23b', transparent: true, opacity: 0.62, roughness: 0.9, depthWrite: false });
 
 // The sun sits behind the model as seen from the default camera, so the walls that stay up
 // throw their shadows across the floors towards the viewer.
@@ -358,7 +360,7 @@ export class Engine {
     const s = useStore.getState(), it = s.design.items.find(i => i.id === id), p = this.floorPoint({ clientX, clientY }); if (!it || !p) return;
     if (Math.hypot(p.x - it.x, p.z - it.z) < 0.15) return;
     let r = Math.atan2(p.x - it.x, p.z - it.z); if (!free) r = Math.round(r / (Math.PI / 12)) * (Math.PI / 12);
-    if (Math.abs(r - it.r) < 1e-6 || blockedBy(worldOf(s.design, s.rules && !free), it, it.x, it.z, r)) return;
+    if (Math.abs(r - it.r) < 1e-6 || blockedBy(worldOf(s.design, false), it, it.x, it.z, r)) return;
     s.moveItem(id, it.x, it.z, r);
   }
 
@@ -564,18 +566,18 @@ export class Engine {
     return best ? best.r : null;
   }
   private updateGhost(x: number, z: number) {
-    const gh = this.ghost; if (!gh) return; const s = useStore.getState(), w = worldOf(s.design, s.rules && !this.alt), probe = { id: '__ghost', sku: gh.sku };
+    // only walls, other pieces and the room's edge stop a piece; the planning guidance only warns
+    const gh = this.ghost; if (!gh) return; const s = useStore.getState(), w = worldOf(s.design, false), probe = { id: '__ghost', sku: gh.sku };
     let r = gh.r; if (!gh.manual) { const f = this.faceSurface(gh.sku, x, z); if (f != null) r = f; }
     const t = snapTarget(w, probe, x, z, r, { walls: s.snap && !gh.manual, items: s.snap });
     const rr = gh.manual ? gh.r : t.r;
-    let why = blockedBy(w, probe, t.x, t.z, rr);
-    // a little short of a planning limit: the piece clicks onto the limit instead of being refused
-    if (why === 'rule') { const n = ruleNudge(w, probe, t.x, t.z, rr); if (n) { t.x = n.x; t.z = n.z; why = null; } }
+    const why = blockedBy(w, probe, t.x, t.z, rr);
     gh.x = t.x; gh.z = t.z; if (!gh.manual) gh.r = t.r;
-    gh.why = why; gh.breaks = why === 'rule' ? newRuleBreaks(w, probe, t.x, t.z, rr) : [];
-    const ok = !why;
+    gh.why = why; gh.breaks = !why && s.rules ? newRuleBreaks(worldOf(s.design, true), probe, t.x, t.z, rr) : [];
+    const ok = !why, paint = !ok ? GHOST_BAD : gh.breaks.length ? GHOST_WARN : GHOST_OK;
     gh.g.position.set(t.x, 0, t.z); gh.g.rotation.y = rr; gh.g.visible = gh.shown = true;
-    if (ok !== gh.ok || !gh.g.userData.painted) { gh.ok = ok; gh.g.userData.painted = true; gh.g.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) m.material = ok ? GHOST_OK : GHOST_BAD; }); }
+    gh.ok = ok;
+    if (gh.g.userData.painted !== paint) { gh.g.userData.painted = paint; gh.g.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) m.material = paint; }); }
     this.syncZones();
     this.dirty = true;
   }
@@ -648,9 +650,9 @@ export class Engine {
     const far = Math.hypot(e.clientX - dg.sx, e.clientY - dg.sy) > 5;
     if (dg.kind === 'item') {
       if (!dg.moved && !far) return;
-      if (!dg.moved) { dg.moved = true; s.checkpoint(); this.canvas.style.cursor = 'grabbing'; this.setHover(null); if (!this.still) { this.lifted = dg.id; this.tweens.add(this.liftTween); } }
+      if (!dg.moved) { dg.moved = true; s.checkpoint(); const at = s.design.items.find(i => i.id === dg.id); this.dragFrom = at ? { x: at.x, z: at.z, r: at.r } : null; this.canvas.style.cursor = 'grabbing'; this.setHover(null); if (!this.still) { this.lifted = dg.id; this.tweens.add(this.liftTween); } }
       const it = s.design.items.find(i => i.id === dg.id), p = this.floorPoint(e); if (!it || !p) return;
-      const w = worldOf(s.design, s.rules && !e.altKey), t = snapTarget(w, it, p.x + dg.ox, p.z + dg.oz, it.r, { walls: s.snap, items: s.snap }), m = resolveMove(w, it, t);
+      const w = worldOf(s.design, false), t = snapTarget(w, it, p.x + dg.ox, p.z + dg.oz, it.r, { walls: s.snap, items: s.snap }), m = resolveMove(w, it, t);
       if (m && (m.x !== it.x || m.z !== it.z || m.r !== it.r)) s.moveItem(it.id, m.x, m.z, m.r);
       return;
     }
@@ -673,6 +675,7 @@ export class Engine {
     if (this.pointers.size) return; this.drag = null; this.lifted = null; this.syncZones();
     if (this.walk) { this.canvas.style.cursor = 'grab'; if (dg && !dg.moved && !cancelled) this.playWalk(); return; }
     this.canvas.style.cursor = useStore.getState().placing ? 'crosshair' : '';
+    if (dg?.kind === 'item' && dg.moved) this.warnMoved(dg.id);
     if (!dg || cancelled || dg.moved) return;
     const s = useStore.getState();
     if (dg.kind === 'item') return;
@@ -682,10 +685,11 @@ export class Engine {
       const gh = this.ghost;
       if (gh.shown && gh.ok) {
         s.addItem(gh.sku, gh.x, gh.z, gh.g.rotation.y);
+        if (gh.breaks[0]) s.say(`Placed. ${explain(gh.breaks[0])}`);
         // the next piece would stand on this one and show red; it appears again once the pointer moves on
         gh.shown = false; gh.g.visible = false; this.placedAt = { x: e.clientX, y: e.clientY }; this.syncZones(); this.dirty = true;
       }
-      else s.say(gh.why === 'rule' && gh.breaks[0] ? `${explain(gh.breaks[0])} Hold Alt to place it anyway.` : 'That spot is taken — try a clear area inside a room');
+      else s.say(gh.why === 'outside' ? 'Put it inside a room' : 'That spot is taken. Try a clear area inside a room.');
       return;
     }
     // a click on a wall selects it; on empty floor, the room under it
@@ -695,6 +699,15 @@ export class Engine {
     if (hit?.object.userData.segId) s.selectWall(hit.object.userData.segId as string);
     else if (hit) s.selectRoom(hit.object.userData.roomId as string);
     else { s.select(null); s.selectRoom(null); }
+  }
+  private dragFrom: { x: number; z: number; r: number } | null = null;
+  /** a piece moved inside the planning guidance stays where it was put; say what to check */
+  private warnMoved(id: string) {
+    const s = useStore.getState(), from = this.dragFrom, it = s.design.items.find(i => i.id === id); this.dragFrom = null;
+    if (!s.rules || !from || !it || (from.x === it.x && from.z === it.z)) return;
+    const before = { ...s.design, items: s.design.items.map(i => i.id === id ? { ...i, ...from } : i) };
+    const v = newRuleBreaks(worldOf(before, true), it, it.x, it.z, it.r)[0];
+    if (v) s.say(`Moved. ${explain(v)}`);
   }
   private pan(dx: number, dy: number) {
     const k = (this.goal.dist * Math.tan((this.camera.fov * Math.PI) / 360) * 2) / this.H, c = Math.cos(this.goal.az), s = Math.sin(this.goal.az), f = 1 / Math.max(0.35, Math.sin(this.goal.el));

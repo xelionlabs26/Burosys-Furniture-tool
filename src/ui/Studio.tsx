@@ -7,6 +7,7 @@ import { buildQuote, inr } from '../quote/quote.ts';
 import { RULE_TITLES, explain, fmtLen, openChecks, type RuleId, type Violation } from '../model/rules.ts';
 import { GLASS_FILMS, PARTITION_TOPS, WALL_KINDS, type GlassFilm, type WallKind } from '../model/types.ts';
 import { useStore, wallsOf, worldOf } from '../state/store.ts';
+import { swapsFor } from '../state/swap.ts';
 import { Engine, type RuleMark, type WalkState } from '../three/engine.ts';
 import { loadModels, onModelLoaded, pictureOf, prefetchModel, renderThumbs } from '../three/models.ts';
 import { swatchCss } from '../three/textures.ts';
@@ -265,7 +266,7 @@ function Dock({ onQuote, onBoq, onTeam, onReview }: { onQuote: () => void; onBoq
           <section><h3>Walls</h3><div className="seg">{([['cut', 'Cut-away'], ['up', 'All up'], ['down', 'All down']] as const).map(([k, n]) => <button key={k} className={wallMode === k ? 'on' : ''} onClick={() => a.setWallMode(k)}>{n}</button>)}</div><p className="hint">Cut-away lowers the walls between you and the rooms.</p></section>
           <section><h3>Cables</h3><label className="check"><input type="checkbox" checked={cables} onChange={a.toggleCables} disabled={!hasDesks} />Show cable runs</label><p className="hint">{hasDesks ? 'Every desk and table has a floor box (red dot) at its centre; desks that stand together share one. Thick lines join the floor boxes of a room, thin ones run up into the desks. A picture of the idea, not an electrical design.' : 'The red floor boxes appear under the desks and tables once you place some.'}</p></section>
           <section><h3>Snapping</h3><label className="check"><input type="checkbox" checked={snap} onChange={a.toggleSnap} />Snap to walls and to neighbouring pieces</label></section>
-          <section><h3>Planning rules</h3><label className="check"><input type="checkbox" checked={rules} onChange={a.toggleRules} />Keep space behind seats, between rows and at doors</label><p className="hint">1.07 m (3′6″) behind a seat, 1.83 m (6′) between back-to-back rows, 1.22 m (4′) clear at doors. Hold Alt while placing or moving a piece to set the rules aside once.</p></section>
+          <section><h3>Planning rules</h3><label className="check"><input type="checkbox" checked={rules} onChange={a.toggleRules} />Warn about space behind seats, between rows and at doors</label><p className="hint">1.07 m (3′6″) behind a seat, 1.83 m (6′) between back-to-back rows, 1.22 m (4′) clear at doors. A piece can still go closer: it turns amber, is placed, and the Layout check lists it.</p></section>
           <section><h3>Plan</h3>
             <button className="btn wide" onClick={() => a.setStage('plan')}><Icon name="edit" size={16} />Edit floor plan</button>
             <button className="btn wide" disabled={!design.items.length} onClick={() => { if (confirm('Remove all furniture from this plan?')) a.clearItems(); }}><Icon name="trash" size={16} />Remove all furniture</button>
@@ -306,7 +307,8 @@ function RotateHandle() {
 
 function ItemCard() {
   const sel = useStore(s => s.sel), items = useStore(s => s.design.items), chairSku = useStore(s => s.chairSku);
-  const it = items.find(i => i.id === sel), ref = useRef<HTMLDivElement>(null), a = useStore.getState();
+  const it = items.find(i => i.id === sel), ref = useRef<HTMLDivElement>(null), a = useStore.getState(), pics = useThumbs();
+  useCatalogue();
   const problems = useChecks().filter(v => it && (v.itemId === it.id || v.otherId === it.id));
   useEffect(() => {
     if (!it || !engine) return;
@@ -323,7 +325,7 @@ function ItemCard() {
   const [chairPick, setChairPick] = useState<string | null>(null);
   useEffect(() => setChairPick(null), [it?.id]);
   if (!it) return null;
-  const p = PRODUCT[it.sku], same = items.filter(i => i.sku === it.sku).length;
+  const p = PRODUCT[it.sku], same = items.filter(i => i.sku === it.sku).length, others = swapsFor(it.sku);
   // café tables start with a café chair; everything else starts with the chair used last
   const chair = chairPick ?? (p.cat === 'cafe' ? 'cane' : chairSku);
   return (
@@ -332,6 +334,15 @@ function ItemCard() {
       {p.note && <p className="cardnote">{p.note}</p>}
       {p.generic && <p className="cardnote">Planning piece. Burosys will confirm the model and price.</p>}
       {problems.slice(0, 2).map(v => <p className={'cardnote rule ' + v.severity} key={v.key}>{explain(v)} <button className="link" onClick={() => a.ignoreCheck(v.key)}>Ignore</button></p>)}
+      {others.length > 0 && <div className="swaps">
+        <span className="rolehead"><span>{p.generic ? 'Use a Burosys product' : 'Switch to'}</span></span>
+        <div className="swaplist">{others.map(o => (
+          <button key={o.sku} className="swap" onClick={() => a.swapItem(it.id, o.sku)} onPointerEnter={() => prefetchModel(o.sku)} onPointerLeave={() => prefetchModel(null)} title={`Switch to ${o.name}`}>
+            <span className="pic">{pics[o.sku] ? <img src={pics[o.sku]} alt="" /> : <span className="ph" />}</span>
+            <span className="nm">{o.name}</span><span className={'pr' + (o.price == null ? ' req' : '')}>{priceLabel(o)}</span>
+          </button>
+        ))}</div>
+      </div>}
       {Object.entries(p.roles).map(([k, r]) => (
         <div className="role" key={k}><div className="rolehead"><span>{r.label}</span><em>{FINISHES[it.fin[k] ?? r.def]?.name}</em></div><Swatches ids={r.options} value={it.fin[k] ?? r.def} onPick={id => a.setFinish(it.id, k, id)} /></div>
       ))}
