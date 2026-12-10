@@ -7,6 +7,7 @@ import { buildQuote, inr } from '../quote/quote.ts';
 import { RULE_TITLES, explain, fmtLen, openChecks, type RuleId, type Violation } from '../model/rules.ts';
 import { GLASS_FILMS, PARTITION_TOPS, WALL_KINDS, type GlassFilm, type WallKind } from '../model/types.ts';
 import { useStore, wallsOf, worldOf } from '../state/store.ts';
+import { swapsFor } from '../state/swap.ts';
 import { Engine, type RuleMark, type WalkState } from '../three/engine.ts';
 import { loadModels, onModelLoaded, pictureOf, prefetchModel, renderThumbs } from '../three/models.ts';
 import { swatchCss } from '../three/textures.ts';
@@ -147,6 +148,9 @@ function Dock({ onQuote, onBoq, onTeam, onReview }: { onQuote: () => void; onBoq
   const [allLooks, setAllLooks] = useState(false);
   const [focus, setFocus] = useState('');
   const lookAt = (id: string) => { setFocus(id); engine?.focusRoom(id || null); };
+  const inRoom = design.plan.rooms.some(r => r.id === focus);
+  /** rooms by name, numbers in order: Cabin 2 before Cabin 10 */
+  const rooms = useMemo(() => [...design.plan.rooms].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })), [design.plan.rooms]);
   const pics = useThumbs();
   const quote = useMemo(() => buildQuote(design), [design]);
   const catalogue = useCatalogue();
@@ -182,12 +186,16 @@ function Dock({ onQuote, onBoq, onTeam, onReview }: { onQuote: () => void; onBoq
           <div><b>{quote.seats}</b><span>seats</span></div>
           <div><b>{quote.pieces}</b><span>pieces</span></div>
         </div>
-        <label className="focus"><Icon name="centre" size={15} /><span className="sr">Look at</span>
-          <select value={design.plan.rooms.some(r => r.id === focus) ? focus : ''} onChange={e => lookAt(e.target.value)} aria-label="Look at a room">
-            <option value="">Whole office</option>
-            {design.plan.rooms.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
-          </select>
-        </label>
+        <div className="focusrow">
+          {/* always there: one click back to the whole office, from any room */}
+          <button className={'focus whole' + (inRoom ? '' : ' on')} onClick={() => lookAt('')} aria-pressed={!inRoom}><Icon name="centre" size={15} />Whole office</button>
+          <label className={'focus' + (inRoom ? ' on' : '')}><span className="sr">Go to a room</span>
+            <select value={inRoom ? focus : ''} onChange={e => lookAt(e.target.value)} aria-label="Go to a room">
+              <option value="" disabled>Go to a room</option>
+              {rooms.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
+            </select>
+          </label>
+        </div>
         <nav className="tabs" role="tablist">
           {(['furnish', 'finishes', 'view'] as const).map(t => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t === 'furnish' ? 'Furnish' : t === 'finishes' ? 'Finishes' : 'View'}</button>)}
         </nav>
@@ -256,9 +264,9 @@ function Dock({ onQuote, onBoq, onTeam, onReview }: { onQuote: () => void; onBoq
 
         {tab === 'view' && <>
           <section><h3>Walls</h3><div className="seg">{([['cut', 'Cut-away'], ['up', 'All up'], ['down', 'All down']] as const).map(([k, n]) => <button key={k} className={wallMode === k ? 'on' : ''} onClick={() => a.setWallMode(k)}>{n}</button>)}</div><p className="hint">Cut-away lowers the walls between you and the rooms.</p></section>
-          <section><h3>Cables</h3><label className="check"><input type="checkbox" checked={cables} onChange={a.toggleCables} disabled={!hasDesks} />Show cable runs</label><p className="hint">{hasDesks ? 'Every desk and table has a floor box (red dot) at its centre; desks that stand together share one, in the middle of the set. A picture of the idea, not an electrical design.' : 'The red floor boxes appear under the desks and tables once you place some.'}</p></section>
+          <section><h3>Cables</h3><label className="check"><input type="checkbox" checked={cables} onChange={a.toggleCables} disabled={!hasDesks} />Show cable runs</label><p className="hint">{hasDesks ? 'Every desk and table has a floor box (red dot) at its centre; desks that stand together share one. Thick lines join the floor boxes of a room, thin ones run up into the desks. A picture of the idea, not an electrical design.' : 'The red floor boxes appear under the desks and tables once you place some.'}</p></section>
           <section><h3>Snapping</h3><label className="check"><input type="checkbox" checked={snap} onChange={a.toggleSnap} />Snap to walls and to neighbouring pieces</label></section>
-          <section><h3>Planning rules</h3><label className="check"><input type="checkbox" checked={rules} onChange={a.toggleRules} />Keep space behind seats, between rows and at doors</label><p className="hint">1.07 m (3′6″) behind a seat, 1.83 m (6′) between back-to-back rows, 1.22 m (4′) clear at doors. Hold Alt while placing or moving a piece to set the rules aside once.</p></section>
+          <section><h3>Planning rules</h3><label className="check"><input type="checkbox" checked={rules} onChange={a.toggleRules} />Warn about space behind seats, between rows and at doors</label><p className="hint">1.07 m (3′6″) behind a seat, 1.83 m (6′) between back-to-back rows, 1.22 m (4′) clear at doors. A piece can still go closer: it turns amber, is placed, and the Layout check lists it.</p></section>
           <section><h3>Plan</h3>
             <button className="btn wide" onClick={() => a.setStage('plan')}><Icon name="edit" size={16} />Edit floor plan</button>
             <button className="btn wide" disabled={!design.items.length} onClick={() => { if (confirm('Remove all furniture from this plan?')) a.clearItems(); }}><Icon name="trash" size={16} />Remove all furniture</button>
@@ -299,7 +307,8 @@ function RotateHandle() {
 
 function ItemCard() {
   const sel = useStore(s => s.sel), items = useStore(s => s.design.items), chairSku = useStore(s => s.chairSku);
-  const it = items.find(i => i.id === sel), ref = useRef<HTMLDivElement>(null), a = useStore.getState();
+  const it = items.find(i => i.id === sel), ref = useRef<HTMLDivElement>(null), a = useStore.getState(), pics = useThumbs();
+  useCatalogue();
   const problems = useChecks().filter(v => it && (v.itemId === it.id || v.otherId === it.id));
   useEffect(() => {
     if (!it || !engine) return;
@@ -316,7 +325,7 @@ function ItemCard() {
   const [chairPick, setChairPick] = useState<string | null>(null);
   useEffect(() => setChairPick(null), [it?.id]);
   if (!it) return null;
-  const p = PRODUCT[it.sku], same = items.filter(i => i.sku === it.sku).length;
+  const p = PRODUCT[it.sku], same = items.filter(i => i.sku === it.sku).length, others = swapsFor(it.sku);
   // café tables start with a café chair; everything else starts with the chair used last
   const chair = chairPick ?? (p.cat === 'cafe' ? 'cane' : chairSku);
   return (
@@ -325,6 +334,15 @@ function ItemCard() {
       {p.note && <p className="cardnote">{p.note}</p>}
       {p.generic && <p className="cardnote">Planning piece. Burosys will confirm the model and price.</p>}
       {problems.slice(0, 2).map(v => <p className={'cardnote rule ' + v.severity} key={v.key}>{explain(v)} <button className="link" onClick={() => a.ignoreCheck(v.key)}>Ignore</button></p>)}
+      {others.length > 0 && <div className="swaps">
+        <span className="rolehead"><span>{p.generic ? 'Use a Burosys product' : 'Switch to'}</span></span>
+        <div className="swaplist">{others.map(o => (
+          <button key={o.sku} className="swap" onClick={() => a.swapItem(it.id, o.sku)} onPointerEnter={() => prefetchModel(o.sku)} onPointerLeave={() => prefetchModel(null)} title={`Switch to ${o.name}`}>
+            <span className="pic">{pics[o.sku] ? <img src={pics[o.sku]} alt="" /> : <span className="ph" />}</span>
+            <span className="nm">{o.name}</span><span className={'pr' + (o.price == null ? ' req' : '')}>{priceLabel(o)}</span>
+          </button>
+        ))}</div>
+      </div>}
       {Object.entries(p.roles).map(([k, r]) => (
         <div className="role" key={k}><div className="rolehead"><span>{r.label}</span><em>{FINISHES[it.fin[k] ?? r.def]?.name}</em></div><Swatches ids={r.options} value={it.fin[k] ?? r.def} onPick={id => a.setFinish(it.id, k, id)} /></div>
       ))}

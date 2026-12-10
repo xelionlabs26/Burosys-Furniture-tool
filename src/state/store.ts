@@ -9,6 +9,7 @@ import { deriveWalls, orphanPartitions, roomAt, withWallKind, withoutWall, type 
 import { TOUCH } from '../device.ts';
 import { cleanDesign, cleanProfile } from './clean.ts';
 import { swapAll, swapDrawn } from './drawn.ts';
+import { swapPiece } from './swap.ts';
 
 export interface Background { url: string; wPx: number; hPx: number; mPerPx: number; name: string; scaleKnown: boolean }
 export type Stage = 'start' | 'plan' | 'studio';
@@ -84,6 +85,8 @@ interface State {
   furnishAllDrawn(choice: Exclude<DrawnChoice, 'removed'>): void;
   moveItem(id: string, x: number, z: number, r: number): void;
   rotateItem(id: string, dr: number): void;
+  /** the piece as another product of its kind, where it stands, with its chairs moved to the new places */
+  swapItem(id: string, sku: string): void;
   removeItem(id: string): void;
   duplicateItem(id: string): void;
   addChairs(id: string, chairSku?: string): void;
@@ -185,7 +188,7 @@ export const useStore = create<State>((set, get) => {
     setWallMode: wallMode => set({ wallMode }),
     toggleSnap: () => set(s => ({ snap: !s.snap })),
     toggleCables: () => set(s => ({ cables: !s.cables })),
-    toggleRules: () => { set(s => ({ rules: !s.rules })); get().say(get().rules ? 'Planning rules on' : 'Planning rules off: pieces can go anywhere'); },
+    toggleRules: () => { set(s => ({ rules: !s.rules })); get().say(get().rules ? 'Planning guidance on' : 'Planning guidance off: no clearance warnings'); },
     ignoreCheck: key => edit(d => ({ ...d, ignoredChecks: key ? [...new Set([...(d.ignoredChecks ?? []), key])] : [] }), false),
 
     checkpoint: () => set(s => ({ past: [...s.past.slice(-79), JSON.stringify(s.design)], future: [] })),
@@ -199,14 +202,24 @@ export const useStore = create<State>((set, get) => {
       const d = swapAll(get().design, choice); if (d === get().design) return;
       edit(() => d); const sel = get().sel; if (sel && !d.items.some(i => i.id === sel)) set({ sel: null });
     },
+    swapItem: (id, sku) => {
+      const d = get().design, it = d.items.find(i => i.id === id), p = PRODUCT[sku]; if (!it || !p) return;
+      const r = swapPiece(d, id, sku, worldOf);
+      if (!r) { get().say(`No room for ${p.name} here. Move the piece first.`); return; }
+      edit(() => r.design);
+      const v = get().rules ? r.breaks[0] : undefined;
+      get().say(`Switched to ${p.name}${r.chairs ? ` with ${r.chairs} chair${r.chairs > 1 ? 's' : ''}` : ''}.${v ? ' ' + explain(v) : ''}`);
+    },
     addItem: (sku, x, z, r) => { const id = uid('f'); edit(d => ({ ...d, items: [...d.items, { id, sku, x, z, r, fin: finishAt(d, PRODUCT[sku], x, z) }] })); return id; },
     moveItem: (id, x, z, r) => edit(d => ({ ...d, items: d.items.map(i => i.id === id ? { ...i, x, z, r } : i) }), false),
     rotateItem: (id, dr) => {
       const d = get().design, it = d.items.find(i => i.id === id); if (!it) return;
       const r = Math.atan2(Math.sin(it.r + dr), Math.cos(it.r + dr));
-      const w = worldOf(d), why = blockedBy(w, it, it.x, it.z, r);
-      if (why) { const v = why === 'rule' ? newRuleBreaks(w, it, it.x, it.z, r)[0] : null; get().say(v ? `Turning it here breaks a planning rule. ${explain(v)}` : 'No room to turn it here'); return; }
+      // only walls and other pieces stop a turn; planning guidance only warns
+      if (blockedBy(worldOf(d, false), it, it.x, it.z, r)) { get().say('No room to turn it here'); return; }
+      const v = get().rules ? newRuleBreaks(worldOf(d, true), it, it.x, it.z, r)[0] : undefined;
       edit(dd => ({ ...dd, items: dd.items.map(i => i.id === id ? { ...i, r } : i) }));
+      if (v) get().say(`Turned. ${explain(v)}`);
     },
     removeItem: id => { edit(d => ({ ...d, items: d.items.filter(i => i.id !== id) })); if (get().sel === id) set({ sel: null }); },
     duplicateItem: id => {
@@ -214,7 +227,9 @@ export const useStore = create<State>((set, get) => {
       const p = PRODUCT[it.sku], c = Math.cos(it.r), s = Math.sin(it.r), step = p.w + (p.tuck ? 0.08 : 0);
       const along = (k: number): [number, number] => [c * step * k, -s * step * k], across = (k: number): [number, number] => [s * (p.d + 0.05) * k, c * (p.d + 0.05) * k];
       const copy = { id: uid('f'), sku: it.sku };
-      const spot = freeSpotNear(worldOf(d), copy, it.x, it.z, it.r, [along(1), along(-1), across(1), across(-1)]);
+      // a spot that keeps the planning guidance if there is one close by, else any free spot
+      const prefer = [along(1), along(-1), across(1), across(-1)];
+      const spot = freeSpotNear(worldOf(d), copy, it.x, it.z, it.r, prefer) ?? freeSpotNear(worldOf(d, false), copy, it.x, it.z, it.r, prefer);
       if (!spot) { get().say('No free space for a copy'); return; }
       edit(dd => ({ ...dd, items: [...dd.items, { ...it, ...copy, ...spot, fin: { ...it.fin } }] })); set({ sel: copy.id });
     },
@@ -225,7 +240,7 @@ export const useStore = create<State>((set, get) => {
       for (const [lx, lz, lr] of p.slots) {
         const x = it.x + c * lx + s * lz, z = it.z - s * lx + c * lz, r = it.r + lr;
         const cand = { id: uid('f'), sku: chair.sku };
-        if (blockedBy({ ...worldOf(d), items: [...d.items, ...added] }, cand, x, z, r)) continue;
+        if (blockedBy({ ...worldOf(d, false), items: [...d.items, ...added] }, cand, x, z, r)) continue;
         added.push({ ...cand, x, z, r, fin: finishAt(d, chair, x, z) });
       }
       if (!added.length) { get().say('No free seats around this piece'); return; }

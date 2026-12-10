@@ -87,8 +87,17 @@ test('floor boxes follow the desks: one under each desk or table, one in the mid
   assert.equal(pts.length, 4, 'chairs need no box; the three desks together share one');
   const at = (x: number, z: number) => assert.ok(pts.some(p => Math.abs(p.x - x) < 1e-6 && Math.abs(p.z - z) < 1e-6), `a box at ${x}, ${z}`);
   at(4.2, (1.68 + 2.96) / 2); at(3, 6); at(12, 4); at(9, 6.9);
-  const runs = cableRuns(d), by = new Map(runs.map(r => [r.item, r]));
+  const all = cableRuns(d), runs = all.filter(r => !r.link), by = new Map(runs.map(r => [r.item, r]));
   assert.deepEqual([...by.keys()].sort(), ['c1', 'c2', 'w1', 'w2', 'w3', 'w4'], 'desks and tables, not chairs');
+  // the boxes of a room are joined to each other: three boxes in the office make two links; the cabin's lone box has none
+  const links = all.filter(r => r.link);
+  assert.equal(links.length, 2);
+  const office = pts.filter(p => p.x < 10).map(p => p.id).sort();
+  assert.deepEqual([...new Set(links.flatMap(l => [l.point, l.item]))].sort(), office, 'the links reach every box in the office');
+  for (const l of links) {
+    assert.ok(l.path.every(q => q[1] === CABLE_Y), 'links lie on the floor');
+    for (let i = 1; i < l.path.length; i++) assert.equal(l.path[i].filter((v, k) => Math.abs(v - l.path[i - 1][k]) > 1e-9).length, 1);
+  }
   assert.equal(by.get('w1')!.point, by.get('w2')!.point); assert.equal(by.get('w1')!.point, by.get('w3')!.point);
   assert.notEqual(by.get('c1')!.point, by.get('c2')!.point, 'a wall between them: two boxes');
   for (const r of runs) {
