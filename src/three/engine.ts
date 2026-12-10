@@ -30,6 +30,8 @@ export interface WalkState { active: boolean; playing: boolean; time: number; to
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 const ACCENT = '#ff5733';   // Burosys accent orange
+/** the daylight every design is shown in */
+const LIGHT: Design['light'] = 'morning';
 const GHOST_OK = new THREE.MeshStandardMaterial({ color: '#f4efe6', transparent: true, opacity: 0.72, roughness: 0.9, depthWrite: false });
 const GHOST_BAD = new THREE.MeshStandardMaterial({ color: '#d64a35', transparent: true, opacity: 0.55, roughness: 0.9, depthWrite: false });
 
@@ -393,8 +395,9 @@ export class Engine {
         const fog = this.scene.fog as THREE.Fog; fog.near = rad * 3 + 40; fog.far = rad * 8 + 120;
       }
     }
-    if (d.light !== this.lightKey) {
-      const to = lightOf(d.light); this.lightKey = d.light;
+    // one daylight for every design: the light choice was taken out of the app (10 Dec), so an older design saved at night opens in daylight too
+    if (LIGHT !== this.lightKey) {
+      const to = lightOf(LIGHT); this.lightKey = LIGHT;
       if (this.lightTween) this.tweens.delete(this.lightTween);
       if (!this.light || this.still) this.light = to;
       else {   // the sun travels to its new place over about a second

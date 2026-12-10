@@ -98,6 +98,8 @@ export interface Leaf {
   src: CadEntity;
   /** index into the block references list when this line work came from a block, else −1 */
   ref: number;
+  /** index into `subs` when it came from a block placed inside that block (a chair inside a workstation block) */
+  sub?: number;
 }
 /** one placed copy of a block that holds line work of its own (groups of blocks are opened up) */
 export interface BlockRef {
@@ -109,7 +111,9 @@ export interface BlockRef {
   path: string[];
 }
 export interface TextRef { text: string; at: Pt; layer: string; height: number }
-export interface Flat { leaves: Leaf[]; refs: BlockRef[]; texts: TextRef[] }
+/** a block placed inside block reference `ref`: the outermost one that holds line work of its own */
+export interface SubRef { name: string; layer: string; xf: Xf; ref: number }
+export interface Flat { leaves: Leaf[]; refs: BlockRef[]; texts: TextRef[]; subs?: SubRef[] }
 
 const visible = (m: CadModel, layer: string) => { const l = m.layers.get(layer); return !l || !(l.frozen || l.off); };
 
@@ -118,9 +122,9 @@ const visible = (m: CadModel, layer: string) => { const l = m.layers.get(layer);
  * A block that only holds other blocks is a group: its members become references of their own.
  */
 export function flatten(model: CadModel, maxDepth = 6): Flat {
-  const leaves: Leaf[] = [], refs: BlockRef[] = [], texts: TextRef[] = [];
+  const leaves: Leaf[] = [], refs: BlockRef[] = [], texts: TextRef[] = [], subs: SubRef[] = [];
   const isGroup = (b: CadBlock) => b.entities.length > 0 && b.entities.every(e => e.type === 'INSERT' || e.type === 'TEXT');
-  const walk = (ents: CadEntity[], xf: Xf, parentLayer: string | null, ref: number, depth: number, path: string[]) => {
+  const walk = (ents: CadEntity[], xf: Xf, parentLayer: string | null, ref: number, depth: number, path: string[], sub = -1) => {
     for (const e of ents) {
       // inside a block, layer 0 means "the layer of the block reference"
       const layer = e.layer === '0' && parentLayer ? parentLayer : e.layer;
@@ -129,20 +133,21 @@ export function flatten(model: CadModel, maxDepth = 6): Flat {
         const b = model.blocks.get(e.name!); if (!b || depth >= maxDepth || path.includes(b.name)) continue;
         for (const m of insertXfs(e, b.base)) {
           const w = mul(xf, m);
-          let id = ref;
+          let id = ref, part = sub;
           if (!isGroup(b) && ref < 0) { id = refs.length; refs.push({ name: b.name, layer, xf: w, attribs: e.attribs, path }); }
-          walk(b.entities, w, layer, id, depth + 1, [...path, b.name]);
+          else if (!isGroup(b) && sub < 0) { part = subs.length; subs.push({ name: b.name, layer, xf: w, ref }); }
+          walk(b.entities, w, layer, id, depth + 1, [...path, b.name], part);
         }
       } else if (e.type === 'TEXT') {
         if (ref < 0 || depth === 0) texts.push({ text: e.text!, at: apply(xf, e.at!), layer, height: (e.r ?? 0) * Math.sqrt(Math.abs(det(xf))) });
       } else {
         const o = outline(e); if (o.length < 2) continue;
-        leaves.push({ pts: o.map(p => apply(xf, p)), closed: e.type === 'CIRCLE' || (e.type === 'POLY' && !!e.closed), layer, src: e, ref });
+        leaves.push({ pts: o.map(p => apply(xf, p)), closed: e.type === 'CIRCLE' || (e.type === 'POLY' && !!e.closed), layer, src: e, ref, ...(sub >= 0 ? { sub } : {}) });
       }
     }
   };
   walk(model.entities, IDENT, null, -1, 0, []);
-  return { leaves, refs, texts };
+  return { leaves, refs, texts, subs };
 }
 
 export interface Box { x0: number; y0: number; x1: number; y1: number }

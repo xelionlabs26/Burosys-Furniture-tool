@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { PRODUCT, PRODUCTS, cadProduct, defaultFinish } from '../catalog/products.ts';
-import { nameRooms } from '../ingest/cad/labels.ts';
+import { nameRooms, typeByFurniture } from '../ingest/cad/labels.ts';
 import { DetectError, detectFurniture, detectPlan, readPlanFile, refineDetection, type PlanChoice, type PlanImage } from '../ingest/files.ts';
 import { furnitureFromAnswer } from '../ingest/imageFurniture.ts';
 import { detectedToPlan, regularize } from '../model/planTools.ts';
@@ -42,7 +42,15 @@ function furnitureNote(img: PlanImage, items: Item[], picture = false): string {
     + (r.tight ? ` ${r.tight} row${r.tight === 1 ? ' seats' : 's seat'} people closer together than our workstations (1.2 m (3′11″) a person), so ${r.tight === 1 ? 'it is' : 'they are'} shown at the drawn size with every seat.` : '')
     + (r.planning > r.tight ? ` ${r.planning - r.tight}${r.tight ? ' other' : ''} piece${r.planning - r.tight === 1 ? ' is' : 's are'} shown at the drawn size.` : '')
     + (r.planning ? ' Burosys will suggest the closest model.' : '')
+    + leftOut(r.left)
     + (picture ? ' Check the counts before you rely on them.' : '');
+}
+/** "We left out 2 rugs and 14 plants: they are decor, not furniture." */
+function leftOut(left: { rugs: number; plants: number; decor: number } | undefined): string {
+  if (!left) return '';
+  const parts = [[left.rugs, 'rug'], [left.plants, 'plant'], [left.decor, 'other decor piece']].filter(([n]) => n).map(([n, w]) => `${n} ${w}${n === 1 ? '' : 's'}`);
+  if (!parts.length) return '';
+  return ` We left out ${parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0]}: ${left.rugs + left.plants + left.decor === 1 ? 'it is' : 'they are'} decor, not furniture.`;
 }
 
 export function Start() {
@@ -74,8 +82,10 @@ export function Start() {
       setPhase({ k: 'busy', text: 'Reading walls, rooms and doors…' });
       if (img.cadPlan) {
         // a CAD file whose walls close: rooms, doors and scale come straight from the drawing
-        const plan = nameRooms(regularize(img.cadPlan, 0.18, false), img.labels ?? []);
-        const note = `Found ${plan.rooms.length} room${plan.rooms.length === 1 ? '' : 's'} and ${plan.openings.length} door${plan.openings.length === 1 ? '' : 's'} in your CAD file, to scale. ${about} Compare it with your drawing underneath and fix anything that differs.`.replace(/\s+/g, ' ').trim();
+        const plan = typeByFurniture(nameRooms(regularize(img.cadPlan, 0.18, false), img.labels ?? []), img.furniture?.report.boq ?? []);
+        const doors = plan.openings.filter(o => o.kind !== 'open').length;
+        const shell = img.cadShell ? 'Your drawing shows no outer walls, so we drew a boundary round it: check the outer walls.' : '';
+        const note = `Found ${plan.rooms.length} room${plan.rooms.length === 1 ? '' : 's'} and ${doors} door${doors === 1 ? '' : 's'} in your CAD file, to scale. ${shell} ${about} Compare it with your drawing underneath and fix anything that differs.`.replace(/\s+/g, ' ').trim();
         open(() => startPlan(plan, img.bg, note, fitted(items, plan), boq));
         return;
       }

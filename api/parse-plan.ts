@@ -64,7 +64,9 @@ Pieces
 - Seats: count the chairs drawn along each side of the piece. top, bottom, left and right are sides of the outline as seen on the image. A chair at the end of a meeting table counts on that end. Count people, not chair outlines: if a run is drawn with a chair for each person, count the chairs; if no chairs are drawn at a run of workstations, count one person for each work place you can see.
 - note: copy any text printed on or right beside a piece, such as "STORAGE" or "FULL HT". Otherwise null.
 
-Leave out doors and their swings, toilets, basins and other fittings, plants, columns, stairs, text, dimension lines and anything outside the building.
+Leave out everything that is not furniture: doors and their swings, toilets, basins, sinks and other fittings, fridges and other appliances, plants, columns, stairs, text, dimension lines and anything outside the building.
+Leave out decor too: rugs, carpets, floor mats, floor patterns and tile lines, artwork and screens on a wall, curtains and blinds. A rug is an outline on the floor with furniture standing on it: a sofa, chairs or a small table inside a larger rectangle or circle. Return the furniture that stands on it, never the rug, and never count a rug as a table.
+A partition, a glass wall or a low screen between desks is not furniture either.
 
 Loose chairs are chairs at no desk or table. Give the centre of each and the way it faces.
 

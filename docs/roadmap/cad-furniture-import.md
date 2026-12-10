@@ -397,3 +397,36 @@ Built as planned, with these differences:
 ### 13.5 Later, not in this step
 - A learnt dictionary of block names ("this block is always an LHS 1200"), from what customers choose (§6 step 5.3). Only worth it once several customers use the same blocks.
 - The same panel for furniture read from PDFs and pictures ([`furniture-from-images.md`](furniture-from-images.md)), where checking matters even more.
+
+## 14. Complex drawings (built 10 Dec 2026)
+
+The client sent four larger drawings (a full office floor, a 19-sheet set, a small office with no outer walls, and a second full floor) and marked where the app went wrong: furniture outlines and temporary lines read as walls, toilets and the pantry not recognised, rugs and plants counted as furniture. The four files are in `samples/` (git-ignored) as `base-a.dwg` to `base-d.dwg`; the tests that use them skip when they are absent.
+
+**The cause.** The reader took any line that was not clearly furniture as a possible wall. On a simple drawing that works. On a full set of working drawings most lines are something else: floor patterns, ceiling grids, electrical layouts, furniture, notes.
+
+**The fix: sort first, then read.**
+
+1. **Vocabulary** (`src/ingest/cad/classify.ts`). Every layer name and block name gets one class: wall, door, furniture, seat, decor, fixture, equipment, services, finish, note, unknown. One ordered list of words (`VOCAB`), with near-miss matching for misspellings. A new drawing's words are added there and nowhere else.
+2. **Only walls make rooms.** Lines of the wall class are walls. Lines on a layer that says nothing count only when they are drawn like a wall and join one. Everything else is ignored by the room reader.
+3. **Doorways with no door.** A narrow gap in a wall with open space on both sides is closed as an open side, so two rooms stay two rooms.
+4. **Rooms told from what is in them.** WC, urinal and basin blocks make a toilet; sink, fridge and microwave make a pantry; a small closed box with no door is a service area; one or two cabin tables make a cabin; a single table with its chairs makes a meeting or conference room.
+5. **No outer walls.** A drawing that shows only the inside partitions gets a boundary drawn round its contents, and the note tells the customer to check it.
+6. **Decor.** Plants, rugs, carpets, artwork and curtains are counted and left out. A plain outline with a chair standing on it is a rug.
+7. **Furniture.** A block that holds a desk and its chair is opened up; L-shaped desks are read as a main desk and a return; desks end to end become one row; chairs turned inside their block face the right way.
+8. **Pictures and PDFs.** The reader's instructions now leave out rugs, floor patterns, artwork and appliances, and a piece that wholly holds another piece is dropped as a rug.
+
+**Result on the four drawings** (10 Dec, all opened in the running app):
+
+| Drawing | Before | Now |
+|---|---|---|
+| A, full floor | 153 of the drawn chairs placed; toilets and pantry unnamed; furniture lines cut the open office up | 54 rooms, 56 doors; 14 toilets, 2 pantries, 3 conference and 2 meeting rooms; all 272 chairs placed; 40 FLEXI workstations; 81 plants left out |
+| B, 19 sheets | cabins joined to the open office | 29 rooms; 6 cabins, a conference room, a pantry, a reception; 25 plants left out |
+| C, no outer walls | no rooms at all (went to the paid reader) | 12 rooms inside a drawn boundary; 3 cabins, a conference room, a toilet; 1 rug and 2 plants left out |
+| D, second full floor | not read before | 63 rooms, 81 doors; 314 chairs; 30 plants left out |
+
+**Known weak points.**
+- Drawing B's plan area takes in a legend table and sample chairs drawn below the building. They are not placed, but they are still in the bill of quantities.
+- B's pantry counter is on a wall layer, so it is drawn as a short wall.
+- The note's chair count is the count drawn, before pieces outside every room are dropped.
+- A desk block drawn as loose lines with no chair in it stays one table the size of the whole block.
+- The counts above are ours. The client's own BCOUNT for these four drawings would tell us how close they are.

@@ -73,6 +73,17 @@ export function furnitureFromAnswer(ans: FurnitureAnswer, plan: Plan, imgW: numb
     if (Number.isFinite(x) && Number.isFinite(z) && roomAt(plan.rooms, x, z)) chairs.push(chairAt([x, -z], FACING[ch.facing] ?? [0, -1]));
   }
 
+  // an outline with another piece or a loose chair standing wholly on it is a rug or a floor pattern, not a table:
+  // the reader is told to leave rugs out, and this catches the ones it returns anyway
+  const boxOf = (s: Shape) => { const hx = (Math.abs(s.a[0]) * s.w + Math.abs(s.b[0]) * s.d) / 2, hy = (Math.abs(s.a[1]) * s.w + Math.abs(s.b[1]) * s.d) / 2; return [s.c[0] - hx, s.c[1] - hy, s.c[0] + hx, s.c[1] + hy]; };
+  const rugs = new Set(shapes.filter(s => {
+    if (kindOf.get(s) === 'storage') return false;
+    const b = boxOf(s), holds = (x0: number, y0: number, x1: number, y1: number, m: number) => x0 >= b[0] + m && y0 >= b[1] + m && x1 <= b[2] - m && y1 <= b[3] - m;
+    return shapes.some(o => { if (o === s || o.w * o.d > s.w * s.d * 0.6) return false; const q = boxOf(o); return holds(q[0], q[1], q[2], q[3], 0.2); })
+      || chairs.some(ch => !ch.shape && holds(ch.c[0], ch.c[1], ch.c[0], ch.c[1], 0.35));
+  }));
+  const kept = shapes.filter(s => !rugs.has(s)), seats = chairs.filter(ch => !ch.shape || !rugs.has(ch.shape));
+
   // the walls of the plan that was read, for which way storage and sofas back onto a wall
   const segs: [V, V][] = deriveWalls(plan).map(w => w.hz ? [[w.a0, -w.c], [w.a1, -w.c]] : [[w.c, -w.a0], [w.c, -w.a1]]);
   const wallGap = (p: V, dir: V): number => {
@@ -90,7 +101,8 @@ export function furnitureFromAnswer(ans: FurnitureAnswer, plan: Plan, imgW: numb
   };
 
   const isCabin = (s: Shape) => roomAt(plan.rooms, s.c[0], -s.c[1])?.type === 'cabin';
-  const { placed, report } = placeShapes(shapes, chairs, { catalog, wallGap, isMeeting, isCabin });
+  const { placed, report } = placeShapes(kept, seats, { catalog, wallGap, isMeeting, isCabin });
+  if (rugs.size) report.left = { rugs: rugs.size, plants: 0, decor: 0 };
   const cm = (v: number) => Math.round(v * 100) / 100;
   for (const l of report.boq) if (l.at) l.at = l.at.map(([x, y]) => [cm(x), cm(-y)]);
   // y up to z down: a product's front (+z) at angle a with y up is r = a + 90°, as for CAD

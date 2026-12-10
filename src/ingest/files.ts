@@ -14,6 +14,8 @@ export interface PlanImage {
   cadPlan?: Plan;
   /** a CAD file: its furniture is read from the line work, never by the AI reader */
   cad?: true;
+  /** a CAD file that draws no outer walls: its rooms were read inside a boundary we drew round the line work */
+  cadShell?: true;
 }
 const MAX_SIDE = 1800;
 
@@ -79,7 +81,7 @@ const DWG_HELP = 'We could not read this DWG file. In your CAD program choose Fi
 
 /** DXF and DWG: both end up in the same CAD reader */
 async function fromCad(file: File, opts: ReadOptions): Promise<PlanImage> {
-  const { dwgVersion } = await import('./cad/dxf.ts'), { openCad, readPlanContents, readRooms, strokesOf } = await import('./cad/index.ts');
+  const { dwgVersion } = await import('./cad/dxf.ts'), { openCad, plansToOffer, readPlanContents, readRoomsOrShell, strokesOf } = await import('./cad/index.ts');
   const bytes = new Uint8Array(await file.arrayBuffer());
   let src: string | Uint8Array = bytes;
   // told by its content, so a DWG saved with a .dxf name still opens
@@ -91,7 +93,7 @@ async function fromCad(file: File, opts: ReadOptions): Promise<PlanImage> {
   if (!cad.plans.length) throw new Error('This drawing has no line work we can read. Export the plan as PDF or an image instead.');
   let pick = 0;
   // offered in reading order: top row first, left to right
-  cad.plans = cad.plans.slice(0, 6).sort((a, b) => { const ay = (a.y0 + a.y1) / 2, by = (b.y0 + b.y1) / 2; return Math.abs(ay - by) > Math.min(a.y1 - a.y0, b.y1 - b.y0) / 2 ? by - ay : a.x0 - b.x0; });
+  cad.plans = plansToOffer(cad.plans);
   if (cad.plans.length > 1 && opts.choosePlan) {
     const m = (v: number) => (v * cad.unit).toFixed(0);
     pick = await opts.choosePlan(cad.plans.map(a => ({ url: drawStrokes(strokesOf(cad, a), a, 420, 10, false, '#333', 0.8).c.toDataURL('image/png'), label: `${m(a.x1 - a.x0)} × ${m(a.y1 - a.y0)} m` })));
@@ -109,7 +111,7 @@ async function fromCad(file: File, opts: ReadOptions): Promise<PlanImage> {
   } catch (e) { console.warn('Furniture in the CAD file could not be read:', e); }
   try {
     // only trusted when the drawing says its units: a guessed scale makes every wall and door size a guess
-    if (known) out.cadPlan = readRooms(cad, area, toPlan, out.furniture?.items) ?? undefined;
+    if (known) { const r = readRoomsOrShell(cad, area, toPlan, out.furniture?.items); if (r) { out.cadPlan = r.plan; if (r.shell) out.cadShell = true; } }
   } catch (e) { console.warn('Rooms in the CAD file could not be read:', e); }
   return out;
 }

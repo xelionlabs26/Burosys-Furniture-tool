@@ -1,7 +1,11 @@
 import type { Box, Leaf } from './geom.ts';
 import type { Pt } from './dxf.ts';
 
-export interface PlanArea extends Box { leaves: number }
+export interface PlanArea extends Box {
+  leaves: number;
+  /** lines of furniture and chairs drawn in it */
+  furniture?: number;
+}
 
 /**
  * Find the floor plans in a drawing. One file often holds several plans side by side, plus stray
