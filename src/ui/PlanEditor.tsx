@@ -2,7 +2,7 @@ import { cablePoints } from '../model/cables.ts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { scalePlan, snapTo } from '../model/planTools.ts';
 import { OPENING_KINDS, ROOM_TYPES, uid, type OpeningKind, type Plan, type Rect, type RoomType } from '../model/types.ts';
-import { deriveWalls, nearestWall, planArea, planBounds, rectArea, withoutWall, type WallSeg } from '../model/walls.ts';
+import { columnsOf, deriveWalls, nearestWall, planArea, planBounds, rectArea, withoutWall, type WallSeg } from '../model/walls.ts';
 import { PRODUCT } from '../catalog/products.ts';
 import { corners, obb } from '../model/obb.ts';
 import { RULES, fmtLen } from '../model/rules.ts';
@@ -45,6 +45,8 @@ export function PlanEditor() {
   const [draft, setDraft] = useState<Plan | null>(null);
   const cur = draft ?? plan;
   const walls = useMemo(() => deriveWalls(cur), [cur]);
+  /** the building's columns: shown, never edited */
+  const columns = useMemo(() => columnsOf(cur), [cur]);
   /** the floor boxes under the desks, as in 3D */
   const boxes = useMemo(() => cablePoints({ items, plan: cur }), [items, cur]);
   const [tool, setTool] = useState<Tool>(plan.rooms.length ? 'select' : bg && !bg.scaleKnown ? 'scale' : 'room');
@@ -93,6 +95,7 @@ export function PlanEditor() {
     const pt = (px: number, pz: number, k = 1) => { const d = Math.hypot(px - x, pz - z) * k; if (d < bd) { bd = d; best = [px, pz]; } };
     const seg = (a: readonly number[], b: readonly number[]) => { const dx = b[0] - a[0], dz = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1))); pt(a[0] + dx * t, a[1] + dz * t); pt(a[0], a[1], 0.5); pt(b[0], b[1], 0.5); };
     for (const w of walls) for (const side of [-1, 1]) { const c = w.c + (side * w.t) / 2; if (w.hz) seg([w.a0, c], [w.a1, c]); else seg([c, w.a0], [c, w.a1]); }
+    for (const c of columns) { const x0 = c.x - c.w / 2, x1 = c.x + c.w / 2, z0 = c.z - c.d / 2, z1 = c.z + c.d / 2; seg([x0, z0], [x1, z0]); seg([x1, z0], [x1, z1]); seg([x1, z1], [x0, z1]); seg([x0, z1], [x0, z0]); }
     if (showItems) for (const q of pieces) q.pts.forEach((a, i) => seg(a, q.pts[(i + 1) % 4]));
     if (!best) return [x, z];
     // from an edge, the gap is measured straight across: keep the second point square to the first when it nearly is
@@ -323,6 +326,9 @@ export function PlanEditor() {
               const on = sel?.k === 'room' && sel.id === r.id, hue = ROOM_TYPES[r.type].hue;
               return <rect key={r.id + i} data-room={r.id} data-ri={i} x={X(q[0])} y={Z(q[1])} width={(q[2] - q[0]) * view.k} height={(q[3] - q[1]) * view.k} fill={hue} fillOpacity={on ? 0.42 : 0.26} stroke={on && sel.ri === i ? '#1c1b19' : 'none'} strokeDasharray="5 4" style={{ cursor: tool === 'select' ? 'move' : undefined }} />;
             }))}
+            <g pointerEvents="none" fill="#1a1a1a">
+              {columns.map((c, i) => { const w = Math.max(2, c.w * view.k), h = Math.max(2, c.d * view.k); return <rect key={i} x={X(c.x) - w / 2} y={Z(c.z) - h / 2} width={w} height={h} />; })}
+            </g>
             {walls.map(w => {
               const t = Math.max(3, (w.kind ? 0.05 : w.t) * view.k), p = (a: number) => w.hz ? [X(a), Z(w.c)] : [X(w.c), Z(a)];
               const [x1, y1] = p(w.a0), [x2, y2] = p(w.a1);

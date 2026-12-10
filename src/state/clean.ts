@@ -2,7 +2,7 @@ import { FINISHES } from '../catalog/finishes.ts';
 import { cadProduct } from '../catalog/products.ts';
 import { INDUSTRY, MOTIVE, MOVE_TIME, SPACE, STYLE, TEAM_SIZE, WORK_STYLE } from '../catalog/styles.ts';
 import { GLASS_FILMS, OPENING_KINDS, ROOM_TYPES, WALL_KINDS, uid } from '../model/types.ts';
-import type { BoqLine, Design, DrawingBoq, DrawnAlts, DrawnChoice, Item, Opening, Partition, Plan, Profile, Rect, Room, Seed } from '../model/types.ts';
+import type { BoqLine, Column, Design, DrawingBoq, DrawnAlts, DrawnChoice, Item, Opening, Partition, Plan, Profile, Rect, Room, Seed } from '../model/types.ts';
 import { BOQ_KINDS } from '../quote/boq.ts';
 
 /**
@@ -60,8 +60,12 @@ function cleanPlan(v: unknown): Plan | null {
   const partitions = list(v.partitions, 4000).flatMap((p): Partition[] =>
     obj(p) && key(WALL_KINDS, p.kind) && typeof p.hz === 'boolean' && num(p.c) && num(p.u)
       ? [{ id: pid(p.id, 'p'), hz: p.hz, c: p.c, u: p.u, kind: p.kind, ...(key(GLASS_FILMS, p.film) ? { film: p.film } : {}), ...(num(p.top) && p.top >= 0.6 && p.top < 6 ? { top: p.top } : {}) }] : []);
+  // the building's columns: a size out of range is brought into it (0.1 to 3 m), one with no size or place is dropped
+  const cid = ids(), side = (n: number) => Math.min(3, Math.max(0.1, n));
+  const columns = list(v.columns, 2000).flatMap((c): Column[] =>
+    obj(c) && num(c.x) && num(c.z) && num(c.w) && num(c.d) && c.w > 0 && c.d > 0 ? [{ id: cid(c.id, 'k'), x: c.x, z: c.z, w: side(c.w), d: side(c.d) }] : []);
   const height = num(v.height) ? Math.min(6, Math.max(2.2, v.height)) : 2.9;
-  return { height, rooms, openings, ...(partitions.length ? { partitions } : {}) };
+  return { height, rooms, openings, ...(partitions.length ? { partitions } : {}), ...(columns.length ? { columns } : {}) };
 }
 
 /** a drawn piece's name: d0, d1, … or c0, c1, … */

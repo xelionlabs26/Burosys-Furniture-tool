@@ -1,11 +1,12 @@
 import { parseDxf, type CadModel, type Pt } from './dxf.ts';
-import type { DrawnAlts, Opening, Plan, Rect, Room } from '../../model/types.ts';
+import type { Column, DrawnAlts, Opening, Plan, Rect, Room } from '../../model/types.ts';
 import { altsIn, type Placed } from '../place.ts';
 import { apply, blockBox, boxOf, declaredUnit, flatten, type Box, type Flat } from './geom.ts';
 import { roomsFromCad, type DoorHint } from './rooms.ts';
 import { findFurniture, type CatalogItem, type ImportReport } from './furniture.ts';
 import { findPlans, type PlanArea } from './plans.ts';
-import { classOf, CONTENT, NEVER_WALL, wetKind, type CadClass, type Classes } from './classify.ts';
+import { classOf, CONTENT, isColumn, isGlass, NEVER_WALL, wetKind, type CadClass, type Classes } from './classify.ts';
+import type { GlassLine } from './glass.ts';
 
 export type { CatalogItem, ImportReport } from './furniture.ts';
 export type { PlanArea } from './plans.ts';
@@ -119,6 +120,11 @@ export function strokesOf(cad: CadDrawing, area: Box): Stroke[] {
 export interface FurnitureDraft { sku: string; x: number; z: number; r: number; src?: string }
 /** `alts`: the ways each drawn piece can be furnished, in plan coordinates (the review panel) */
 export interface CadFurniture { items: FurnitureDraft[]; report: ImportReport; alts: Record<string, DrawnAlts> }
+/**
+ * Where everything drawn as furniture stands, placed or not (lockers are listed and left out), in plan metres:
+ * what the room reader needs to know that a room is in use.
+ */
+export const drawnAt = (f: CadFurniture): { x: number; z: number }[] => [...f.items, ...f.report.boq.filter(l => l.kind === 'tall').flatMap(l => (l.at ?? []).map(([x, z]) => ({ x, z })))];
 export interface PlanLabel { text: string; x: number; z: number }
 
 /**
@@ -144,6 +150,8 @@ export function readPlanContents(cad: CadDrawing, area: Box, catalog: CatalogIte
 }
 
 const DOOR = /door|^d-?\d{3,4}$|^dr-?\d/i;
+/** layers that say stairs */
+const STAIRS = /strs|stair|\bsteps?\b/i;
 /** the hinge of a swing arc from three points on it */
 function centreOf(a: Pt, b: Pt, c: Pt): Pt | null {
   const d = 2 * (a[0] * (b[1] - c[1]) + b[0] * (c[1] - a[1]) + c[0] * (a[1] - b[1])); if (Math.abs(d) < 1e-9) return null;
@@ -203,7 +211,7 @@ export function wallLike(maybe: Pt[][], walls: Pt[][], u: number): Pt[][] {
  * Rooms and doors read from the CAD line work itself (no AI), as an unregularised plan in plan
  * coordinates; null when the drawing's walls do not enclose rooms well enough to trust.
  */
-export function readRooms(cad: CadDrawing, area: Box, toPlan: (x: number, y: number) => [number, number], furniture?: FurnitureDraft[], shell = false): Plan | null {
+export function readRooms(cad: CadDrawing, area: Box, toPlan: (x: number, y: number) => [number, number], furniture?: { x: number; z: number }[], shell = false): Plan | null {
   const u = cad.unit, m = Math.max(area.x1 - area.x0, area.y1 - area.y0) * 0.01;
   const near = (p: Pt) => p[0] >= area.x0 - m && p[0] <= area.x1 + m && p[1] >= area.y0 - m && p[1] <= area.y1 + m;
   const cls = classify(cad), { leaves } = cad.flat;
@@ -313,24 +321,118 @@ export function readRooms(cad: CadDrawing, area: Box, toPlan: (x: number, y: num
       const [x, z] = toPlan((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2), at = roomAt(x, z); if (at >= 0) fit[at][kinds[i]!]++;
     }
   }
-  const count = { Toilet: 0, Pantry: 0 };
-  const call = (r: Room, name: 'Toilet' | 'Pantry', type: Room['type']) => { r.name = count[name]++ ? `${name} ${count[name]}` : name; r.type = type; };
+  const count = { Toilet: 0, Pantry: 0, Stairs: 0, Shaft: 0 };
+  const call = (r: Room, name: keyof typeof count, type: Room['type']) => { r.name = count[name]++ ? `${name} ${count[name]}` : name; r.type = type; };
+  // how many pieces of furniture stand in each room
+  const pieces = rooms.map(() => 0);
+  for (const f of furniture ?? []) { const at = roomAt(f.x, f.z); if (at >= 0) pieces[at]++; }
   rooms.forEach((r, i) => {
     if (found.service[i]) return;
     const f = fit[i], t = f.toilet + (f.loose.toilet >= 4 ? 1 : 0), p = f.pantry + (f.loose.pantry >= 4 ? 1 : 0), m2 = size(r);
-    if (t && t >= p && (m2 <= 45 || t >= m2 / 12)) call(r, 'Toilet', 'utility');
+    // a room people sit in is never a toilet: a floor drain or a socket on a plumbing layer does not make it one
+    if (t && t >= p && pieces[i] < 3 && (m2 <= 45 || t >= m2 / 12)) call(r, 'Toilet', 'utility');
     else if (p && m2 <= 90) call(r, 'Pantry', 'pantry');
   });
+  // stairs and shafts, by how they are drawn: a flight of treads, or a box with a cross through it
+  {
+    const cand = rooms.map((r, i) => !found.service[i] && r.type === 'open' && !pieces[i] && size(r) <= 60);
+    const treads = rooms.map(() => [[], []] as { c: number; a0: number; a1: number }[][]), diag = rooms.map(() => [] as [number, number, number, number][]);
+    if (cand.some(Boolean)) leaves.forEach((l, n) => {
+      const c = cls.leaf[n], named = STAIRS.test(l.layer);
+      // treads are drawn on all sorts of layers; floor patterns, ceilings and furniture are not treads
+      if (!near(l.pts[0]) || (!named && c !== 'note' && c !== 'unknown' && c !== 'finish' && c !== 'wall')) return;
+      const pts = l.closed ? [...l.pts, l.pts[0]] : l.pts;
+      for (let k = 0; k < pts.length - 1; k++) {
+        const [x0, z0] = toPlan(pts[k][0], pts[k][1]), [x1, z1] = toPlan(pts[k + 1][0], pts[k + 1][1]), dx = Math.abs(x1 - x0), dz = Math.abs(z1 - z0), len = Math.hypot(dx, dz);
+        if (len < 0.7) continue;
+        const at = roomAt((x0 + x1) / 2, (z0 + z1) / 2); if (at < 0 || !cand[at]) continue;
+        if (Math.min(dx, dz) > 0.5) diag[at].push([x0, z0, x1, z1]);
+        else if (len <= 2.6 && Math.min(dx, dz) < 0.03 && (named || c === 'note' || c === 'unknown')) treads[at][dx > dz ? 0 : 1].push(dx > dz ? { c: (z0 + z1) / 2, a0: Math.min(x0, x1), a1: Math.max(x0, x1) } : { c: (x0 + x1) / 2, a0: Math.min(z0, z1), a1: Math.max(z0, z1) });
+      }
+    });
+    rooms.forEach((r, i) => {
+      if (!cand[i]) return;
+      // a flight: eight or more lines side by side, a step apart (0.2 to 0.4 m), all the same distance
+      const flight = treads[i].some(list => {
+        // two flights side by side put two lines on each level: a level is every line at one distance
+        const levels: { c: number; spans: [number, number][] }[] = [];
+        for (const t of [...list].sort((a, b) => a.c - b.c)) { const last = levels[levels.length - 1]; if (last && t.c - last.c < 0.05) last.spans.push([t.a0, t.a1]); else levels.push({ c: t.c, spans: [[t.a0, t.a1]] }); }
+        let run = 1, step = 0;
+        for (let k = 1; k < levels.length; k++) {
+          const gap = levels[k].c - levels[k - 1].c, lap = levels[k].spans.some(p => levels[k - 1].spans.some(q => Math.min(p[1], q[1]) - Math.max(p[0], q[0]) >= 0.5));
+          if (gap >= 0.2 && gap <= 0.4 && lap && (run === 1 || Math.abs(gap - step) <= 0.04)) { if (run === 1) step = gap; if (++run >= 8) return true; } else run = 1;
+        }
+        return false;
+      });
+      if (flight && size(r) >= 4) { call(r, 'Stairs', 'utility'); return; }
+      // a cross: two lines from corner to corner of a small room
+      if (size(r) > 15) return;
+      const x0 = Math.min(...r.rects.map(q => q[0])), x1 = Math.max(...r.rects.map(q => q[2])), z0 = Math.min(...r.rects.map(q => q[1])), z1 = Math.max(...r.rects.map(q => q[3])), across = Math.hypot(x1 - x0, z1 - z0);
+      const long = diag[i].filter(d => Math.hypot(d[2] - d[0], d[3] - d[1]) >= across * 0.6);
+      if (long.some(d => (d[2] - d[0]) * (d[3] - d[1]) > 0) && long.some(d => (d[2] - d[0]) * (d[3] - d[1]) < 0)) call(r, 'Shaft', 'utility');
+    });
+  }
+  /** does this opening sit on an edge of the room? */
+  const onEdge = (r: Room) => (o: Opening) => r.rects.some(q => o.hz
+    ? (Math.abs(o.c - q[1]) <= 0.25 || Math.abs(o.c - q[3]) <= 0.25) && o.u >= q[0] - 0.1 && o.u <= q[2] + 0.1
+    : (Math.abs(o.c - q[0]) <= 0.25 || Math.abs(o.c - q[2]) <= 0.25) && o.u >= q[1] - 0.1 && o.u <= q[3] + 0.1);
+  // a space under 1.5 m² that nothing names and no door opens onto is a duct, a riser or a cupboard: not a room to furnish
+  rooms.forEach((r, i) => { if (!found.service[i] && r.type === 'open' && !pieces[i] && size(r) < 1.5 && !openings.some(onEdge(r))) { r.name = shafts++ ? `Service area ${shafts}` : 'Service area'; r.type = 'utility'; } });
   // a closed box nobody can walk into, with nothing in it, is a shaft or a duct: the drawing has doors, and this has none
   if (openings.length >= 3) rooms.forEach((r, i) => {
     if (found.service[i] || r.type !== 'open' || size(r) > 30 || furniture?.some(f => roomAt(f.x, f.z) === i)) return;
-    const onEdge = (o: Opening) => r.rects.some(q => o.hz
-      ? (Math.abs(o.c - q[1]) <= 0.25 || Math.abs(o.c - q[3]) <= 0.25) && o.u >= q[0] - 0.1 && o.u <= q[2] + 0.1
-      : (Math.abs(o.c - q[0]) <= 0.25 || Math.abs(o.c - q[2]) <= 0.25) && o.u >= q[1] - 0.1 && o.u <= q[3] + 0.1);
-    if (openings.some(onEdge)) return;
+    if (openings.some(onEdge(r))) return;
     r.name = shafts++ ? `Service area ${shafts}` : 'Service area'; r.type = 'utility';
   });
-  return { height: 2.9, rooms, openings };
+  const columns = readColumns(cad, area, toPlan).filter(c => rooms.some(r => r.rects.some(q => c.x + c.w / 2 > q[0] - 0.3 && c.x - c.w / 2 < q[2] + 0.3 && c.z + c.d / 2 > q[1] - 0.3 && c.z - c.d / 2 < q[3] + 0.3)));
+  return { height: 2.9, rooms, openings, ...(columns.length ? { columns } : {}) };
+}
+
+/**
+ * The building's columns: what is drawn on a column layer (or as a column block), each outline with
+ * the lines that touch it as one pillar. A casing drawn round a steel section is part of the same
+ * pillar. Something longer than 1.6 m on such a layer is a wall, and the rooms already have it.
+ */
+export function readColumns(cad: CadDrawing, area: Box, toPlan: (x: number, y: number) => [number, number]): Column[] {
+  const u = cad.unit, m = Math.max(area.x1 - area.x0, area.y1 - area.y0) * 0.01, boxes: Box[] = [];
+  cad.flat.leaves.forEach(l => {
+    if (!isColumn(l.layer) && !(l.ref >= 0 && isColumn(cad.flat.refs[l.ref].name))) return;
+    const b = boxOf(l.pts); if (b.x1 < area.x0 - m || b.x0 > area.x1 + m || b.y1 < area.y0 - m || b.y0 > area.y1 + m) return;
+    if (Math.max(b.x1 - b.x0, b.y1 - b.y0) * u <= 1.6) boxes.push(b);
+  });
+  // boxes that touch are one column
+  const g = 0.04 / u, of = boxes.map((_, i) => i), top = (i: number): number => of[i] === i ? i : (of[i] = top(of[i]));
+  const order = boxes.map((_, i) => i).sort((a, b) => boxes[a].x0 - boxes[b].x0);
+  for (let a = 0; a < order.length; a++) for (let b = a + 1; b < order.length; b++) {
+    const p = boxes[order[a]], q = boxes[order[b]]; if (q.x0 > p.x1 + g) break;
+    if (q.y0 <= p.y1 + g && q.y1 >= p.y0 - g) of[top(order[a])] = top(order[b]);
+  }
+  const groups = new Map<number, Box>();
+  boxes.forEach((b, i) => { const k = top(i), e = groups.get(k); if (!e) groups.set(k, { ...b }); else { e.x0 = Math.min(e.x0, b.x0); e.y0 = Math.min(e.y0, b.y0); e.x1 = Math.max(e.x1, b.x1); e.y1 = Math.max(e.y1, b.y1); } });
+  const out: Column[] = [], cm = (v: number) => Math.round(v * 100) / 100;
+  for (const b of groups.values()) {
+    const w = (b.x1 - b.x0) * u, d = (b.y1 - b.y0) * u; if (Math.min(w, d) < 0.15 || Math.max(w, d) > 1.6) continue;
+    const [x0, z1] = toPlan(b.x0, b.y0), [x1, z0] = toPlan(b.x1, b.y1);
+    out.push({ id: `c${out.length}`, x: cm((x0 + x1) / 2), z: cm((z0 + z1) / 2), w: cm(x1 - x0), d: cm(z1 - z0) });
+  }
+  return out;
+}
+
+/** The glass drawn in the walls of one plan (glazing, windows, glass partitions), as straight lines in plan metres. See `withGlass`. */
+export function readGlass(cad: CadDrawing, area: Box, toPlan: (x: number, y: number) => [number, number]): GlassLine[] {
+  const m = Math.max(area.x1 - area.x0, area.y1 - area.y0) * 0.01, cls = classify(cad), out: GlassLine[] = [];
+  cad.flat.leaves.forEach((l, n) => {
+    if (cls.leaf[n] !== 'wall' || !(isGlass(l.layer) || (l.ref >= 0 && isGlass(cad.flat.refs[l.ref].name)))) return;
+    const p = l.pts[0]; if (p[0] < area.x0 - m || p[0] > area.x1 + m || p[1] < area.y0 - m || p[1] > area.y1 + m) return;
+    const pts = l.closed ? [...l.pts, l.pts[0]] : l.pts;
+    for (let k = 0; k < pts.length - 1; k++) {
+      const [x0, z0] = toPlan(pts[k][0], pts[k][1]), [x1, z1] = toPlan(pts[k + 1][0], pts[k + 1][1]), dx = Math.abs(x1 - x0), dz = Math.abs(z1 - z0);
+      // along the plan's axes, like the walls it sits in; shorter than 0.25 m is a frame or a mullion
+      if (Math.max(dx, dz) < 0.25 || Math.min(dx, dz) > 0.04) continue;
+      out.push(dx > dz ? { hz: true, c: (z0 + z1) / 2, a0: Math.min(x0, x1), a1: Math.max(x0, x1) } : { hz: false, c: (x0 + x1) / 2, a0: Math.min(z0, z1), a1: Math.max(z0, z1) });
+    }
+  });
+  return out;
 }
 
 /**
@@ -338,7 +440,7 @@ export function readRooms(cad: CadDrawing, area: Box, toPlan: (x: number, y: num
  * them: then nothing is enclosed, and the rooms are read again inside a boundary drawn round the
  * line work (`shell`), which the customer is told about.
  */
-export function readRoomsOrShell(cad: CadDrawing, area: Box, toPlan: (x: number, y: number) => [number, number], furniture?: FurnitureDraft[]): { plan: Plan; shell: boolean } | null {
+export function readRoomsOrShell(cad: CadDrawing, area: Box, toPlan: (x: number, y: number) => [number, number], furniture?: { x: number; z: number }[]): { plan: Plan; shell: boolean } | null {
   const plan = readRooms(cad, area, toPlan, furniture);
   if (plan) return { plan, shell: false };
   const boxed = readRooms(cad, area, toPlan, furniture, true);

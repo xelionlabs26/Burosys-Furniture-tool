@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { PRODUCT } from '../catalog/products.ts';
 import { STYLE, applyStyle, finishAt } from '../catalog/styles.ts';
-import { blockedBy, freeSpotNear, type World } from '../model/placement.ts';
+import { blockedBy, freeSpotNear, inColumn, type World } from '../model/placement.ts';
 import { explain, newRuleBreaks } from '../model/rules.ts';
 import { samplePlan } from '../model/planTools.ts';
 import { ROOM_TYPES, uid, type Design, type DrawingBoq, type DrawnChoice, type GlassFilm, type Item, type Plan, type Profile, type WallKind, type WallMode } from '../model/types.ts';
@@ -82,6 +82,7 @@ interface State {
   ignoreCheck(key: string | null): void;
 
   checkpoint(): void;
+  /** the new piece's id; a spot in a column is moved to the nearest free one, or refused ('' comes back) */
   addItem(sku: string, x: number, z: number, r: number): string;
   /** the review panel: furnish one drawn piece another way, or every one that can be, in one undo step */
   furnishDrawn(src: string | string[], choice: DrawnChoice): void;
@@ -214,7 +215,16 @@ export const useStore = create<State>((set, get) => {
       const v = get().rules ? r.breaks[0] : undefined;
       get().say(`Switched to ${p.name}${r.chairs ? ` with ${r.chairs} chair${r.chairs > 1 ? 's' : ''}` : ''}.${v ? ' ' + explain(v) : ''}`);
     },
-    addItem: (sku, x, z, r) => { const id = uid('f'); edit(d => ({ ...d, items: [...d.items, { id, sku, x, z, r, fin: finishAt(d, PRODUCT[sku], x, z) }] })); return id; },
+    addItem: (sku, x, z, r) => {
+      const id = uid('f'), d0 = get().design;
+      // a piece never lands in a column, however it was added: it takes the nearest free spot, or is not placed
+      if (inColumn(d0.plan, PRODUCT[sku], x, z, r)) {
+        const spot = freeSpotNear(worldOf(d0, false), { id, sku }, x, z, r, []);
+        if (!spot) { get().say('That spot is taken. Try a clear area inside a room.'); return ''; }
+        x = spot.x; z = spot.z;
+      }
+      edit(d => ({ ...d, items: [...d.items, { id, sku, x, z, r, fin: finishAt(d, PRODUCT[sku], x, z) }] })); return id;
+    },
     moveItem: (id, x, z, r) => edit(d => ({ ...d, items: d.items.map(i => i.id === id ? { ...i, x, z, r } : i) }), false),
     rotateItem: (id, dr) => {
       const d = get().design, it = d.items.find(i => i.id === id); if (!it) return;

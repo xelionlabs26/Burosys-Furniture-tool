@@ -51,7 +51,7 @@ export function reviewOf(d: Design): Review {
     const on = (c: DrawnChoice) => now.every(x => x === c);
     const options: ReviewOption[] = [];
     if (a.drawn) {
-      const main = a.drawn.find(s => !isChair(s)), what = l.kind === 'storage' ? 'unit' : l.kind === 'run' || l.kind === 'cabin' || l.kind === 'desk' ? 'desk' : 'table';
+      const main = a.drawn.find(s => !isChair(s)), what = l.kind === 'storage' || l.kind === 'counter' ? 'unit' : l.kind === 'run' || l.kind === 'cabin' || l.kind === 'desk' ? 'desk' : 'table';
       options.push({ choice: 'drawn', title: 'As drawn', seats: drawnSeats, price: priceOf(a.drawn), on: on('drawn'),
         detail: `${drawnSeats ? `${plural(drawnSeats, 'seat')} on a ` : 'A '}${main ? boqSize(l) : ''} ${what} at the drawn size. Price on request.`.replace(/\s+/g, ' ') });
     }

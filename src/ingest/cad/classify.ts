@@ -102,3 +102,8 @@ export function wetKind(name: string): 'toilet' | 'pantry' | null {
   if (/\bw ?c\b|\bewc\b|\biwc\b|urinal|\bur\b|toilet|commode|cistern|bidet|shower|jet ?spray|sanit|\bpfix\b|basin|lavator|grab ?bar|hand ?dryer/.test(n)) return 'toilet';
   return null;
 }
+
+/** a column of the building, by its layer or block name ("A-COLS", "COL. EZ", "COLUMN CLADDING") */
+export const isColumn = (name: string) => /\bcols?\b|column|pillar/.test(plainName(name));
+/** glass in a wall, by its layer or block name: glazing, windows, glass partitions ("A-GLAZ", "A-WNDW", "I-PART MODULAR-DGU") */
+export const isGlass = (name: string) => /\bglaz|glass|\bgl\b|window|\bwndw\b|\bwin\b|\bdgu\b|mullion|curtain ?wall/.test(plainName(name));

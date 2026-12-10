@@ -46,12 +46,26 @@ export interface Partition {
   top?: number;
 }
 
+/**
+ * A column of the building: a pillar from floor to ceiling, as a box along the plan's axes.
+ * `x`, `z` is its middle; `w` runs along x and `d` along z, in metres. It is part of the building, not furniture.
+ */
+export interface Column {
+  id: string;
+  x: number;
+  z: number;
+  w: number;
+  d: number;
+}
+
 export interface Plan {
   /** ceiling height */
   height: number;
   rooms: Room[];
   openings: Opening[];
   partitions?: Partition[];
+  /** the building's columns, read from a CAD drawing */
+  columns?: Column[];
 }
 
 /** Where power and data come in: a floor box, or a riser on a wall (`wall` set, `r` the way it faces). */
@@ -111,7 +125,7 @@ export interface Design {
 }
 
 /** what a line of the drawing's bill of quantities is */
-export type BoqKind = 'chair' | 'run' | 'sharing' | 'cabin' | 'meeting' | 'round' | 'desk' | 'storage' | 'sofa' | 'other';
+export type BoqKind = 'chair' | 'run' | 'sharing' | 'cabin' | 'meeting' | 'round' | 'desk' | 'table' | 'counter' | 'storage' | 'sofa' | 'tall' | 'other';
 /** One type of furniture as drawn in a CAD layout, and what was placed for it. */
 export interface BoqLine {
   kind: BoqKind;

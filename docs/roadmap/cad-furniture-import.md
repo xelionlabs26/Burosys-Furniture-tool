@@ -430,3 +430,42 @@ The client sent four larger drawings (a full office floor, a 19-sheet set, a sma
 - The note's chair count is the count drawn, before pieces outside every room are dropped.
 - A desk block drawn as loose lines with no chair in it stays one table the size of the whole block.
 - The counts above are ours. The client's own BCOUNT for these four drawings would tell us how close they are.
+
+## 15. The building in the drawing: glass, columns, stairs, and pieces nobody sits at (built 10 Dec 2026)
+
+An audit of drawing D (the client's ground floor) in the running app found six things wrong. All six are fixed in the reader; nothing here is special to that drawing.
+
+1. **A room with furniture in it is not a toilet.** A room is called a toilet from its fittings only when it holds fewer than three pieces of furniture. (The two rooms in the audit turned out to be locker rooms: see 6.)
+2. **Glass** (`src/ingest/cad/glass.ts`, `readGlass` in `index.ts`). Rooms come from the wall lines, which says where a wall is but not what it is made of. The lines on glazing, window and glass-partition layers (`isGlass` in `classify.ts`) are read as glass lines and each is given to the wall nearest it (within 0.45 m). Glass on an outer wall becomes windows, at most 2.4 m each, leaving doors alone. An inner wall that is 60% glass or more (its doorways not counted) becomes a glass partition. An outer wall is one with no room within 0.9 m beyond it: `WallSeg.ext` alone will not do, because two rooms either side of a thick wall do not share an edge. Glass partitions read this way are quoted by the running metre like any other.
+3. **Columns** (`readColumns` in `index.ts`; `Plan.columns`, `columnsOf` in `walls.ts`). Shapes on a column layer or in a column block, up to 1.6 m across, are the building's columns. They are drawn as pillars in 3D in the wall paint, as squares in the 2D editor and the PDF layout, and furniture cannot be placed, dragged or turned into one (`inColumn`, `blockedBy`). They are saved with the design. They cannot be selected or moved, the Layout check and the cable runs do not know about them, and a piece the drawing shows touching a column stays as drawn.
+4. **Stairs and shafts** (`readRooms`). An empty room with a flight of treads in it (8 or more equal steps, 0.2 to 0.4 m apart) is "Stairs". A small empty room with a cross drawn corner to corner is a "Shaft". An empty room under 1.5 m² with no door is a "Service area". All three are service rooms, so nothing is furnished or cabled there. The large crossed box in drawing D's reception is a double-height space above a ground floor, with no walls round it: its floor stays.
+5. **More rooms told from their furniture** (`typeByFurniture` in `labels.ts`): four or more small tables and no desks, in 30 m² or more, is a "Café"; two or more long rows seated tightly (900 mm a person or less) is a "Training room"; an empty room at least 6 m long and three times as long as wide is a "Corridor"; a room with nothing but storage is a "Store room"; a room with one single-person desk is a "Cabin".
+6. **Pieces nobody sits at** (`furniture.ts` step 6b, `placeShapes`). Before, a shape with no chair and no note was left out. Now:
+   - a chair-sized block drawn as a box with a cross through it is a locker or tall unit, never a chair. **It is left blank** (Nitish, 10 Dec): nothing is placed or quoted, the bill of quantities lists it as "Locker or tall unit, not placed", and its room is a "Store room";
+   - long and shallow (up to 0.5 m deep), against a wall or 1.5 m long or more: storage, our nearest unit as many times as fit, else at its drawn size; a wall unit in a cabin or a meeting room is storage too (a credenza);
+   - deeper (up to 0.95 m), against a wall or in a line with others like it: a counter (`cad-counter-…`, 0.9 m high, priced on request);
+   - standing by itself: a table drawn without chairs, at its drawn size (the Corse centre table when it is close in size and beside a sofa or armchair);
+   - a block whose name says people sit on it (sofa, seater, lounge) and that is too large for a chair: the ZARA armchair, its back to the nearest wall.
+   - Small loose squares (under 0.6 m) are still left out: they could be a stool, a pedestal or a bin. Agreed with Nitish (10 Dec), as are the floor under the double-height space and making up no reception desk when none is drawn.
+
+**Result on drawing D** (opened in the running app, 10 Dec):
+
+| | Before | Now |
+|---|---|---|
+| Windows | 0 | 59 |
+| Glass partitions | 0 | 14 walls, 48 m |
+| Columns | 0 | 73 pillars |
+| Stairs, shafts | empty "rooms" | 2 stairs, 2 shafts |
+| Rooms named from furniture | 0 | a café, a training room, 2 store rooms, a corridor, 5 more cabins |
+| Chairs | 314, of which 51 were lockers | 263 |
+| Drawn pieces left out | 47 | 6 (small squares) |
+| Storage, counters, tables, armchairs placed | 0 | 15 storage, 29 counters, 5 tables, 3 armchairs |
+| Lockers | 51, placed as chairs | 51, listed in the bill of quantities and left blank |
+
+The other drawings gained from the same rules: A has 57 windows, 23 glass partitions and 36 columns; B has 13 windows and 11 glass partitions; the reference layout has 8 columns and 5 counters.
+
+**Known weak points.**
+- A counter drawn from wall to wall in an alcove reaches a few centimetres into the 3D walls: it is built in, so it is left as drawn.
+- A desk drawn with no chair at it now comes in as a table or a counter at its drawn size. That is better than leaving it out, but it is not a workstation.
+- A glass partition drawn as two lines in a wall thicker than 0.18 m can make both room edges glass.
+- Glass is found by layer and block name only. A window drawn on a plain wall layer stays a wall.

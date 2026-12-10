@@ -5,6 +5,7 @@ import { scaleFromLabels, snapToWalls, type Gray } from './refine.ts';
 import type { Background } from '../state/store.ts';
 import type { CadFurniture, CatalogItem, PlanLabel, Stroke } from './cad/index.ts';
 import type { Box } from './cad/geom.ts';
+import type { GlassLine } from './cad/glass.ts';
 
 export interface PlanImage {
   bg: Background; b64: string; mediaType: 'image/jpeg'; widthM?: number;
@@ -12,6 +13,8 @@ export interface PlanImage {
   furniture?: CadFurniture; labels?: PlanLabel[];
   /** from a CAD file whose walls close into rooms: the rooms and doors, read from the line work itself */
   cadPlan?: Plan;
+  /** from a CAD file: the glass drawn in its walls (windows, glazing, glass partitions), in plan metres */
+  cadGlass?: GlassLine[];
   /** a CAD file: its furniture is read from the line work, never by the AI reader */
   cad?: true;
   /** a CAD file that draws no outer walls: its rooms were read inside a boundary we drew round the line work */
@@ -81,7 +84,7 @@ const DWG_HELP = 'We could not read this DWG file. In your CAD program choose Fi
 
 /** DXF and DWG: both end up in the same CAD reader */
 async function fromCad(file: File, opts: ReadOptions): Promise<PlanImage> {
-  const { dwgVersion } = await import('./cad/dxf.ts'), { openCad, plansToOffer, readPlanContents, readRoomsOrShell, strokesOf } = await import('./cad/index.ts');
+  const { dwgVersion } = await import('./cad/dxf.ts'), { openCad, plansToOffer, drawnAt, readGlass, readPlanContents, readRoomsOrShell, strokesOf } = await import('./cad/index.ts');
   const bytes = new Uint8Array(await file.arrayBuffer());
   let src: string | Uint8Array = bytes;
   // told by its content, so a DWG saved with a .dxf name still opens
@@ -111,7 +114,7 @@ async function fromCad(file: File, opts: ReadOptions): Promise<PlanImage> {
   } catch (e) { console.warn('Furniture in the CAD file could not be read:', e); }
   try {
     // only trusted when the drawing says its units: a guessed scale makes every wall and door size a guess
-    if (known) { const r = readRoomsOrShell(cad, area, toPlan, out.furniture?.items); if (r) { out.cadPlan = r.plan; if (r.shell) out.cadShell = true; } }
+    if (known) { const r = readRoomsOrShell(cad, area, toPlan, out.furniture ? drawnAt(out.furniture) : undefined); if (r) { out.cadPlan = r.plan; if (r.shell) out.cadShell = true; out.cadGlass = readGlass(cad, area, toPlan); } }
   } catch (e) { console.warn('Rooms in the CAD file could not be read:', e); }
   return out;
 }

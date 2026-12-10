@@ -3,7 +3,7 @@ import type { jsPDF } from 'jspdf';
 import { PRODUCT } from '../catalog/products.ts';
 import { corners, obb, type Pt } from '../model/obb.ts';
 import { ROOM_TYPES, type Design, type Rect } from '../model/types.ts';
-import { deriveWalls } from '../model/walls.ts';
+import { columnsOf, deriveWalls } from '../model/walls.ts';
 
 /**
  * The furnished plan as a flat drawing: floors, furniture, walls with their doors and windows, cable
@@ -41,6 +41,12 @@ export function planDrawing(d: Design, opts: { names?: boolean } = {}): PlanDraw
     const style = flat ? { stroke: [170, 170, 170] as RGB, lw: 0.1 } : p.tuck ? { fill: [226, 226, 226] as RGB, stroke: [95, 95, 95] as RGB, lw: 0.1 } : { fill: (p.surface ? [255, 255, 255] : [242, 240, 236]) as RGB, stroke: [45, 45, 45] as RGB, lw: 0.15 };
     if (p.round) shapes.push({ k: 'circle', c: [it.x, it.z], r: p.w / 2, ...style });
     else shapes.push({ k: 'poly', pts: corners(obb(it.x, it.z, it.r, p.w, p.d, 0)), ...style });
+  }
+
+  // the building's columns, over any furniture drawn across them; the drawing makes room for one that stands just outside a wall
+  for (const c of columnsOf(plan)) {
+    const a = c.x - c.w / 2, b = c.z - c.d / 2, e = c.x + c.w / 2, f = c.z + c.d / 2;
+    shapes.push({ k: 'poly', pts: rect(a, b, e, f), fill: WALL }); x0 = Math.min(x0, a); z0 = Math.min(z0, b); x1 = Math.max(x1, e); z1 = Math.max(z1, f);
   }
 
   // walls, cut where a door, window or open side is

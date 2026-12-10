@@ -10,8 +10,11 @@ export const BOQ_KINDS: Record<BoqKind, string> = {
   desk: 'Desk',
   meeting: 'Meeting table',
   round: 'Round table',
+  table: 'Table, no chairs drawn',
+  counter: 'Counter or unit, no chairs drawn',
   storage: 'Storage',
-  sofa: 'Sofa',
+  sofa: 'Sofa or armchair',
+  tall: 'Locker or tall unit',
   chair: 'Chair',
   other: 'Shape with no chairs or note',
 };
@@ -21,11 +24,12 @@ export const boqSize = (l: BoqLine) => l.kind === 'round' ? `Ø ${l.w} mm` : `${
 /** the products placed for a line, in plain words */
 export function boqPlaced(l: BoqLine): string {
   const parts = Object.entries(l.placed).map(([sku, n]) => { const p = cadProduct(sku); return `${n} × ${p ? p.name : sku}`; });
-  if (!parts.length) return l.kind === 'other' ? 'Not placed' : 'Nothing placed';
+  if (!parts.length) return l.kind === 'other' || l.kind === 'tall' ? 'Not placed' : 'Nothing placed';
   return parts.join(', ');
 }
 export const boqNote = (l: BoqLine) =>
   l.fit === 'drawn' ? 'Shown at the drawn size. Burosys will suggest the closest model.'
+  : l.kind === 'tall' ? 'Left out on purpose: lockers and tall units are not placed or quoted.'
   : l.fit === 'none' ? (l.kind === 'chair' ? 'No place found for these chairs.' : 'Check this one in the drawing.')
   : l.kind === 'chair' && l.qty > (Object.values(l.placed)[0] ?? 0) ? `${l.qty - (Object.values(l.placed)[0] ?? 0)} did not fit at our current workstation sizes.`
   : l.unseated ? `Our sizes seat ${l.unseated} fewer ${l.unseated === 1 ? 'person' : 'people'} here than the drawing.` : '';
@@ -67,6 +71,7 @@ export function boqTotals(b: DrawingBoq): BoqTotals {
   for (const l of b.lines) {
     if (l.kind === 'chair') { chairs += l.qty; seatsPlaced += Object.values(l.placed).reduce((a, n) => a + n, 0); }
     else if (l.kind === 'other') unknown += l.qty;
+    else if (l.kind === 'tall') continue; // drawn, and left out on purpose
     else pieces += l.qty;
     for (const [sku, n] of Object.entries(l.placed)) bySku.set(sku, (bySku.get(sku) ?? 0) + n);
   }
