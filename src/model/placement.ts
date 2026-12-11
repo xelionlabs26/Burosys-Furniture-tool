@@ -20,8 +20,8 @@ export interface World {
 const passes = (a: Footprint, b: Footprint) => a.flat || b.flat || (a.tuck && b.surface) || (a.surface && b.tuck);
 
 /**
- * Whether a piece at (x, z, r) would stand in one of the building's columns. A column stops furniture as a wall does;
- * like a wall, it is not planning guidance and the Layout check says nothing about it.
+ * Whether a piece at (x, z, r) would stand in one of the building's columns. A column stops furniture as a wall does.
+ * (The planning guidance has its own say about columns: one behind a seat, or one that pinches a walkway; see rules.ts.)
  */
 export function inColumn(plan: Plan, f: Footprint | undefined, x: number, z: number, r: number): boolean {
   if (!f || f.flat) return false;
