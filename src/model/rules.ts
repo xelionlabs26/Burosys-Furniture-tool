@@ -1,7 +1,7 @@
-import { corners, obb, polyDistance, wallBox, type Pt } from './obb.ts';
+import { columnBox, corners, obb, polyDistance, wallBox, type Pt } from './obb.ts';
 import type { Footprint, World } from './placement.ts';
 import type { Item } from './types.ts';
-import { solidRuns, type WallSeg } from './walls.ts';
+import { columnsOf, solidRuns, type WallSeg } from './walls.ts';
 
 /**
  * Space-planning rules: the clearances an office planner keeps behind seats, between rows that sit
@@ -41,6 +41,8 @@ export interface Violation {
   itemId: string;
   otherId?: string;
   openingId?: string;
+  /** the building column that is in the way, when it is a column and not a wall or a piece */
+  columnId?: string;
   /** metres: the clearance there is, and the clearance asked for */
   measured: number;
   required: number;
@@ -62,17 +64,17 @@ export function fmtLen(m: number): string {
 export function explain(v: Violation): string {
   const need = fmtLen(v.required), have = fmtLen(v.measured);
   switch (v.rule) {
-    case 'seat-wall': return `Leave ${need} behind a seat. This one is ${have} from the wall.`;
+    case 'seat-wall': return `Leave ${need} behind a seat. This one is ${have} from the ${v.columnId ? 'column' : 'wall'}.`;
     case 'seat-piece': return `Leave ${need} behind a seat. Here there is ${have} to the next piece.`;
     case 'back-to-back': return `Back-to-back desks need ${need} between them. These are ${have} apart.`;
     case 'door': return `Keep ${need} clear in front of doors.`;
     case 'seat-door': return 'Check: this seat is right beside a door.';
-    case 'aisle': return `Check: the walkway here is ${have}; ${need} is the usual minimum.`;
+    case 'aisle': return v.columnId ? `Check: the walkway past the column is ${have}; ${need} is the usual minimum.` : `Check: the walkway here is ${have}; ${need} is the usual minimum.`;
   }
 }
 /** a few words for a list */
 export const RULE_TITLES: Record<RuleId, string> = {
-  'seat-wall': 'Seat too close to a wall', 'seat-piece': 'Seat too close to the next piece', 'back-to-back': 'Back-to-back rows too close',
+  'seat-wall': 'Seat too close to a wall or column', 'seat-piece': 'Seat too close to the next piece', 'back-to-back': 'Back-to-back rows too close',
   door: 'Too close to a door', 'seat-door': 'Seat beside a door', aisle: 'Narrow walkway',
 };
 
@@ -112,7 +114,9 @@ export function seatSidesOf(f: Footprint): SeatSide[] {
 interface Side { a: Pt; b: Pt; n: Pt; mid: Pt; zone: Pt[]; chair: Pt[]; back: Pt[]; edge: Pt[]; box: Box }
 interface Piece { id: string; x: number; z: number; solid: boolean; chair: boolean; poly: Pt[]; tight: Pt[]; sides: Side[]; half: number }
 interface Door { id: string; zone: Pt[]; swing: Pt[]; entry: Pt[]; box: Box; seg: Pt[]; n: Pt; face: Pt; depth: number }
-interface Scene { walls: WallSeg[]; pieces: Piece[]; wallPolys: Pt[][]; wallBoxes: Box[]; doors: Door[]; before: Map<string, Map<string, number>>; all?: Violation[] }
+/** a column of the building; `free` when it stands clear of every wall, so people walk past it on all sides */
+interface Pillar { id: string; x: number; z: number; poly: Pt[]; box: Box; half: number; free: boolean }
+interface Scene { walls: WallSeg[]; plan: World['plan']; pieces: Piece[]; wallPolys: Pt[][]; wallBoxes: Box[]; doors: Door[]; pillars: Pillar[]; before: Map<string, Map<string, number>>; all?: Violation[] }
 
 const EPS = 0.005, SIDE_WALL = 0.15;
 type Box = [x0: number, z0: number, x1: number, z1: number];
@@ -137,7 +141,7 @@ function pieceOf(f: Footprint, id: string, x: number, z: number, r: number): Pie
 const scenes = new WeakMap<Item[], Scene>();
 function sceneOf(w: World): Scene {
   let sc = scenes.get(w.items);
-  if (sc && sc.walls === w.walls) return sc;
+  if (sc && sc.walls === w.walls && sc.plan === w.plan) return sc;
   const pieces: Piece[] = [];
   for (const it of w.items) { const f = w.fp(it.sku); if (f) pieces.push(pieceOf(f, it.id, it.x, it.z, it.r)); }
   const wallPolys: Pt[][] = [], doors: Door[] = [];
@@ -158,7 +162,13 @@ function sceneOf(w: World): Scene {
       }
     }
   }
-  sc = { walls: w.walls, pieces, wallPolys, wallBoxes: wallPolys.map(boxOf), doors, before: new Map() };
+  // the building's columns: behind a seat one counts as a wall does, and a piece can pinch a walkway against one
+  const wallBoxes = wallPolys.map(boxOf);
+  const pillars = columnsOf(w.plan).map((c): Pillar => {
+    const poly = corners(columnBox(c)), box = boxOf(poly), k = RULES.noWalk, near: Box = [box[0] - k, box[1] - k, box[2] + k, box[3] + k];
+    return { id: c.id, x: c.x, z: c.z, poly, box, half: Math.hypot(c.w, c.d) / 2, free: !wallPolys.some((wp, i) => !apart(near, wallBoxes[i]) && polyDistance(poly, wp) < k) };
+  });
+  sc = { walls: w.walls, plan: w.plan, pieces, wallPolys, wallBoxes, doors, pillars, before: new Map() };
   scenes.set(w.items, sc); return sc;
 }
 
@@ -192,6 +202,7 @@ function behind(sd: Side, wall: Pt[]): number | null {
 
 /** rules a piece can break on its own: against walls and doors */
 function solo(sc: Scene, p: Piece, out: Violation[]) {
+  const behindSeat = new Set<string>();
   p.sides.forEach((sd, i) => {
     for (let k = 0; k < sc.wallPolys.length; k++) {
       const wp = sc.wallPolys[k];
@@ -199,9 +210,24 @@ function solo(sc: Scene, p: Piece, out: Violation[]) {
       const m = behind(sd, wp);
       if (m != null && m < RULES.seatToWall - EPS) out.push(mk('seat-wall', `seat-wall:${p.id}:${i}`, p.id, m, RULES.seatToWall, add(sd.mid, sd.n, m / 2), { push: add([0, 0], sd.n, -(RULES.seatToWall - m)) }));
     }
+    // a column behind the seat is in the way just as a wall is
+    for (const c of sc.pillars) {
+      if (apart(sd.box, c.box) || !hit(sd.back, c.poly)) continue;
+      const m = behind(sd, c.poly);
+      if (m != null && m < RULES.seatToWall - EPS) { behindSeat.add(c.id); out.push(mk('seat-wall', `seat-wall:${p.id}:${i}`, p.id, m, RULES.seatToWall, add(sd.mid, sd.n, m / 2), { columnId: c.id, push: add([0, 0], sd.n, -(RULES.seatToWall - m)) })); }
+    }
   });
   if (!p.solid) return;
   const blocked = new Set<string>(), body = boxOf(p.poly);
+  // a gap between a piece and a free-standing column that people would try to walk through, but is too narrow
+  // (a column on a wall is part of the wall: the rules do not measure walkways along walls)
+  if (!p.chair) for (const c of sc.pillars) {
+    if (!c.free || behindSeat.has(c.id)) continue;
+    const cut = p.half + c.half + RULES.minGap;
+    if (Math.abs(p.x - c.x) > cut || Math.abs(p.z - c.z) > cut) continue;
+    const gap = polyDistance(p.poly, c.poly);
+    if (gap >= RULES.noWalk && gap < RULES.minGap - EPS) out.push(mk('aisle', `aisle:${p.id}:${c.id}`, p.id, gap, RULES.minGap, [(p.x + c.x) / 2, (p.z + c.z) / 2], { columnId: c.id }));
+  }
   for (const d of sc.doors) {
     // a chair is easy to move: it is in the way only where the door itself swings
     if (apart(body, d.box) || !hit(p.tight, p.chair ? d.swing : d.zone)) continue;

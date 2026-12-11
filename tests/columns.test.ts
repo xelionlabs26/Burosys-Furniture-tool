@@ -4,10 +4,12 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import handler from '../api/quotes.ts';
-import { PRODUCT } from '../src/catalog/products.ts';
+import * as THREE from 'three';
+import { PRODUCT, PRODUCTS } from '../src/catalog/products.ts';
+import { COLUMN_GAP, boxLinks, cableRuns } from '../src/model/cables.ts';
 import { blockedBy, freeSpotNear, inColumn, resolveMove, type Footprint, type World } from '../src/model/placement.ts';
 import { regularize, scalePlan } from '../src/model/planTools.ts';
-import { checkDesign } from '../src/model/rules.ts';
+import { checkDesign, checkPlacement, explain } from '../src/model/rules.ts';
 import type { Column, Design, Item, Plan } from '../src/model/types.ts';
 import { columnsOf, deriveWalls, withWallKind, withoutWall } from '../src/model/walls.ts';
 import { cleanLead } from '../src/quote/lead.ts';
@@ -15,6 +17,7 @@ import { planDrawing } from '../src/quote/plan2d.ts';
 import { buildQuote } from '../src/quote/quote.ts';
 import { forSaving, summaryOf } from '../src/quote/saved.ts';
 import { cleanDesign } from '../src/state/clean.ts';
+import { EYE, planTour, roundPillars } from '../src/three/walkthrough.ts';
 
 // an office 10 × 8 m with a 4 × 8 m cabin beside it; one column in the open, one half in the wall between the rooms
 const FREE: Column = { id: 'c1', x: 5, z: 4, w: 0.5, d: 0.6 }, BURIED: Column = { id: 'c2', x: 10, z: 2, w: 0.4, d: 0.4 };
@@ -142,14 +145,85 @@ test('furniture cannot stand in a column: placing, moving and copying all stop a
   assert.deepEqual(resolveMove(wi, it, { x: 4.6, z: 5.2, r: 0 }), { x: 4.6, z: 5.2, r: 0 });
 });
 
-test('the Layout check says nothing about a column: furniture drawn against one is not reported', () => {
-  const sku = 'flexi-sharing-4', p = PRODUCT[sku];
-  // a workstation with its end against the column, and a cabin table with the column right behind its seat
-  const items: Item[] = [{ id: 'a', sku, x: 5 + 0.25 + p.w / 2, z: 4, r: 0, fin: {} }, { id: 'b', sku: 'loop-cabin', x: 12, z: 5, r: 0, fin: {} }];
-  const at = (cols: Column[]): World => { const pl = plan(cols); return { plan: pl, walls: deriveWalls(pl), items, fp: k => PRODUCT[k], rules: true }; };
-  const cols = [FREE, BURIED, { id: 'c7', x: 12, z: 5 + PRODUCT['loop-cabin'].d / 2 + 0.5, w: 0.4, d: 0.4 }];
-  assert.deepEqual(checkDesign(at(cols)), checkDesign(at([])));
-  assert.equal(blockedBy(at(cols), items[0], items[0].x, items[0].z, 0), blockedBy(at([]), items[0], items[0].x, items[0].z, 0));
+test('a column behind a seat counts as a wall does', () => {
+  // FLEXI linear, 2.4 × 0.64, people on its +z side; the column's face is at z = 3.7
+  const LIN = 'flexi-linear-2', at = (items: Item[], cols: Column[] = [FREE, BURIED]): World => { const pl = plan(cols); return { plan: pl, walls: deriveWalls(pl), items, fp: k => PRODUCT[k], rules: true }; };
+  const desk = (gap: number, x = 5): Item => ({ id: 'a', sku: LIN, x, z: 3.7 - gap - 0.32, r: 0, fin: {} });
+  const v = checkDesign(at([desk(0.6)]));
+  assert.deepEqual(v.map(x => [x.rule, x.severity, x.key, x.columnId]), [['seat-wall', 'block', 'seat-wall:a:0', 'c1']], 'one entry: no narrow-walkway note for the same column');
+  assert.ok(Math.abs(v[0].measured - 0.6) < 0.011);
+  assert.equal(explain(v[0]), 'Leave 1.07 m (3′6″) behind a seat. This one is 0.60 m (2′) from the column.');
+  assert.deepEqual(checkDesign(at([desk(0.6)], [])), [], 'no column, nothing to say');
+  assert.deepEqual(checkDesign(at([desk(1.1)])), [], '1.10 m behind the seat is enough');
+  // the column stands past the end of the desk, not behind the seat
+  assert.deepEqual(checkDesign(at([desk(0.6, 5 + 0.25 + 1.2 + 1.0)])), []);
+  // the piece in hand is checked the same way, so it turns amber and the toast names the column
+  const w = at([]), d = desk(0.6);
+  assert.deepEqual(checkPlacement(w, d, d.x, d.z, 0).map(x => x.columnId), ['c1']);
+  // rules only warn: the column does not stop the desk from standing there
+  assert.equal(blockedBy({ ...at([d]), rules: false }, d, d.x, d.z, 0), null);
+});
+
+test('a piece that pinches the walkway past a free-standing column is flagged', () => {
+  const STORE = 'lhs-1200', p = PRODUCT[STORE];   // 1.2 × 0.444, nobody sits at it
+  const at = (items: Item[]): World => { const pl = plan(); return { plan: pl, walls: deriveWalls(pl), items, fp: k => PRODUCT[k], rules: true }; };
+  const beside = (gap: number): Item => ({ id: 'a', sku: STORE, x: 5, z: 3.7 - gap - p.d / 2, r: 0, fin: {} });
+  const v = checkDesign(at([beside(0.6)]));
+  assert.deepEqual(v.map(x => [x.rule, x.severity, x.key, x.columnId]), [['aisle', 'warn', 'aisle:a:c1', 'c1']]);
+  assert.equal(explain(v[0]), 'Check: the walkway past the column is 0.60 m (2′); 0.90 m (2′11″) is the usual minimum.');
+  assert.deepEqual(checkDesign(at([beside(0.1)])), [], 'a piece against the column leaves no walkway to check');
+  assert.deepEqual(checkDesign(at([beside(1.0)])), []);
+  // a column in a wall is part of the wall: a piece 0.6 m from it is not reported (walkways along walls are not measured)
+  assert.deepEqual(checkDesign(at([{ id: 'a', sku: STORE, x: 10 - 0.2 - 0.6 - p.d / 2, z: 2, r: Math.PI / 2, fin: {} }])), []);
+  // a chair is easy to move and is never reported
+  assert.deepEqual(checkDesign(at([{ id: 'a', sku: PRODUCTS.find(q => q.tuck)!.sku, x: 5, z: 3.7 - 0.6 - 0.3, r: 0, fin: {} }])), []);
+});
+
+test('cables go round a column, never through it', () => {
+  const DESK = 'cad-desk-1200x600', it = (id: string, x: number, z: number): Item => ({ id, sku: DESK, x, z, r: 0, fin: {} });
+  const through = (path: [number, number, number][], c: Column) => path.some((q, i) => i > 0 && q[1] === path[i - 1][1]
+    && Math.max(q[0], path[i - 1][0]) > c.x - c.w / 2 + 1e-6 && Math.min(q[0], path[i - 1][0]) < c.x + c.w / 2 - 1e-6 && Math.max(q[2], path[i - 1][2]) > c.z - c.d / 2 + 1e-6 && Math.min(q[2], path[i - 1][2]) < c.z + c.d / 2 - 1e-6);
+  const square = (path: [number, number, number][]) => path.every((q, i) => i === 0 || Math.abs(q[0] - path[i - 1][0]) < 1e-9 || Math.abs(q[2] - path[i - 1][2]) < 1e-9);
+  // a desk each side of the column, in line with it: the link between their floor boxes steps round the column
+  const items = [it('a', 3, 4), it('b', 7, 4)];
+  const straight = boxLinks({ plan: plan([]), items: [...items] } as unknown as Design);
+  assert.equal(straight.length, 1); assert.equal(straight[0].path.length, 2); near(straight[0].length, 4);
+  const round = boxLinks({ plan: plan(), items: [...items] } as unknown as Design);
+  assert.equal(round.length, 1);
+  assert.ok(!through(round[0].path, FREE) && square(round[0].path), JSON.stringify(round[0].path));
+  assert.deepEqual([round[0].path[0], round[0].path.at(-1)], [straight[0].path[0], straight[0].path[1]], 'it still starts and ends at the two boxes');
+  // out to the column's face and 0.1 m past it, twice: 4 m becomes 4.8 m
+  assert.ok(Math.abs(round[0].length - (4 + 2 * (FREE.d / 2 + COLUMN_GAP))) < 1e-6, String(round[0].length));
+  assert.ok(round[0].path.every(q => Math.abs(q[2] - 4) < 1e-9 || Math.abs(Math.abs(q[2] - 4) - (FREE.d / 2 + COLUMN_GAP)) < 1e-6));
+  // a column where the corner of the route would be: the cable takes the other corner, and is no longer
+  const corner: Column = { id: 'c5', x: 7, z: 2, w: 0.5, d: 0.5 }, far = [it('a', 3, 2), it('b', 7, 6)];
+  const before = boxLinks({ plan: plan([]), items: [...far] } as unknown as Design)[0], after = boxLinks({ plan: plan([corner]), items: [...far] } as unknown as Design)[0];
+  assert.deepEqual(before.path.map(q => [q[0], q[2]]), [[3, 2], [7, 2], [7, 6]]);
+  assert.deepEqual(after.path.map(q => [q[0], q[2]]), [[3, 2], [3, 6], [7, 6]]);
+  near(after.length, before.length);
+  // every run of a design: feeds into the desks too
+  for (const r of cableRuns({ plan: plan(), items: [...items, it('c', 5, 6.5)] } as unknown as Design)) assert.ok(!through(r.path, FREE) && square(r.path.slice(0, r.link ? undefined : -1)), JSON.stringify(r.path));
+});
+
+test('the walkthrough steps round a column and never stops in one', () => {
+  const inBox = (x: number, z: number, c: Column, e: number) => Math.abs(x - c.x) < c.w / 2 + e && Math.abs(z - c.z) < c.d / 2 + e;
+  // a straight walk through the column's middle gets a point beside it
+  const pts = roundPillars([new THREE.Vector3(2, EYE, 4), new THREE.Vector3(8, EYE, 4)], [FREE], plan().rooms);
+  assert.equal(pts.length, 3);
+  assert.ok(Math.abs(pts[1].z - 4) >= FREE.d / 2 + 0.4 && Math.abs(pts[1].x - 5) < 1e-9 && pts[1].y === EYE, JSON.stringify(pts[1]));
+  // a walk that passes well clear is left alone
+  assert.equal(roundPillars([new THREE.Vector3(2, EYE, 6), new THREE.Vector3(8, EYE, 6)], [FREE], plan().rooms).length, 2);
+  // the whole tour: the column stands at the very middle of the office, where the walk used to stop and look round
+  const p = { ...plan(), openings: [...plan().openings, { id: 'out', kind: 'door' as const, hz: true, c: 8, u: 5, w: 1 }] };
+  const tour = planTour(p, deriveWalls(p), [], () => undefined)!;
+  assert.equal(tour.rooms, 2);
+  for (const leg of tour.legs) {
+    if (leg.kind === 'look') assert.ok(!inBox(leg.at.x, leg.at.z, FREE, 0.4), 'looks round from a clear spot');
+    if (leg.kind === 'move') for (let k = 0; k <= 60; k++) { const q: THREE.Vector3 = leg.curve.getPointAt(k / 60); assert.ok(!inBox(q.x, q.z, FREE, 0.15), `walks clear of the column (${q.x.toFixed(2)}, ${q.z.toFixed(2)})`); }
+  }
+  // without the column the walk goes straight through that spot, so the test above means something
+  const open = { ...p, columns: [] }, plain = planTour(open, deriveWalls(open), [], () => undefined)!;
+  assert.ok(plain.legs.some(leg => leg.kind === 'move' && Array.from({ length: 61 }, (_, k) => leg.curve.getPointAt(k / 60)).some(q => inBox(q.x, q.z, FREE, 0.15))));
 });
 
 test('the quotation layout draws each column as a filled square in the wall colour', () => {

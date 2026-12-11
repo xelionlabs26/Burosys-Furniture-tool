@@ -327,6 +327,8 @@ Differences from the plan above, and why:
 
 How the client's sample layout scores (for reference, not a target): main floor about 40 entries (22 at doors, 8 narrow walkways, 3 seat to wall, 3 back to back, 3 seat to the next piece, 2 seats beside a door), mezzanine about 26. Most door entries are storage units 1.0–1.2 m from a door, just inside the 1.22 m limit. The Layout check shows them grouped, and nothing is moved or removed on import.
 
+**Columns (11 Dec 2026).** The building's columns, read from a CAD drawing, are part of the check: one behind a seat counts as a wall, and a piece 0.4 to 0.9 m from a free-standing column is a narrow walkway. Details in [the CAD plan, §15](cad-furniture-import.md#15-the-building-in-the-drawing-glass-columns-stairs-and-pieces-nobody-sits-at-built-10-dec-2026).
+
 ## 13. Next: route check and zones in 2D (build plan)
 
 Written 8 Dec 2026. Two things are left from items 1–4.

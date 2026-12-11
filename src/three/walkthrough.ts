@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import type { Item, Plan, Room } from '../model/types.ts';
-import { roomAt, type WallSeg } from '../model/walls.ts';
+import type { Column, Item, Plan, Room } from '../model/types.ts';
+import { columnsOf, roomAt, type WallSeg } from '../model/walls.ts';
 
 /**
  * An automatic walkthrough of a plan, at eye height, played live in the 3D view.
@@ -30,15 +30,51 @@ type Footprint = (sku: string) => { w: number; d: number; h: number } | undefine
 export const yawOf = (dx: number, dz: number) => Math.atan2(dx, dz);
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
-/** A clear spot to stand in a room: away from walls and from furniture, not far from the middle. */
-function standPoint(room: Room, items: Item[], fp: Footprint, rooms: Room[]): [number, number] {
+/** the walk keeps this far from a column's corners */
+const COLUMN_CLEAR = 0.4;
+
+/**
+ * A walk in straight stretches, led round the building's columns: where a stretch would pass through
+ * one, or brush it, a point is added beside the column, on the side the walk is already nearer to
+ * (the other side when that one is not in a room). The curve through the points then bends round it.
+ */
+export function roundPillars(pts: THREE.Vector3[], cols: Column[], rooms: Room[]): THREE.Vector3[] {
+  if (!cols.length || pts.length < 2) return pts;
+  const out: THREE.Vector3[] = [pts[0]];
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz), add: { t: number; p: THREE.Vector3 }[] = [];
+    if (len > 0.3) for (const c of cols) {
+      const t = ((c.x - a.x) * dx + (c.z - a.z) * dz) / (len * len);
+      if (t <= 0 || t >= 1) continue;
+      const px = a.x + dx * t, pz = a.z + dz * t, r = Math.hypot(c.w, c.d) / 2 + COLUMN_CLEAR;
+      // only when the walk comes inside the column's outline, grown by the room a person needs
+      if (Math.abs(px - c.x) >= c.w / 2 + COLUMN_CLEAR || Math.abs(pz - c.z) >= c.d / 2 + COLUMN_CLEAR) continue;
+      // step aside, at right angles to the walk, away from the column's middle
+      const nx = -dz / len, nz = dx / len, side = (px - c.x) * nx + (pz - c.z) * nz >= 0 ? 1 : -1;
+      for (const k of [side, -side]) {
+        const x = c.x + nx * r * k, z = c.z + nz * r * k;
+        if (!roomAt(rooms, x, z) || cols.some(o => o !== c && Math.abs(x - o.x) < o.w / 2 + 0.2 && Math.abs(z - o.z) < o.d / 2 + 0.2)) continue;
+        add.push({ t, p: new THREE.Vector3(x, a.y, z) }); break;
+      }
+    }
+    out.push(...add.sort((p, q) => p.t - q.t).map(w => w.p), b);
+  }
+  return out;
+}
+
+/** A clear spot to stand in a room: away from walls, columns and furniture, not far from the middle. */
+function standPoint(room: Room, items: Item[], fp: Footprint, rooms: Room[], cols: Column[]): [number, number] {
   const q = room.rects.reduce((a, c) => ((c[2] - c[0]) * (c[3] - c[1]) > (a[2] - a[0]) * (a[3] - a[1]) ? c : a));
   const cx = (q[0] + q[2]) / 2, cz = (q[1] + q[3]) / 2;
   const obstacles = items.map(it => { const f = fp(it.sku); return f ? { x: it.x, z: it.z, r: Math.hypot(f.w, f.d) / 2 * 0.85, tall: f.h > 1.3 } : null }).filter(Boolean) as { x: number; z: number; r: number; tall: boolean }[];
+  // a column is in the way like a tall piece: nobody stands in one, or with one right in front of them
+  for (const c of cols) obstacles.push({ x: c.x, z: c.z, r: Math.hypot(c.w, c.d) / 2, tall: true });
   let best: [number, number] = [cx, cz], bestScore = -Infinity;
   const inset = Math.min(0.6, (q[2] - q[0]) / 3, (q[3] - q[1]) / 3), step = 0.25;
-  for (let x = q[0] + inset; x <= q[2] - inset + 1e-6; x += step) for (let z = q[1] + inset; z <= q[3] - inset + 1e-6; z += step) {
+  // never in a column or hard against one, unless the room has no other spot
+  for (const keepOff of [COLUMN_CLEAR, -1]) if (bestScore === -Infinity) for (let x = q[0] + inset; x <= q[2] - inset + 1e-6; x += step) for (let z = q[1] + inset; z <= q[3] - inset + 1e-6; z += step) {
     if (roomAt(rooms, x, z)?.id !== room.id) continue;
+    if (keepOff > 0 && cols.some(c => Math.abs(x - c.x) < c.w / 2 + keepOff && Math.abs(z - c.z) < c.d / 2 + keepOff)) continue;
     let clear = Math.min(x - q[0], q[2] - x, z - q[1], q[3] - z);
     for (const o of obstacles) clear = Math.min(clear, Math.hypot(x - o.x, z - o.z) - o.r - (o.tall ? 0.4 : 0));
     const score = Math.min(clear, 1.6) - 0.18 * Math.hypot(x - cx, z - cz);
@@ -65,7 +101,8 @@ export function planTour(plan: Plan, walls: WallSeg[], items: Item[], fp: Footpr
   const nbrs = new Map<string, Link[]>();
   for (const l of links) for (const id of [l.a, l.b]) { const list = nbrs.get(id) ?? []; if (!list.some(x => (x.a === l.a && x.b === l.b) || (x.a === l.b && x.b === l.a))) list.push(l); nbrs.set(id, list); }
 
-  const stand = new Map(rooms.map(r => [r.id, standPoint(r, items, fp, rooms)]));
+  const cols = columnsOf(plan);
+  const stand = new Map(rooms.map(r => [r.id, standPoint(r, items, fp, rooms, cols)]));
   const area = (r: Room) => r.rects.reduce((s, q) => s + (q[2] - q[0]) * (q[3] - q[1]), 0);
   const entrance = entrances.sort((a, b) => (byId.get(b.room)!.type === 'reception' ? 1 : 0) - (byId.get(a.room)!.type === 'reception' ? 1 : 0) || b.w - a.w)[0];
 
@@ -80,7 +117,7 @@ export function planTour(plan: Plan, walls: WallSeg[], items: Item[], fp: Footpr
   const flush = (next: string) => {
     const pts = path.filter((p, i) => i === 0 || p.distanceTo(path[i - 1]) > 0.05);
     if (pts.length >= 2) {
-      const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal'), len = curve.getLength();
+      const curve = new THREE.CatmullRomCurve3(roundPillars(pts, cols, rooms), false, 'centripetal'), len = curve.getLength();
       legs.push({ kind: 'move', curve, len, dur: len / SPEED, room: name(pathRoom), next: name(next) });
     }
     path = pts.length ? [pts[pts.length - 1]] : [];
