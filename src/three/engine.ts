@@ -122,6 +122,8 @@ export class Engine {
   private radius = 12;
   private inset = 0;
   private insetB = 0;
+  /** pixels of UI over the top edge (the phone's top bar) */
+  private insetT = 0;
   private dirty = true;
   private raf = 0;
   private drag: Drag | null = null;
@@ -179,9 +181,9 @@ export class Engine {
 
   dispose() { cancelAnimationFrame(this.raf); this.off.forEach(f => f()); this.shell?.dispose(); this.zones.dispose(); this.renderer.dispose(); }
   onFrame(fn: () => void) { this.frameFns.add(fn); return () => { this.frameFns.delete(fn); }; }
-  /** pixels of UI covering the right and bottom edges: the model is centred in what remains */
-  setInset(right: number, bottom = 0) {
-    const fresh = this.inset !== right || this.insetB !== bottom; this.inset = right; this.insetB = bottom; this.resize();
+  /** pixels of UI covering the right, bottom and top edges: the model is centred in what remains */
+  setInset(right: number, bottom = 0, top = 0) {
+    const fresh = this.inset !== right || this.insetB !== bottom || this.insetT !== top; this.inset = right; this.insetB = bottom; this.insetT = top; this.resize();
     if (!fresh) return;
     this.goal = this.home();
     // the first view sweeps in from further out and round the side
@@ -198,7 +200,7 @@ export class Engine {
     this.camera.fov = ((this.camera.aspect >= a0 ? base : 2 * Math.atan((Math.tan(base / 2) * a0) / this.camera.aspect)) * 180) / Math.PI;
     // walking: a natural eye-level lens, wider on a tall phone screen so rooms still fit
     if (this.walk) this.camera.fov = Math.min(100, this.camera.aspect >= 1 ? 62 : (2 * Math.atan(Math.tan((45 * Math.PI) / 180) / this.camera.aspect) * 180) / Math.PI);
-    this.camera.setViewOffset(w, h, this.inset / 2, this.insetB / 2, w, h); this.camera.updateProjectionMatrix(); this.dirty = true;
+    this.camera.setViewOffset(w, h, this.inset / 2, (this.insetB - this.insetT) / 2, w, h); this.camera.updateProjectionMatrix(); this.dirty = true;
   }
   /** the standard view of the whole plan */
   private home(): Cam { return this.fit(-0.62, 0.72); }
@@ -209,7 +211,7 @@ export class Engine {
    */
   private fit(az: number, el: number): Cam {
     const d = useStore.getState().design, b = planBounds(d.plan), top = d.plan.height || 2.7, cam = this.fitCam;
-    const tanV = Math.tan((this.camera.fov * Math.PI) / 360), free = Math.max(0.4, (this.W - this.inset) / this.W), freeV = Math.max(0.4, (this.H - this.insetB) / this.H);
+    const tanV = Math.tan((this.camera.fov * Math.PI) / 360), free = Math.max(0.4, (this.W - this.inset) / this.W), freeV = Math.max(0.4, (this.H - this.insetB - this.insetT) / this.H);
     let tx = (b.x0 + b.x1) / 2, tz = (b.z0 + b.z1) / 2, dist = Math.max(this.radius / (tanV * this.camera.aspect * free), (this.radius * 0.85) / (tanV * freeV)) * 1.22;
     cam.fov = this.camera.fov; cam.aspect = this.camera.aspect; cam.near = this.camera.near; cam.far = this.camera.far; cam.updateProjectionMatrix();
     const ce = Math.cos(el), se = Math.sin(el), v = new THREE.Vector3(), MARGIN = 0.9;
@@ -227,7 +229,7 @@ export class Engine {
   }
   /** how far away a room of this size is looked at from */
   private reach(rad: number) {
-    const tanV = Math.tan((this.camera.fov * Math.PI) / 360), free = Math.max(0.4, (this.W - this.inset) / this.W), freeV = Math.max(0.4, (this.H - this.insetB) / this.H);
+    const tanV = Math.tan((this.camera.fov * Math.PI) / 360), free = Math.max(0.4, (this.W - this.inset) / this.W), freeV = Math.max(0.4, (this.H - this.insetB - this.insetT) / this.H);
     return Math.max(rad / (tanV * this.camera.aspect * free), (rad * 0.85) / (tanV * freeV)) * 1.22;
   }
   recentre() { this.goal = this.home(); this.dirty = true; }
@@ -260,9 +262,9 @@ export class Engine {
     const marks = [this.outline, this.hoverMesh, this.ghost?.g ?? null, this.wallMark, this.spots.group], was = marks.map(m => m?.visible);
     this.renderer.toneMappingExposure = this.exposure; this.points.fade(1);
     marks.forEach(m => { if (m) m.visible = false; });
-    const keep = { cam: { ...this.cam }, inset: this.inset, insetB: this.insetB };
+    const keep = { cam: { ...this.cam }, inset: this.inset, insetB: this.insetB, insetT: this.insetT };
     if (overview) {
-      this.inset = this.insetB = 0; this.camera.setViewOffset(this.W, this.H, 0, 0, this.W, this.H); this.camera.updateProjectionMatrix();
+      this.inset = this.insetB = this.insetT = 0; this.camera.setViewOffset(this.W, this.H, 0, 0, this.W, this.H); this.camera.updateProjectionMatrix();
       this.cam = this.home(); this.placeCamera();
       this.shell?.update('cut', Math.sin(this.cam.az), Math.cos(this.cam.az), false, 1);
       for (const o of this.objs.values()) { o.g.position.y = 0; o.g.scale.setScalar(1); }
@@ -270,8 +272,8 @@ export class Engine {
     }
     this.setLens(); this.composer.render(); const url = this.canvas.toDataURL(type, q);
     if (overview) {
-      this.inset = keep.inset; this.insetB = keep.insetB; this.cam = keep.cam;
-      this.camera.setViewOffset(this.W, this.H, this.inset / 2, this.insetB / 2, this.W, this.H); this.camera.updateProjectionMatrix();
+      this.inset = keep.inset; this.insetB = keep.insetB; this.insetT = keep.insetT; this.cam = keep.cam;
+      this.camera.setViewOffset(this.W, this.H, this.inset / 2, (this.insetB - this.insetT) / 2, this.W, this.H); this.camera.updateProjectionMatrix();
     }
     marks.forEach((m, i) => { if (m) m.visible = !!was[i]; }); this.dirty = true; return url;
   }
