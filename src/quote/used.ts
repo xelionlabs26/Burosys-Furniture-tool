@@ -13,6 +13,23 @@ export interface UsedLine {
   ids: string[];
 }
 
+/** a piece's size in words: the numbers, and what each one is */
+export interface PieceSize { text: string; parts: string }
+
+/**
+ * The size of a product as it stands in the plan, in millimetres (the unit Burosys sizes its furniture in):
+ * "2400 × 1200 × 750 mm", width × depth × height; a round piece by its diameter. Null when a size is missing.
+ * Read it when it is shown, not ahead of time: a product's height is set from its 3D model once that has loaded.
+ */
+export function pieceSize(p: { w?: number; d?: number; h?: number; round?: boolean } | undefined): PieceSize | null {
+  const mm = (v: number | undefined) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.round(v * 1000) : null);
+  const w = mm(p?.w), d = mm(p?.d), h = mm(p?.h);
+  if (w == null || d == null || h == null) return null;
+  return p!.round ? { text: `Ø ${w} × ${h} mm`, parts: 'diameter × height' } : { text: `${w} × ${d} × ${h} mm`, parts: 'width × depth × height' };
+}
+/** shown when a product has no size in the data */
+export const NO_SIZE = 'Size not available';
+
 /**
  * The furniture in the plan, one line per product whatever its finish: the most used first,
  * then in catalogue order. Pieces we no longer know are left out, as in the quotation.

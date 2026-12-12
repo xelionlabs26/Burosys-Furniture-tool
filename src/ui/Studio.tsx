@@ -1,5 +1,6 @@
 import { needsPower } from '../model/cables.ts';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { FABRICS, FINISHES, finishesOf, FRAMES, LEATHERS, MESHES, TOPS } from '../catalog/finishes.ts';
 import { CATEGORIES, PRODUCT, PRODUCTS, SITE, type CategoryId, type Product } from '../catalog/products.ts';
 import { stylesFor } from '../catalog/styles.ts';
@@ -8,7 +9,7 @@ import { RULE_TITLES, explain, fmtLen, openChecks, type RuleId, type Violation }
 import { GLASS_FILMS, PARTITION_TOPS, WALL_KINDS, type GlassFilm, type WallKind } from '../model/types.ts';
 import { useStore, wallsOf, worldOf } from '../state/store.ts';
 import { swapsFor } from '../state/swap.ts';
-import { usedPieces } from '../quote/used.ts';
+import { NO_SIZE, pieceSize, usedPieces, type PieceSize } from '../quote/used.ts';
 import { Engine, type RuleMark, type WalkState } from '../three/engine.ts';
 import { loadModels, onModelLoaded, pictureOf, prefetchModel, renderThumbs } from '../three/models.ts';
 import { swatchCss } from '../three/textures.ts';
@@ -19,6 +20,7 @@ import { FurnitureReview } from './FurnitureReview.tsx';
 import { LookCard, TeamChat } from './TeamChat.tsx';
 import { Wordmark } from './Wordmark.tsx';
 import { isNarrow, Tap, tap, TOUCH } from '../device.ts';
+import { cardSpot, type CardSide } from './cardSpot.ts';
 
 let engine: Engine | null = null;
 export const getEngine = () => engine;
@@ -198,7 +200,7 @@ function Dock({ onQuote, onBoq, onTeam, onReview }: { onQuote: () => void; onBoq
           </label>
         </div>
         <nav className="tabs" role="tablist">
-          {(['furnish', 'pieces', 'finishes', 'view'] as const).map(t => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t === 'furnish' ? 'Furnish' : t === 'pieces' ? 'Pieces' : t === 'finishes' ? 'Finishes' : 'View'}</button>)}
+          {(['furnish', 'pieces', 'finishes', 'view'] as const).map(t => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{TAB_NAMES[t]}</button>)}
         </nav>
       </header>
 
@@ -287,6 +289,12 @@ function Dock({ onQuote, onBoq, onTeam, onReview }: { onQuote: () => void; onBoq
   );
 }
 
+/**
+ * What the panel's tabs are called (client, 11 Dec): the catalogue is "Products" and the list of what is placed is "BOQ".
+ * Only the names changed: in the code the tabs are still `furnish` and `pieces`.
+ */
+export const TAB_NAMES = { furnish: 'Products', pieces: 'BOQ', finishes: 'Finishes', view: 'View' } as const;
+
 /* ───────── card beside the selected piece ───────── */
 /* ───────── round handle in front of the selected piece: drag it to turn the piece ───────── */
 function RotateHandle() {
@@ -312,15 +320,23 @@ function ItemCard() {
   const it = items.find(i => i.id === sel), ref = useRef<HTMLDivElement>(null), a = useStore.getState(), pics = useThumbs();
   useCatalogue();
   const problems = useChecks().filter(v => it && (v.itemId === it.id || v.otherId === it.id));
+  const side = useRef<CardSide | undefined>(undefined);
   useEffect(() => {
     if (!it || !engine) return;
+    side.current = undefined;
     const place = () => {
       const el = ref.current, p = PRODUCT[it.sku]; if (!el || !engine || !p) return;
       const cur = useStore.getState().design.items.find(i => i.id === it.id); if (!cur) return;
-      const s = engine.project(cur.x, p.h * 0.6, cur.z), W = innerWidth, H = innerHeight, w = el.offsetWidth, h = el.offsetHeight;
-      if (isNarrow()) { el.style.transform = ''; return; }
-      const left = s.x + 70 + w > W - 400 ? s.x - 70 - w : s.x + 70;
-      el.style.transform = `translate(${Math.round(Math.max(12, Math.min(W - w - 12, left)))}px, ${Math.round(Math.max(12, Math.min(H - h - 84, s.y - h / 2)))}px)`;
+      if (isNarrow()) { el.style.transform = ''; el.classList.remove('over-panel'); return; }
+      // beside the piece, never over it: the whole piece stays in view while its finishes are changed
+      const box = engine.pieceBox(cur.id); if (!box) return;
+      const W = innerWidth, H = innerHeight, d = document.querySelector('.dock')?.getBoundingClientRect();
+      const panel = d && d.width ? { x0: d.left, y0: d.top, x1: d.right, y1: d.bottom } : null;
+      const spot = cardSpot(box, { w: el.offsetWidth, h: el.offsetHeight }, { x0: 12, y0: 12, x1: (panel ? panel.x0 : W) - 12, y1: H - 84 }, panel, side.current);
+      side.current = spot.side;
+      // over the panel the card is solid, so the panel does not show through it
+      el.classList.toggle('over-panel', spot.side === 'panel');
+      el.style.transform = `translate(${Math.round(spot.x)}px, ${Math.round(spot.y)}px)`;
     };
     place(); return engine.onFrame(place);
   }, [it?.id, it?.sku]);
@@ -394,6 +410,18 @@ function Pieces({ pics, onWhole }: { pics: Record<string, string>; onWhole: () =
     count(); return e.onFrame(count);
   }, [spot]);
   const lit = lines.find(l => l.sku === spot);
+  // the size of the piece pointed at, in a small card by its line
+  const [tip, setTip] = useState<{ sku: string; el: Element; row: DOMRect } | null>(null);
+  const showTip = (sku: string, el: Element) => setTip({ sku, el, row: el.getBoundingClientRect() }), hideTip = () => setTip(null);
+  // the card belongs to its line: when the list is scrolled it goes, unless the line was reached with the keyboard
+  // (the list scrolls to show a focused line), and then it moves with the line
+  useEffect(() => {
+    if (!tip) return;
+    const body = document.querySelector('.dock-body');
+    const moved = () => setTip(t => (t && document.activeElement === t.el && t.el.matches(':focus-visible') ? { ...t, row: t.el.getBoundingClientRect() } : null));
+    body?.addEventListener('scroll', moved, { passive: true }); addEventListener('resize', hideTip);
+    return () => { body?.removeEventListener('scroll', moved); removeEventListener('resize', hideTip); };
+  }, [tip?.sku]);
   const back = useRef(0);
   useEffect(() => () => clearTimeout(back.current), []);
   /**
@@ -406,10 +434,12 @@ function Pieces({ pics, onWhole }: { pics: Record<string, string>; onWhole: () =
     back.current = window.setTimeout(() => { if (step >= 0) { setStep(-1); a.select(null); } onWhole(); }, 160);
   };
   const leave = () => { clearTimeout(back.current); a.setSpot(pin); };
-  const keep = (sku: string) => {
+  const keep = (sku: string, el: Element) => {
     clearTimeout(back.current);
-    if (pin === sku) { setPin(null); if (TOUCH) a.setSpot(null); return; }
+    if (pin === sku) { setPin(null); if (TOUCH) { a.setSpot(null); hideTip(); } return; }
     setPin(sku); setStep(-1); a.setSpot(sku); a.select(null); onWhole();
+    // a finger cannot point: the size shows for the line that was tapped
+    if (TOUCH) showTip(sku, el);
   };
   /** look at the next (or the one before) copy of the pinned product */
   const go = (l: { ids: string[] }, by: number) => {
@@ -417,7 +447,7 @@ function Pieces({ pics, onWhole }: { pics: Record<string, string>; onWhole: () =
     // the copy looked at is selected, so it has its outline and its card
     setStep(k); if (it) { engine?.lookAt(it.x, it.z); a.select(it.id); }
   };
-  if (!lines.length) return <p className="hint">No furniture in the plan yet. Pick pieces in the Furnish tab and {tap} in a room to place them.</p>;
+  if (!lines.length) return <p className="hint">No furniture in the plan yet. Pick pieces in the {TAB_NAMES.furnish} tab and {tap} in a room to place them.</p>;
   return <>
     <p className="hint usedhint" aria-live="polite">{lit
       ? <><b>{lit.qty} lit up</b>{away > 0 ? ` · ${away} outside this view. ${pin === lit.sku ? 'Choose Show all to see them.' : `${Tap} the line to see them all.`}` : pin === lit.sku ? ` · ${Tap} the line again to switch the lights off.` : ` · ${Tap} to keep ${lit.qty > 1 ? 'them' : 'it'} lit.`}</>
@@ -425,9 +455,9 @@ function Pieces({ pics, onWhole }: { pics: Record<string, string>; onWhole: () =
     <div className="usedlist">
       {lines.map(l => (
         <div key={l.sku} className={'used' + (spot === l.sku ? ' lit' : '') + (pin === l.sku ? ' pin' : '')}>
-          <button className="usedrow" aria-pressed={pin === l.sku} onClick={() => keep(l.sku)}
-            onPointerEnter={e => { if (e.pointerType === 'mouse') point(l.sku); }} onPointerLeave={e => { if (e.pointerType === 'mouse') leave(); }}
-            onFocus={() => point(l.sku)} onBlur={leave}>
+          <button className="usedrow" aria-pressed={pin === l.sku} aria-describedby={tip?.sku === l.sku ? 'sizetip' : undefined} onClick={e => keep(l.sku, e.currentTarget)}
+            onPointerEnter={e => { if (e.pointerType === 'mouse') { point(l.sku); showTip(l.sku, e.currentTarget); } }} onPointerLeave={e => { if (e.pointerType === 'mouse') { leave(); hideTip(); } }}
+            onFocus={e => { point(l.sku); if (!TOUCH) showTip(l.sku, e.currentTarget); }} onBlur={() => { leave(); if (!TOUCH) hideTip(); }}>
             <span className="pic">{pics[l.sku] ? <img src={pics[l.sku]} alt="" /> : <span className="ph" />}</span>
             <span className="what"><span className="nm">{l.name}</span><span className="each">{l.unit == null ? 'Price on request' : `${inr(l.unit)} each`}</span></span>
             <span className="qty"><b>× {l.qty}</b><span>{l.amount == null ? 'On request' : inr(l.amount)}</span></span>
@@ -441,7 +471,28 @@ function Pieces({ pics, onWhole }: { pics: Record<string, string>; onWhole: () =
         </div>
       ))}
     </div>
+    {/* the size is read when it is shown: a product's height is only known exactly once its 3D model has loaded */}
+    {tip && lines.some(l => l.sku === tip.sku) && <SizeTip row={tip.row} size={pieceSize(PRODUCT[tip.sku])} />}
   </>;
+}
+
+/**
+ * The size of the piece pointed at in the list: a small card under its line (above it when there is no room below),
+ * kept inside the panel. It never takes the pointer, so the line stays lit while it shows.
+ */
+function SizeTip({ row, size }: { row: DOMRect; size: PieceSize | null }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current; if (!el) return;
+    const b = document.querySelector('.dock-body')?.getBoundingClientRect() ?? new DOMRect(0, 0, innerWidth, innerHeight), w = el.offsetWidth, h = el.offsetHeight, gap = 6;
+    const left = Math.max(b.left + 8, Math.min(b.right - 8 - w, row.left + 8)), below = row.bottom + gap;
+    // under the line; above it when that would leave the panel; never over the line itself
+    const top = below + h <= Math.min(b.bottom, innerHeight) - 4 ? below : Math.max(4, row.top - gap - h);
+    el.style.left = `${Math.round(left)}px`; el.style.top = `${Math.round(top)}px`; el.style.visibility = 'visible';
+  }, [row, size]);
+  return createPortal(
+    <div ref={ref} id="sizetip" role="tooltip" className="sizetip">{size ? <><b>{size.text}</b><span>{size.parts}</span></> : <b>{NO_SIZE}</b>}</div>,
+    document.body);
 }
 
 /* ───────── toolbar ───────── */

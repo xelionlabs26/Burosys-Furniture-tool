@@ -387,6 +387,15 @@ export class Engine {
     const it = useStore.getState().design.items.find(i => i.id === id), p = it && PRODUCT[it.sku]; if (!it || !p) return null;
     const k = p.d / 2 + 0.45; return this.project(it.x + Math.sin(it.r) * k, 0.02, it.z + Math.cos(it.r) * k);
   }
+  /** the box round a piece as it shows on screen, its rotate handle included: the piece's card keeps clear of it */
+  pieceBox(id: string): { x0: number; y0: number; x1: number; y1: number } | null {
+    const it = useStore.getState().design.items.find(i => i.id === id), p = it && PRODUCT[it.sku]; if (!it || !p) return null;
+    const c = Math.cos(it.r), s = Math.sin(it.r); let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const add = (q: { x: number; y: number }, pad: number) => { x0 = Math.min(x0, q.x - pad); y0 = Math.min(y0, q.y - pad); x1 = Math.max(x1, q.x + pad); y1 = Math.max(y1, q.y + pad); };
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) for (const y of [0, p.h]) { const lx = sx * p.w / 2, lz = sz * p.d / 2; add(this.project(it.x + c * lx + s * lz, y, it.z - s * lx + c * lz), 0); }
+    const h = this.handlePos(id); if (h) add(h, 19);
+    return { x0, y0, x1, y1 };
+  }
   /** turn a piece to face the pointer, in 15° steps unless `free` */
   rotateTo(id: string, clientX: number, clientY: number, free = false) {
     const s = useStore.getState(), it = s.design.items.find(i => i.id === id), p = this.floorPoint({ clientX, clientY }); if (!it || !p) return;
