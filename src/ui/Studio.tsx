@@ -19,6 +19,7 @@ import { FurnitureReview } from './FurnitureReview.tsx';
 import { LookCard, TeamChat } from './TeamChat.tsx';
 import { Wordmark } from './Wordmark.tsx';
 import { isNarrow, Tap, tap, TOUCH } from '../device.ts';
+import { cardSpot, type CardSide } from './cardSpot.ts';
 
 let engine: Engine | null = null;
 export const getEngine = () => engine;
@@ -312,15 +313,23 @@ function ItemCard() {
   const it = items.find(i => i.id === sel), ref = useRef<HTMLDivElement>(null), a = useStore.getState(), pics = useThumbs();
   useCatalogue();
   const problems = useChecks().filter(v => it && (v.itemId === it.id || v.otherId === it.id));
+  const side = useRef<CardSide | undefined>(undefined);
   useEffect(() => {
     if (!it || !engine) return;
+    side.current = undefined;
     const place = () => {
       const el = ref.current, p = PRODUCT[it.sku]; if (!el || !engine || !p) return;
       const cur = useStore.getState().design.items.find(i => i.id === it.id); if (!cur) return;
-      const s = engine.project(cur.x, p.h * 0.6, cur.z), W = innerWidth, H = innerHeight, w = el.offsetWidth, h = el.offsetHeight;
-      if (isNarrow()) { el.style.transform = ''; return; }
-      const left = s.x + 70 + w > W - 400 ? s.x - 70 - w : s.x + 70;
-      el.style.transform = `translate(${Math.round(Math.max(12, Math.min(W - w - 12, left)))}px, ${Math.round(Math.max(12, Math.min(H - h - 84, s.y - h / 2)))}px)`;
+      if (isNarrow()) { el.style.transform = ''; el.classList.remove('over-panel'); return; }
+      // beside the piece, never over it: the whole piece stays in view while its finishes are changed
+      const box = engine.pieceBox(cur.id); if (!box) return;
+      const W = innerWidth, H = innerHeight, d = document.querySelector('.dock')?.getBoundingClientRect();
+      const panel = d && d.width ? { x0: d.left, y0: d.top, x1: d.right, y1: d.bottom } : null;
+      const spot = cardSpot(box, { w: el.offsetWidth, h: el.offsetHeight }, { x0: 12, y0: 12, x1: (panel ? panel.x0 : W) - 12, y1: H - 84 }, panel, side.current);
+      side.current = spot.side;
+      // over the panel the card is solid, so the panel does not show through it
+      el.classList.toggle('over-panel', spot.side === 'panel');
+      el.style.transform = `translate(${Math.round(spot.x)}px, ${Math.round(spot.y)}px)`;
     };
     place(); return engine.onFrame(place);
   }, [it?.id, it?.sku]);
