@@ -196,3 +196,28 @@ test('the pieces in the plan: one line per product, the most used first, with ev
   assert.equal(lines[3].unit, null); assert.equal(lines[3].amount, null);
   assert.deepEqual(usedPieces([]), []);
 });
+
+test('the pieces in the plan: the size of each piece as placed, in millimetres', async () => {
+  const { usedPieces, pieceSize, NO_SIZE } = await import('../src/quote/used.ts'), { PRODUCT, PRODUCTS, cadProduct } = await import('../src/catalog/products.ts');
+  for (const sku of ['cad-desk-1500x750', 'cad-table-2400x1200', 'cad-round-1000', 'cad-store-1200x450', 'cad-counter-1500x770']) assert.ok(cadProduct(sku), sku);
+  const it = (id: string, sku: string) => ({ id, sku, x: 0, z: 0, r: 0, fin: {} });
+  // width × depth × height, from the product placed
+  assert.deepEqual(pieceSize(PRODUCT['loop-meeting']), { text: '2400 × 1200 × 750 mm', parts: 'width × depth × height' });
+  assert.deepEqual(pieceSize(PRODUCT['flexi-sharing-4']), { text: '2406 × 1200 × 1171 mm', parts: 'width × depth × height' });
+  // a round piece by its diameter
+  assert.deepEqual(pieceSize(PRODUCT['pebble-922b']), { text: 'Ø 500 × 550 mm', parts: 'diameter × height' });
+  assert.equal(pieceSize(PRODUCT['cad-round-1000'])!.text.startsWith('Ø 1000 × '), true);
+  // every product we have, and every kind of planning piece, has a size: none shows "Size not available"
+  const all = [...new Set([...PRODUCTS.map(p => p.sku), 'cad-desk-1500x750', 'cad-table-2400x1200', 'cad-round-1000', 'cad-store-1200x450', 'cad-counter-1500x770'])];
+  const lines = usedPieces(all.map((sku, i) => it('i' + i, sku)));
+  assert.equal(lines.length, all.length);
+  const sizeOf = (l: { sku: string }) => pieceSize(PRODUCT[l.sku]);
+  assert.deepEqual(lines.filter(l => !sizeOf(l)).map(l => l.sku), []);
+  for (const l of lines) { const p = PRODUCT[l.sku], t = sizeOf(l)!.text; assert.ok(t.includes(String(Math.round(p.w * 1000))) && t.includes(String(Math.round(p.h * 1000))) && t.endsWith(' mm'), l.sku + ' ' + t); }
+  // a piece switched to another product shows the new product's size
+  const before = sizeOf(usedPieces([it('a', 'flexi-sharing-4')])[0])!.text, after = sizeOf(usedPieces([it('a', 'flexi-linear-2')])[0])!.text;
+  assert.equal(after, '2400 × 640 × 1170 mm'); assert.notEqual(after, before);
+  // a product with a size missing says so instead of showing a gap
+  for (const p of [undefined, {}, { w: 1.2, d: 0.6 }, { w: 1.2, d: 0.6, h: 0 }, { w: NaN, d: 0.6, h: 0.75 }]) assert.equal(pieceSize(p), null);
+  assert.equal(NO_SIZE, 'Size not available');
+});

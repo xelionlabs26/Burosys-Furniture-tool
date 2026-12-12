@@ -209,6 +209,9 @@ a { color: inherit; }
 .usedrow .what { display: grid; gap: 2px; min-width: 0; } .usedrow .each { font-size: 11.5px; color: var(--ink3); }
 .usedrow .qty { display: grid; justify-items: end; gap: 1px; } .usedrow .qty b { font-size: 15px; font-weight: 600; } .usedrow .qty span { font-size: 11.5px; color: var(--ink2); white-space: nowrap; }
 .used.lit .qty b { color: var(--spot); }
+/* the size of the piece pointed at in the list: a small card by its line, placed by SizeTip */
+.sizetip { position: fixed; left: 0; top: 0; z-index: 40; visibility: hidden; pointer-events: none; display: grid; gap: 1px; padding: 7px 11px; border-radius: 9px; background: var(--ink); color: #fff; box-shadow: 0 8px 22px rgba(0, 0, 0, .22); max-width: calc(100vw - 16px); animation: fade .12s ease-out; }
+.sizetip b { font-size: 13px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; } .sizetip span { font-size: 11px; opacity: .72; }
 .usedstep { display: flex; align-items: center; gap: 8px; padding: 2px 12px 9px 72px; font-size: 12.5px; color: var(--ink2); }
 .usedstep > button:not(.link) { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line); background: #fff; }
 .usedstep > button:not(.link):hover { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .28); }
