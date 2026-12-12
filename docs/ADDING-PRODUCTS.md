@@ -85,9 +85,10 @@ Next to `nova-desk-1600.glb`, put `nova-desk-1600.json`. You can write it in Not
 | `lead_time` | Shown on the product card and the quotation, e.g. `"3 weeks"` | none |
 | `note` | A line shown on the product card and the quotation | none |
 | `rotate_deg` | Turns the model if it faces the wrong way: `90`, `180` or `270` | `0` |
+| `stretch` | `true` stretches the model to exactly its size: the width, depth and height each. Use it when the model is drawn in other proportions than the product, so it comes out narrower or lower than its listed size | Scaled evenly to fit inside the size |
 | `finishes` | For each material name in the model, the finish codes customers can pick; the first is the default | Fixed colours |
 
-A product file can also sit next to a model for a product **already in the planner**. There it can correct `name`, `price`, `size_mm`, `lead_time`, `note` and `rotate_deg`.
+A product file can also sit next to a model for a product **already in the planner**. There it can correct `name`, `price`, `size_mm`, `lead_time`, `note`, `rotate_deg` and `stretch`.
 
 If a product file has a typing mistake (for example a missing comma or quote mark), it is ignored, and the build log on Vercel says which file.
 
@@ -155,6 +156,7 @@ You need a GitHub account with access to the repository.
 | The product does not appear | Check the file ends in `.glb` and is in `public/models`, wait for the deployment to finish, then press Ctrl + Shift + R |
 | It faces the wrong way | Add `"rotate_deg": 90`, `180` or `270` to its product file |
 | It is far too big or too small | Add `size_mm` to its product file |
+| It is a little narrower or lower than its listed size | The model is drawn in other proportions. Add `"stretch": true` to its product file |
 | Colours do not change | The material names in the model must match the part names: the [code list](#product-codes) for existing products, `finishes` for new ones |
 | A new product is under Extras with "On request" | Its product file is missing, misnamed, or has a typing mistake; check the Vercel build log |
 | It sits slightly off the floor | Something else is in the file (a floor, a shadow plane). Export the product on its own |

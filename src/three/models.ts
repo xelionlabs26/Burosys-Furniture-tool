@@ -16,13 +16,15 @@ import { materialFor } from './textures.ts';
  *  - Otherwise it becomes a new product. A <name>.json next to it can give its name, category, price,
  *    size and finish options; without one it is listed under Extras, priced on request.
  * A model is turned to its rotate_deg, stood on the floor, centred, and scaled to the product's
- * footprint, so collisions and the quotation stay in step. A mesh whose material is named after a
+ * footprint, so collisions and the quotation stay in step. It is scaled evenly unless its .json says
+ * "stretch": then it is stretched to the stated width, depth and height each, so a model drawn in
+ * other proportions still stands at the size the catalogue lists. A mesh whose material is named after a
  * finish role ("top", "seat", "frame", or a name given in the .json) follows the finish picker.
  */
 export interface ProductInfo {
   name?: string; category?: string; price?: number | null; size_mm?: [number, number, number];
   seats?: number; against_wall?: boolean; chair?: boolean; table?: boolean;
-  lead_time?: string; note?: string; rotate_deg?: number; finishes?: Record<string, string[]>;
+  lead_time?: string; note?: string; rotate_deg?: number; stretch?: boolean; finishes?: Record<string, string[]>;
 }
 /** one model in models/manifest.json; the build adds its material names, picture and size */
 interface Entry { sku: string; file: string; product?: ProductInfo; materials?: string[]; thumb?: string; bytes?: number }
@@ -108,16 +110,21 @@ function mergeParts(scene: THREE.Object3D): THREE.Group {
   return out;
 }
 
-/** a model, turned and stood at the origin, scaled so its footprint is w × d (or to metres when no size is known) */
-function prepare(scene: THREE.Object3D, rotateDeg: number, size?: { w: number; d: number }): { g: THREE.Group; w: number; d: number; h: number } {
+/**
+ * A model, turned and stood at the origin, scaled evenly so its footprint fits inside w × d (or to metres
+ * when no size is known). With stretch it is scaled to w, d and h (when given) each, so it is exactly that size.
+ */
+function prepare(scene: THREE.Object3D, rotateDeg: number, size?: { w: number; d: number; h?: number }, stretch = false): { g: THREE.Group; w: number; d: number; h: number } {
   const turn = new THREE.Group(); turn.rotation.y = (rotateDeg * Math.PI) / 180; turn.add(scene);
   const holder = new THREE.Group(); holder.add(turn); holder.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(holder), sz = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
   const s = size ? Math.min(size.w / Math.max(sz.x, 1e-6), size.d / Math.max(sz.z, 1e-6)) : toMetres(Math.max(sz.x, sz.y, sz.z));
-  turn.position.set(-c.x, -box.min.y, -c.z); holder.scale.setScalar(s);
+  turn.position.set(-c.x, -box.min.y, -c.z);
+  if (stretch && size) holder.scale.set(size.w / Math.max(sz.x, 1e-6), size.h ? size.h / Math.max(sz.y, 1e-6) : s, size.d / Math.max(sz.z, 1e-6));
+  else holder.scale.setScalar(s);
   holder.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
   const g = new THREE.Group(); g.add(holder);
-  return { g, w: sz.x * s, d: sz.z * s, h: sz.y * s };
+  return { g, w: sz.x * holder.scale.x, d: sz.z * holder.scale.z, h: sz.y * holder.scale.y };
 }
 
 function newProduct(sku: string, info: ProductInfo, dims: { w: number; d: number; h: number }): Product {
@@ -193,12 +200,12 @@ function fetchModel(e: Entry): Promise<void> {
       const scene = mergeParts(gltf.scene);
       const info = e.product ?? {}, known = PRODUCT[e.sku], mm = sizeOf(info);
       if (known) {
-        const { g, h } = prepare(scene, info.rotate_deg ?? 0, { w: known.w, d: known.d }); if (!mm?.[2]) known.h = h;
+        const { g, h } = prepare(scene, info.rotate_deg ?? 0, { w: known.w, d: known.d, h: mm?.[2] ? mm[2] / 1000 : known.h }, info.stretch === true); if (!mm?.[2]) known.h = h;
         const names = new Set<string>(); g.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && !Array.isArray(m.material)) names.add(m.material.name); });
         pruneRoles(known, names);
         loaded.set(e.sku, g);
       } else {
-        const { g, w, d, h } = prepare(scene, info.rotate_deg ?? 0, mm ? { w: mm[0] / 1000, d: mm[1] / 1000 } : undefined);
+        const { g, w, d, h } = prepare(scene, info.rotate_deg ?? 0, mm ? { w: mm[0] / 1000, d: mm[1] / 1000, h: mm[2] ? mm[2] / 1000 : undefined } : undefined, info.stretch === true);
         loaded.set(e.sku, g); registerProduct(newProduct(e.sku, info, { w, d, h }));
       }
       emit(e.sku);
