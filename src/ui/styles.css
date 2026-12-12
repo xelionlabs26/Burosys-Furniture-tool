@@ -319,12 +319,16 @@ a { color: inherit; }
 @media (max-width: 899px) and (orientation: portrait), (max-width: 599px) {
   .dock { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; height: 50dvh; }
   .kpis, .brandline, .total small { display: none; }
-  .dock-top { position: absolute; right: 12px; top: 8px; z-index: 1; }
-  .tabs { margin-right: 140px; }
-  .dock-actions .lbl { display: none; }
-  .dock-actions .btn.sm { padding: 0 8px; }
+  /* the tabs and the two plan buttons share one row, each with its own room: nothing lies over the tabs */
+  .dock-head { grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; align-items: end; }
+  .dock-top { grid-row: 1; grid-column: 2; padding-bottom: 4px; }
+  .tabs { grid-row: 1; grid-column: 1; grid-template-columns: repeat(4, auto); justify-content: space-between; }
+  .tabs button { padding: 0 2px; min-width: 44px; }
+  .dock-actions { gap: 8px; }
+  .dock-actions .btn.sm { height: 44px; min-width: 44px; padding: 0 12px; justify-content: center; font-size: 14px; border-radius: 12px; }
+  .dock-actions .btn.sm svg { width: 18px; height: 18px; }
   .ib { min-width: 52px; height: 46px; } .ib span { font-size: 10px; }
-  .dock-head { padding-top: 6px; } .dock-body { padding: 10px 12px; }
+  .dock-head { padding: 6px 12px 0; } .dock-body { padding: 10px 12px; }
   .dock-foot { grid-template-columns: 1fr auto; align-items: center; padding: 10px 12px; }
   .total b { font-size: 19px; } .dock-foot .btn.big { height: 44px; padding: 0 14px; }
   .grid { grid-template-columns: repeat(3, 1fr); }
@@ -334,11 +338,15 @@ a { color: inherit; }
   .item-card { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-height: calc(50dvh - 8px); overflow: auto; overscroll-behavior: contain; }
   .tools { grid-template-columns: repeat(5, 1fr); }
 }
-/* a phone held upright: four tabs need the room, so Edit plan is its icon only */
+/* a phone held upright: four tabs need the room, so the two plan buttons are their icons only (44 px each) */
 @media (max-width: 479px) {
-  .dock-actions .lbl-wide { display: none; }
-  .tabs { margin-right: 92px; } .tabs button { font-size: 14px; }
+  .dock-actions .lbl, .dock-actions .lbl-wide { display: none; }
+  .dock-actions .btn.sm { padding: 0; }
+  .tabs button { font-size: 14px; }
 }
+/* all seven view buttons on one phone-wide bar, without scrolling: no dividers, tighter buttons */
+@media (max-width: 479px) { .toolbar { gap: 0; padding: 4px; } .toolbar i { display: none; } .toolbar .ib { min-width: 44px; padding: 0 3px; } .toolbar .ib span { font-size: 9.5px; letter-spacing: -.1px; } }
+@media (max-width: 359px) { .tabs button { font-size: 13px; } .dock-head { column-gap: 6px; } .dock-actions { gap: 6px; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
 /* ── motion and the pieces added with it ── */
@@ -440,14 +448,26 @@ a { color: inherit; }
 }
 /* ── fingers: bigger targets, and inputs at 16 px so phones do not zoom in when one is touched ── */
 @media (pointer: coarse) {
-  .chips button { height: 36px; padding: 0 13px; }
-  .x { width: 38px; height: 38px; }
+  .chips button { height: 40px; padding: 0 14px; }
+  .chat .answers button, .chat .answers.many .btn { height: 42px; padding: 0 15px; }
+  .x, .teamcard .x { width: 40px; height: 40px; }
+  .teamcard .btn { height: 40px; padding: 0 16px; }
+  .search { height: 44px; } .search input { align-self: stretch; }
+  .ed-top .btn { min-height: 44px; min-width: 44px; justify-content: center; }
+  .field input, .field select { min-height: 44px; }
+  .check { min-height: 40px; } .check input { width: 20px; height: 20px; }
   .sw { width: 34px; height: 34px; } .item-card .sw { width: 32px; height: 32px; } .swatches { gap: 9px; }
-  .seg button { height: 38px; }
+  .seg button { height: 42px; }
   .tabs button { height: 42px; }
   .acts button { padding: 10px 0; }
   .field input, .field select, .field textarea, .search input, .siteform input, .linkrow input, .focus select { font-size: 16px; }
   .zoomer button { width: 44px; height: 44px; }
+  .lc-head { min-height: 44px; }
+  .dock-actions .btn.sm, .focus { min-height: 40px; }
+  /* the turn handle looks the same, but a finger can catch it 6 px outside its ring */
+  .rot-handle::before { content: ''; position: absolute; inset: -6px; border-radius: 50%; }
   .link, .linkish { padding: 4px 0; }
+  /* a link on a line of its own is a button to a finger: as tall as one */
+  .links .link, .link:not(.cardnote .link) { min-height: 40px; }
 }
 .rmwall { margin-top: 10px; }
