@@ -25,6 +25,7 @@ npm run style-pics        # the picture of each look, public/styles/<id>.webp (s
 ## Ways of working
 
 - Work on a feature branch. **Merge to `main` only when Nitish says "merge"**: `main` is the live site the client looks at.
+- After a merge, wait until the live site serves the new build before pointing the feature branch at the merge commit. Pushed at once, Vercel may build only a preview of that commit and never the live one (it happened with PR 37, 12 Dec).
 - Every change: `npm test` and `npm run build` pass, and the change is checked in the running app (Playwright against `npm run dev`; in dev the page exposes `window.__planner = { engine, store }` for scripted checks, and `window.burosysThumbs()`).
 - Ask before adding a new npm dependency. Prefer what is already in `node_modules` (meshoptimizer, three addons, pdfjs-dist, jspdf).
 - User-facing text: plain English, short sentences, no jargon. Show clearances in metres and feet, e.g. "1.07 m (3′6″)".
