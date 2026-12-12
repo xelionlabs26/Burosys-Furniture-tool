@@ -403,7 +403,6 @@ a { color: inherit; }
 /* ── smaller screens with the panel beside the view: tablets held sideways, phones held sideways ── */
 @media (max-width: 1199px) {
   .ib { min-width: 48px; padding: 0 4px; } .ib span { font-size: 10.5px; }
-  .ib.wide-only { display: none; } /* Edit plan: the panel has the same button */
 }
 @media (max-height: 560px) and (orientation: landscape) {
   .dock { top: 8px; right: 8px; bottom: 8px; }

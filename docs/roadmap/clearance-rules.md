@@ -307,7 +307,7 @@ Where things are:
 - `src/model/rules.ts`: `RULES`, `seatSidesOf`, `checkDesign`, `checkPlacement`, `newRuleBreaks`, `openChecks`, `zonesFor`, `explain`, `fmtLen`. `src/model/obb.ts` holds the shared geometry (`obb`, `corners`, `overlap`, `polyDistance`).
 - `src/model/placement.ts`: `blockedBy` returns `'rule'` when the world has `rules: true` and the move would break a blocking rule; `ruleNudge` moves a piece up to 0.3 m so it sits exactly on the limit.
 - `src/three/engine.ts` and `src/three/zones.ts`: the piece in hand turns red with the measurement beside it ("0.85 m · needs 1.07 m (3′6″)"), the seat zone and nearby door zones are drawn on the floor, dragging stops at the limit, and holding **Alt** sets the rules aside for that one move. A standing piece that breaks a blocking rule gets a red outline when selected.
-- `src/ui/Studio.tsx`: toolbar button "Rules on / off", the same switch in the View tab, the **Layout check** at the top of the Furnish tab (grouped by rule, worst first, click to look at the piece, Ignore and bring back), and the reason on the selected piece's card.
+- `src/ui/Studio.tsx`: toolbar button "Rules on / off" (taken off the toolbar on 12 Dec 2026; the switch stays in the View tab), the same switch in the View tab, the **Layout check** at the top of the Furnish tab (grouped by rule, worst first, click to look at the piece, Ignore and bring back), and the reason on the selected piece's card.
 - `src/ui/PlanEditor.tsx`: the furniture is drawn in the 2D plan (read-only, with a switch), and a **Measure** tool gives the distance between two clicked points in metres and feet. Points catch wall faces and furniture edges, corners first, and the second point squares up to the first.
 - Tests: `tests/rules.test.ts` (19 tests).
 
