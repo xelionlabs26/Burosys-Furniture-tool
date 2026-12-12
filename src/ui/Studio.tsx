@@ -497,7 +497,7 @@ function SizeTip({ row, size }: { row: DOMRect; size: PieceSize | null }) {
 
 /* ───────── toolbar ───────── */
 function Toolbar() {
-  const canUndo = useStore(s => s.past.length > 0), canRedo = useStore(s => s.future.length > 0), wallMode = useStore(s => s.wallMode), snap = useStore(s => s.snap), rules = useStore(s => s.rules);
+  const canUndo = useStore(s => s.past.length > 0), canRedo = useStore(s => s.future.length > 0), wallMode = useStore(s => s.wallMode);
   const a = useStore.getState(), [top, setTop] = useState(false), bar = useRef<HTMLDivElement>(null);
   // when the toolbar is wider than the room it has, it scrolls sideways: fade its end so people see there is more
   useEffect(() => {
@@ -516,10 +516,8 @@ function Toolbar() {
       <B icon="centre" label="Recentre" tip="Recentre the view" onClick={() => { setTop(false); engine?.recentre(); }} />
       <B icon={top ? 'cube' : 'plan'} label={top ? '3D view' : 'Top view'} tip={top ? 'Back to 3D view' : 'Top view'} on={top} onClick={() => { engine?.topView(!top); setTop(!top); }} />
       <B icon="walls" label={wallMode === 'cut' ? 'Cut-away' : wallMode === 'up' ? 'Walls up' : 'Walls down'} tip={`Walls: ${wallMode === 'cut' ? 'cut-away' : wallMode === 'up' ? 'all up' : 'all down'} (click to change)`} onClick={() => a.setWallMode(wallMode === 'cut' ? 'up' : wallMode === 'up' ? 'down' : 'cut')} />
-      <B icon="magnet" label={snap ? 'Snap on' : 'Snap off'} tip={snap ? 'Snapping on' : 'Snapping off'} on={snap} onClick={a.toggleSnap} />
-      <B icon="ruler" label={rules ? 'Rules on' : 'Rules off'} tip={rules ? 'Planning rules on: space is kept behind seats, between rows and at doors' : 'Planning rules off'} on={rules} onClick={a.toggleRules} />
+      {/* Snap, Rules and Edit plan are not here (Nitish, 12 Dec): the View tab has the two switches, and Edit plan is at the top of the panel */}
       <i />
-      <B icon="edit" label="Edit plan" tip="Edit floor plan" cls="wide-only" onClick={() => a.setStage('plan')} />
       <B icon="walk" label="Walkthrough" tip="Walk through the office at eye level" onClick={() => { if (!engine?.startWalk()) a.say('Add some rooms first'); }} />
       <B icon="camera" label="Picture" tip="Save a picture" onClick={() => { if (!engine) return; const l = document.createElement('a'); l.download = 'burosys-office-plan.png'; l.href = engine.snapshot('image/png'); l.click(); a.say('Picture saved to your downloads'); }} />
     </div>
