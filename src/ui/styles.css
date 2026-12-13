@@ -2,6 +2,8 @@
   /* Burosys office palette, from burosys.com: black ink on white, neutral greys, one orange accent */
   --bg: #f3f3f3; --paper: #ffffff; --ink: #000000; --ink2: #4d4d4d; --ink3: #757575;
   --line: rgba(0, 0, 0, .1); --soft: rgba(0, 0, 0, .05); --acc: #ff5733; --acc-soft: rgba(255, 87, 51, .1); --spot: #1463ff;
+  /* the phone layout's top bar and bottom sheet: the same numbers as PHONE_TOP and PHONE_SHEET in src/device.ts */
+  --phone-top: 56px; --phone-sheet: min(400px, 46dvh);
   --ok: #0f9f4f; --bad: #a3271f; --r: 16px; --t: .16s ease;
   --sans: Inter, 'Helvetica Neue', Arial, system-ui, sans-serif;
   /* display type: the site sets headlines in bold upper case with tight tracking */
@@ -315,38 +317,72 @@ a { color: inherit; }
   .ed-title .muted, .ed-title .wordmark { display: none; }
   .quote-body { grid-template-columns: 1fr; } .lead { border-left: 0; border-top: 1px solid var(--line); }
 }
-/* narrow: the phone layout, panel under the 3D view. Keep the query the same as NARROW in src/device.ts */
+/* the phone layout's own parts: hidden everywhere else */
+.phone-ui, .grab, .tabs svg, .tabs .badge, .chips .find { display: none; }
+/* narrow: the phone layout (Nitish, 12 Dec). A slim bar on top, three round buttons on the view, the panel as a
+   sheet at the bottom with the tabs under it. Keep the query the same as NARROW in src/device.ts */
 @media (max-width: 899px) and (orientation: portrait), (max-width: 599px) {
-  .dock { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; height: 50dvh; }
-  .kpis, .brandline, .total small { display: none; }
-  /* the tabs and the two plan buttons share one row, each with its own room: nothing lies over the tabs */
-  .dock-head { grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; align-items: end; }
-  .dock-top { grid-row: 1; grid-column: 2; padding-bottom: 4px; }
-  .tabs { grid-row: 1; grid-column: 1; grid-template-columns: repeat(4, auto); justify-content: space-between; }
-  .tabs button { padding: 0 2px; min-width: 44px; }
-  .dock-actions { gap: 8px; }
-  .dock-actions .btn.sm { height: 44px; min-width: 44px; padding: 0 12px; justify-content: center; font-size: 14px; border-radius: 12px; }
-  .dock-actions .btn.sm svg { width: 18px; height: 18px; }
+  .toolbar, .coach, .dock-top, .kpis, .dock-foot, .teamcard, .dock-body .lc { display: none; }
+  .phone-ui { display: contents; }
+  .studio.walking .phone-ui { display: none; }
+  .phonebar { position: absolute; left: 0; right: 0; top: 0; z-index: 3; height: calc(var(--phone-top) + env(safe-area-inset-top, 0px)); padding: env(safe-area-inset-top, 0px) 12px 0 16px; display: flex; align-items: center; justify-content: space-between; background: linear-gradient(rgba(243, 241, 238, .94) 45%, rgba(243, 241, 238, 0)); pointer-events: none; }
+  .phonebar > * { pointer-events: auto; }
+  .pquote { height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 6px 0 14px; border-radius: 20px; background: var(--ink); color: #fff; font-weight: 600; }
+  .pquote i { font-style: normal; font-weight: 500; background: rgba(255, 255, 255, .16); border-radius: 14px; padding: 5px 10px; font-variant-numeric: tabular-nums; }
+  .pquote:disabled { opacity: .35; }
+  .pfab { position: absolute; right: 12px; bottom: calc(var(--phone-sheet) + 12px); z-index: 3; display: grid; gap: 10px; }
+  .rb { width: 44px; height: 44px; border-radius: 22px; background: #fff; display: grid; place-items: center; box-shadow: 0 2px 10px rgba(0, 0, 0, .14); }
+  .rb:disabled { color: var(--ink3); opacity: .55; }
+  .rb:active, .pquote:active, .pcheck:active { transform: scale(.95); }
+  .pcheck { position: absolute; left: 12px; bottom: calc(var(--phone-sheet) + 12px); z-index: 3; height: 40px; display: flex; align-items: center; gap: 7px; padding: 0 14px 0 11px; border-radius: 20px; background: #fff6dc; color: #7a5200; font-size: 13px; font-weight: 600; box-shadow: 0 2px 10px rgba(0, 0, 0, .1); }
+  .pcheck.bad { background: #fde4df; color: #a2301f; }
+  .toast { top: calc(var(--phone-top) + env(safe-area-inset-top, 0px) + 6px); bottom: auto; }
+  /* the panel: a sheet at the bottom, pulled up by its handle; the tabs sit under it */
+  .dock { left: 0; right: 0; top: auto; bottom: 0; width: auto; height: var(--phone-sheet); z-index: 4; border-radius: 22px 22px 0 0; box-shadow: 0 -6px 24px rgba(0, 0, 0, .08); background: #fff; backdrop-filter: none; transition: height .3s cubic-bezier(.2, .8, .2, 1); animation: none; }
+  .dock.full { height: calc(100dvh - var(--phone-top) - env(safe-area-inset-top, 0px) - 8px); }
+  .grab { display: grid; place-items: center; flex: none; height: 30px; width: 100%; margin-bottom: -6px; }
+  .grab::before { content: ""; width: 38px; height: 5px; border-radius: 3px; background: #d6d6d6; }
+  .dock-head { display: contents; }
+  .dock-body { order: 1; padding: 2px 16px 10px; gap: 10px; }
+  .dock .tabs { order: 2; flex: none; grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--line); border-bottom: 0; padding-bottom: env(safe-area-inset-bottom, 0px); }
+  .dock .tabs button { height: 60px; margin: 0; border: 0; display: grid; justify-items: center; align-content: center; gap: 3px; font-size: 11.5px; color: var(--ink3); position: relative; }
+  .dock .tabs button.on { color: var(--ink); font-weight: 600; }
+  .tabs svg { display: block; }
+  .tabs .badge { display: grid; place-items: center; position: absolute; top: 7px; left: calc(50% + 6px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--acc); color: #fff; font-size: 10.5px; font-weight: 700; font-style: normal; }
+  /* Products: categories on one line, the search behind the magnifier, the products in a row to swipe through */
+  .dock-body > .search:not(.open) { display: none; }
+  .dock-body > .chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; }
+  .dock-body > .chips::-webkit-scrollbar { display: none; }
+  .dock .chips button { flex: none; box-shadow: none; background: var(--soft); color: var(--ink2); }
+  .dock .chips button.on { background: var(--ink); color: #fff; }
+  .chips .find { display: grid; place-items: center; width: 40px; padding: 0; }
+  .dock:not(.full) .dock-body > .grid { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; flex: none; }
+  .dock:not(.full) .dock-body > .grid::-webkit-scrollbar { display: none; }
+  .dock:not(.full) .grid .tile { flex: none; width: 142px; scroll-snap-align: start; }
+  .dock.full .grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px 12px; }
+  .dock .tile { padding: 0; background: none; box-shadow: none; gap: 3px; }
+  .dock .tile .pic { border-radius: 14px; background: #f4f4f2; margin-bottom: 4px; }
+  .dock .tile.on .pic { box-shadow: inset 0 0 0 2px var(--acc); }
+  .dock .tile:hover { transform: none; background: none; box-shadow: none; }
+  /* More and the Layout check: sheets that rise from the bottom */
+  .psheet-scrim { position: fixed; inset: 0; z-index: 45; background: rgba(0, 0, 0, .32); display: flex; align-items: flex-end; animation: fade .18s ease-out; }
+  .psheet { width: 100%; max-height: 86dvh; overflow: auto; border-radius: 22px 22px 0 0; padding: 10px 0 calc(14px + env(safe-area-inset-bottom, 0px)); background: #fff; backdrop-filter: none; }
+  .psheet hr { border: 0; border-top: 1px solid var(--line); margin: 6px 0; }
+  .mi { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 52px; padding: 0 20px; font-size: 15px; text-align: left; }
+  .mi svg { color: var(--ink2); flex: none; } .mi:disabled { color: var(--ink3); } .mi:active:not(:disabled) { background: var(--soft); }
+  .pwalls { display: grid; gap: 8px; padding: 6px 20px 10px; } .pwalls > span { font-size: 13px; font-weight: 600; }
+  .lcsheet header { display: flex; align-items: center; justify-content: space-between; padding: 0 10px 6px 20px; }
+  .lcsheet .lc { display: block; padding: 0 8px; }
+  .lcsheet .lc-title, .lcsheet .lc-go { min-height: 44px; } .lcsheet .lc-row .link { min-height: 40px; }
+  .search button { width: 40px; height: 40px; margin-right: -11px; display: grid; place-items: center; }
+  /* the sheet pulled up covers the view: the buttons on the view go with it */
+  .studio:has(.dock.full) .pfab, .studio:has(.dock.full) .pcheck { display: none; }
+  /* the card of a selected piece is a sheet over the panel, so the piece itself stays in view; its actions come first */
+  .item-card { left: 0; right: 0; top: auto; bottom: 0; width: auto; max-height: var(--phone-sheet); overflow: auto; overscroll-behavior: contain; border-radius: 22px 22px 0 0; padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px)); background: #fff; backdrop-filter: none; z-index: 6; }
+  .item-card header { order: -2; } .item-card .acts { order: -1; }
   .ib { min-width: 52px; height: 46px; } .ib span { font-size: 10px; }
-  .dock-head { padding: 6px 12px 0; } .dock-body { padding: 10px 12px; }
-  .dock-foot { grid-template-columns: 1fr auto; align-items: center; padding: 10px 12px; }
-  .total b { font-size: 19px; } .dock-foot .btn.big { height: 44px; padding: 0 14px; }
-  .grid { grid-template-columns: repeat(3, 1fr); }
-  .toolbar { left: 8px; top: 8px; bottom: auto; max-width: calc(100vw - 16px); }
-  .coach { display: none; }
-  /* the card of a selected piece is a sheet over the panel, so the piece itself stays in view */
-  .item-card { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-height: calc(50dvh - 8px); overflow: auto; overscroll-behavior: contain; }
   .tools { grid-template-columns: repeat(5, 1fr); }
 }
-/* a phone held upright: four tabs need the room, so the two plan buttons are their icons only (44 px each) */
-@media (max-width: 479px) {
-  .dock-actions .lbl, .dock-actions .lbl-wide { display: none; }
-  .dock-actions .btn.sm { padding: 0; }
-  .tabs button { font-size: 14px; }
-}
-/* all seven view buttons on one phone-wide bar, without scrolling: no dividers, tighter buttons */
-@media (max-width: 479px) { .toolbar { gap: 0; padding: 4px; } .toolbar i { display: none; } .toolbar .ib { min-width: 44px; padding: 0 3px; } .toolbar .ib span { font-size: 9.5px; letter-spacing: -.1px; } }
-@media (max-width: 359px) { .tabs button { font-size: 13px; } .dock-head { column-gap: 6px; } .dock-actions { gap: 6px; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
 /* ── motion and the pieces added with it ── */

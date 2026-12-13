@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { NARROW, TOUCH, tap } from '../src/device.ts';
+import { NARROW, PHONE_SHEET, PHONE_TOP, TOUCH, phoneSheet, tap } from '../src/device.ts';
 
 test('the phone layout breakpoint is the same in the code and in the stylesheet', () => {
   // the 3D view, the piece card and the panel must switch to the phone layout together
@@ -9,6 +9,14 @@ test('the phone layout breakpoint is the same in the code and in the stylesheet'
   const queries = [...css.matchAll(/@media ([^{]*orientation: portrait[^{]*)\{/g)].map(m => m[1].trim());
   assert.ok(queries.length >= 3, 'the narrow rules are in styles.css');
   for (const q of queries) assert.equal(q, NARROW);
+});
+
+test('the phone layout\'s bars are the same size in the code and in the stylesheet', () => {
+  // the 3D view is fitted between the top bar and the sheet, so they must agree
+  const css = readFileSync(new URL('../src/ui/styles.css', import.meta.url), 'utf8');
+  assert.equal(css.match(/--phone-top:\s*(\d+)px/)?.[1], String(PHONE_TOP));
+  assert.equal(css.match(/--phone-sheet:\s*min\((\d+)px,\s*(\d+)dvh\)/)?.slice(1).join(' '), `${PHONE_SHEET.px} ${Math.round(PHONE_SHEET.share * 100)}`);
+  assert.equal(phoneSheet(844), 388); assert.equal(phoneSheet(1024), 400);
 });
 
 test('without a browser the planner reads as a desktop', () => {

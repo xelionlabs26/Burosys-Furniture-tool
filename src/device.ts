@@ -16,3 +16,12 @@ export const Tap = TOUCH ? 'Tap' : 'Click';
  */
 export const NARROW = '(max-width: 899px) and (orientation: portrait), (max-width: 599px)';
 export const isNarrow = () => media(NARROW);
+
+/**
+ * The phone layout's bars (Nitish, 12 Dec): a slim bar at the top of the 3D view and, at the bottom, a sheet with
+ * the tab bar under it, at most PHONE_SHEET px or that share of the screen. styles.css has the same numbers
+ * (`--phone-top`, `--phone-sheet`; a test checks they match), so the office is fitted between them.
+ */
+export const PHONE_TOP = 56;
+export const PHONE_SHEET = { px: 400, share: 0.46 };
+export const phoneSheet = (h: number) => Math.round(Math.min(PHONE_SHEET.px, h * PHONE_SHEET.share));
