@@ -91,7 +91,7 @@ export function TeamChat({ waiting = false, ready = false, onAnswer, onOpen }: {
 
   return (
     <div className="chat" role="log" aria-live="polite" aria-label="About your team">
-      <p className="bot">{waiting ? 'While I read your plan, tell me a little about your team.' : 'Tell me a little about your team, and I will suggest looks that suit you.'} What kind of work do you do?</p>
+      <p className="bot">{waiting ? 'While I read your plan, tell me a little about your team.' : 'Tell me a little about your team, and I will suggest design styles that suit you.'} What kind of work do you do?</p>
       {!ind
         ? <div className="chips answers">{INDUSTRIES.map(i => <button key={i.id} type="button" onClick={() => answer({ industry: i.id })}>{i.label}</button>)}</div>
         : <p className="me"><span>{ind.label}</span><button type="button" className="redo" onClick={() => { setProfile({ industry: undefined }); setAll(false); }}>Change</button></p>}
@@ -118,10 +118,10 @@ export function TeamChat({ waiting = false, ready = false, onAnswer, onOpen }: {
       })}
 
       {step === 'looks' && <>
-        <p className="bot">{look ? `You chose ${look.name}.` : `Thank you. These looks suit ${ind!.team}.`} {look ? 'Pick another any time.' : hasPlan ? 'Pick one to see your office in it.' : 'Pick one and your office opens in it.'}</p>
+        <p className="bot">{look ? `You chose ${look.name}.` : `Thank you. These design styles suit ${ind!.team}.`} {look ? 'Pick another any time.' : hasPlan ? 'Pick one to see your office in it.' : 'Pick one and your office opens in it.'}</p>
         <div className="looks">{[...suited, ...(all ? more : [])].map(s => <LookCard key={s.id} style={s} on={profile.style === s.id} onPick={() => { chooseStyle(s.id); onAnswer?.(true); }} />)}</div>
-        {!all && more.length > 0 && <button type="button" className="link" onClick={() => setAll(true)}>Show all looks</button>}
-        {look && <p className="bot">{look.name} it is. {hasPlan ? 'Your office is in this look now.' : 'Your office will open in this look.'} You can change any colour later under Finishes.</p>}
+        {!all && more.length > 0 && <button type="button" className="link" onClick={() => setAll(true)}>Show all design styles</button>}
+        {look && <p className="bot">{look.name} it is. {hasPlan ? 'Your office is in this style now.' : 'Your office will open in this style.'} You can change any colour later under Finishes.</p>}
         {look && waiting && !ready && range.length > 0 && <>
           <p className="bot">While you wait, discover our range.</p>
           <div className="range">{range.map(r => <figure key={r.sku}><img src={r.url} alt="" loading="lazy" /><figcaption><b>{PRODUCT[r.sku].name}</b><span>{PRODUCT[r.sku].price == null ? 'On request' : inr(PRODUCT[r.sku].price!)}</span></figcaption></figure>)}</div>

@@ -1,0 +1,7 @@
+Burosys code,Product name,Category,Family,Type,Width (mm),Depth (mm),Height (mm),Seats,"Price (INR, before GST)",Price is per,Tier,Show in planner,3D model name,Colours,Lead time,Website page
+WFLX-LNR-SH-PB-1200-F,"FLEXI sharing workstation, 4 users",Workstation,FLEXI sharing,Straight leg,2400,1200,1170,4,13000,user,Essential,Yes,flexi-sharing-4,"Oak top, White frame, Graphite screen",,
+WFLX-LNR-NSH-PB-1200-F,"FLEXI non-sharing workstation, 2 users",Workstation,FLEXI non-sharing,Straight leg,2400,640,1170,2,21200,user,Essential,Yes,flexi-linear-2,"Oak top, White frame, Graphite screen",,
+CBLP-RST-PB-1800x750+1800,LOOP cabin table with side unit,Cabin table,LOOP cabin,,1800,1820,776,1,81100,piece,Performance,Yes,loop-cabin,"Grey top, Black frame",,
+MTLP-MD-PB-2400-1200,"LOOP meeting table, medium",Meeting table,LOOP meeting,,2400,1200,750,8,14300,piece,Performance,Yes,loop-meeting,"Walnut top, Black frame",,
+BS-ECHO,ECHO task chair,Chair,ECHO,,646,619,981,1,12500,piece,Essential,Yes,echo,"Graphite seat, Silver frame",,
+STR-LHS-PB-1200 x 400 x 1200-STD,"LHS low-height storage, 1200",Storage,LHS storage,,1200,444,1200,,19200,piece,Essential,Yes,lhs-1200,White,,

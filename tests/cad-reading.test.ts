@@ -194,6 +194,19 @@ test('a fit-out drawing with no outer walls gets a boundary round it, and says s
   const whole = office([]); assert.equal(readRoomsOrShell(whole.cad, whole.a, whole.toPlan)!.shell, false);
 });
 
+test('a small table block is a table, not a chair, and a block named as a meeting table is one wherever its room name is', () => {
+  // stress test, 21 Dec: a 900 mm round café table (a circle) was counted as a chair; a meeting table in an 8 m wide
+  // boardroom became a shared desk, because the room's name was written more than 3.5 m from it
+  const RT = { name: 'ROUND TABLE', ents: [circle('0', 0, 0, 0.45)] }, MT = { name: 'MEETING TABLE', ents: [rect('0', 0, 0, 2.4, 1.2)] };
+  const cafe = office([insert(F, 'ROUND TABLE', 5, 6), ch(5, 5.25, 0), ch(5, 6.75, 180), ch(4.25, 6, -90)], [CHAIR, RT]);
+  assert.equal(cafe.furniture.report.chairsDrawn, 3, 'the table is not a chair');
+  assert.deepEqual(skus(cafe.furniture.items), ['cad-round-900', 'echo', 'echo', 'echo']);
+  const chairs = [3.8, 5, 6.2].flatMap(x => [ch(x, 4.95, 0), ch(x, 7.05, 180)]);
+  const board = office([insert(F, 'MEETING TABLE', 3.8, 5.4), text('A-TEXT', 0.3, 1, 'BOARDROOM'), ...chairs], [CHAIR, MT]);
+  assert.deepEqual(skus(board.furniture.items).filter(k => k !== 'echo'), ['loop-meeting']);
+  assert.equal(skus(board.furniture.items).filter(k => k === 'echo').length, 6);
+});
+
 test('furniture from a picture: a rug the reader returns anyway is dropped', async () => {
   const { furnitureFromAnswer } = await import('../src/ingest/imageFurniture.ts');
   const none = { seats_top: 0, seats_bottom: 0, seats_left: 0, seats_right: 0, note: null };

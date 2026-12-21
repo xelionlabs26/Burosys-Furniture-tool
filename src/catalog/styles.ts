@@ -74,10 +74,10 @@ export const INDUSTRIES: Industry[] = [
   { id: 'technology', label: 'Technology', team: 'a technology team', reply: 'Tech teams grow fast, so we will leave room to add desks later.', styles: ['tech-bold', 'warm-minimal', 'creative-colour', 'industrial'] },
   { id: 'finance', label: 'Finance & banking', team: 'a finance team', reply: 'A finance office should feel calm and trustworthy. We will keep the colours quiet.', styles: ['corporate-classic', 'warm-minimal', 'calm-care'], avoid: LOUD },
   { id: 'legal', label: 'Legal & consulting', team: 'a legal or consulting team', reply: 'Clients judge a firm by its office. We will keep it formal, with good cabins and meeting rooms.', styles: ['corporate-classic', 'warm-minimal', 'calm-care'], avoid: LOUD },
-  { id: 'marketing', label: 'Marketing & media', team: 'a marketing or media team', reply: 'Creative teams like a space with energy. We have looks with real colour for you.', styles: ['creative-colour', 'tech-bold', 'warm-minimal'] },
+  { id: 'marketing', label: 'Marketing & media', team: 'a marketing or media team', reply: 'Creative teams like a space with energy. We have design styles with real colour for you.', styles: ['creative-colour', 'tech-bold', 'warm-minimal'] },
   { id: 'retail', label: 'D2C & retail', team: 'a D2C or retail team', reply: 'Your office is part of your brand. Let us make it one your team is proud to show.', styles: ['creative-colour', 'warm-minimal', 'industrial'] },
   { id: 'manufacturing', label: 'Trading & manufacturing', team: 'a trading or manufacturing team', reply: 'A working office needs furniture that lasts. Burosys builds for exactly that.', styles: ['industrial', 'corporate-classic', 'warm-minimal'] },
-  { id: 'healthcare', label: 'Healthcare', team: 'a healthcare team', reply: 'A healthcare office should feel calm and clean. We have soft, easy looks for you.', styles: ['calm-care', 'warm-minimal', 'corporate-classic'], avoid: ['fab-ochre', 'fab-rust'] },
+  { id: 'healthcare', label: 'Healthcare', team: 'a healthcare team', reply: 'A healthcare office should feel calm and clean. We have soft, easy design styles for you.', styles: ['calm-care', 'warm-minimal', 'corporate-classic'], avoid: ['fab-ochre', 'fab-rust'] },
   { id: 'education', label: 'Education', team: 'an education team', reply: 'Places of learning work best when they are bright and calm. Here is what suits them.', styles: ['calm-care', 'creative-colour', 'warm-minimal'] },
   { id: 'other', label: 'Other', team: 'your team', reply: 'Thank you. Burosys would love to help with your office.', styles: ['warm-minimal', 'corporate-classic', 'tech-bold', 'calm-care'] },
 ];
@@ -119,7 +119,7 @@ export const SPACES: Choice[] = [
 export const MOVE_TIMES: Choice[] = [
   { id: 'month', label: 'Within a month', reply: 'That is soon. Our team can help you move quickly.' },
   { id: '1-3', label: 'In 1–3 months', reply: 'Good timing. That is enough time to plan it well.' },
-  { id: '3-6', label: 'In 3–6 months', reply: 'Plenty of time to try a few layouts and looks.' },
+  { id: '3-6', label: 'In 3–6 months', reply: 'Plenty of time to try a few layouts and design styles.' },
   { id: 'exploring', label: 'Just exploring', reply: 'No rush. Try as many layouts as you like.' },
 ];
 export const TEAM_SIZE = table(TEAM_SIZES), WORK_STYLE = table(WORK_STYLES), SPACE = table(SPACES), MOVE_TIME = table(MOVE_TIMES);
@@ -173,5 +173,5 @@ export function profileLine(p: Profile | undefined): string {
   const team = p?.industry && p.industry !== 'other' ? INDUSTRY[p.industry]?.team : '', look = p?.style ? STYLE[p.style]?.name : '';
   const size = p?.size && Object.hasOwn(TEAM_SIZE, p.size) ? TEAM_SIZE[p.size].label : '';
   const who = team ? team[0].toUpperCase() + team.slice(1) + (size ? ` of ${size}` : '') : size ? `A team of ${size}` : '';
-  return [who, look ? `${look} look` : ''].filter(Boolean).join(' · ');
+  return [who, look ? `${look} style` : ''].filter(Boolean).join(' · ');
 }

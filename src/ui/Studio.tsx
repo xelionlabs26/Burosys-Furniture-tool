@@ -8,7 +8,9 @@ import { buildQuote, inr } from '../quote/quote.ts';
 import { RULE_TITLES, explain, fmtLen, openChecks, type RuleId, type Violation } from '../model/rules.ts';
 import { GLASS_FILMS, PARTITION_TOPS, WALL_KINDS, type GlassFilm, type WallKind } from '../model/types.ts';
 import { useStore, wallsOf, worldOf } from '../state/store.ts';
-import { swapsFor } from '../state/swap.ts';
+import { copiesOf, swapEvery, swapsFor } from '../state/swap.ts';
+import { emptyRooms, layoutLine } from '../state/furnish.ts';
+import { roomAt } from '../model/walls.ts';
 import { NO_SIZE, pieceSize, usedPieces, type PieceSize } from '../quote/used.ts';
 import { Engine, type RuleMark, type WalkState } from '../three/engine.ts';
 import { loadModels, onModelLoaded, pictureOf, prefetchModel, renderThumbs } from '../three/models.ts';
@@ -123,7 +125,7 @@ function TeamDialog({ onClose }: { onClose: () => void }) {
   return (
     <div className="scrim" role="presentation" onPointerDown={e => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="team card" role="dialog" aria-modal="true" aria-label="About your team">
-        <header><div><h2>About your team</h2><p>A few quick questions, then looks that suit you.</p></div><button className="x" onClick={onClose} aria-label="Close"><Icon name="close" /></button></header>
+        <header><div><h2>About your team</h2><p>A few quick questions, then design styles that suit you.</p></div><button className="x" onClick={onClose} aria-label="Close"><Icon name="close" /></button></header>
         <TeamChat />
         <footer><button className="btn primary" onClick={onClose}>Done</button></footer>
       </div>
@@ -132,6 +134,44 @@ function TeamDialog({ onClose }: { onClose: () => void }) {
 }
 
 /* ───────── right-hand dock ───────── */
+/**
+ * "Furnish this office for me" (step 6 of the 14 Dec plan): shown in the Products tab while some rooms are empty.
+ * One click on a design style furnishes every empty room by our planning guidance, in one undo step.
+ */
+function FurnishCard({ onTeam, onDone }: { onTeam: () => void; onDone: () => void }) {
+  const design = useStore(s => s.design), furnishIn = useStore(s => s.furnishIn);
+  const empty = useMemo(() => emptyRooms(design), [design]);
+  const [open, setOpen] = useState(false), [busy, setBusy] = useState<string | null>(null), [hide, setHide] = useState(false);
+  const profile = design.profile ?? {}, styles = useMemo(() => stylesFor(profile.industry), [profile.industry]);
+  if (!empty.length || hide) return null;
+  const all = !design.items.length, n = empty.length;
+  const go = (id: string) => {
+    setBusy(id);
+    // let the button show "Furnishing…" before the work, which takes a second on a large floor; on a phone the sheet then
+    // folds down so the furnished office is seen
+    setTimeout(() => { furnishIn(id); setBusy(null); setOpen(false); onDone(); }, 30);
+  };
+  return (
+    <section className={'furnishcard' + (open ? ' open' : '')} aria-label="Furnish this office for me">
+      <div className="fc-head">
+        <Icon name="sparkle" size={18} />
+        <div><b>Furnish this office for me</b><span>{all ? `All ${n} rooms` : `${n} empty room${n > 1 ? 's' : ''}`}, laid out by our planning guidance. You can change anything after.</span></div>
+        {!open && <button className="btn sm primary" onClick={() => setOpen(true)}>Choose a style</button>}
+        <button className="x" onClick={() => (open ? setOpen(false) : setHide(true))} aria-label={open ? 'Close' : 'Not now'} title={open ? 'Close' : 'Not now'}><Icon name="close" size={14} /></button>
+      </div>
+      {open && <div className="fc-styles">
+        {[...styles.suited, ...styles.more].map(s => (
+          <button key={s.id} className={'fc-style' + (profile.style === s.id ? ' on' : '')} disabled={!!busy} onClick={() => go(s.id)}>
+            <img src={`${import.meta.env.BASE_URL}styles/${s.id}.webp`} alt="" loading="lazy" />
+            <span><b>{s.name}</b><small>{busy === s.id ? 'Furnishing…' : layoutLine(s.id)}</small></span>
+          </button>
+        ))}
+        <p className="hint">Workstations, cabins, meeting rooms and reception. Toilets, pantries and stores stay empty.{!profile.size && <> <button className="link" onClick={onTeam}>Tell us your team size</button> and we stop there.</>}</p>
+      </div>}
+    </section>
+  );
+}
+
 function Dock({ onQuote, onBoq, onTeam, onReview, full, setFull }: { onQuote: () => void; onBoq: () => void; onTeam: () => void; onReview: () => void; full: boolean; setFull: (f: boolean) => void }) {
   const design = useStore(s => s.design), placing = useStore(s => s.placing), selRoom = useStore(s => s.selRoom), selWall = useStore(s => s.selWall), wallMode = useStore(s => s.wallMode), snap = useStore(s => s.snap), rules = useStore(s => s.rules), cables = useStore(s => s.cables);
   const hasDesks = design.items.some(needsPower);
@@ -211,11 +251,12 @@ function Dock({ onQuote, onBoq, onTeam, onReview, full, setFull }: { onQuote: ()
       <div className="dock-body">
         {tab === 'furnish' && <>
           {!profile.style && !profile.skipped && <div className="teamcard">
-            <div><b>Tell us about your team</b><span>Get looks and colours that suit your industry.</span></div>
+            <div><b>Tell us about your team</b><span>Get design styles and colours that suit your industry.</span></div>
             <button className="btn sm primary" onClick={onTeam}>Start</button>
             <button className="x" onClick={() => a.setProfile({ skipped: true })} aria-label="Not now" title="Not now"><Icon name="close" size={14} /></button>
           </div>}
           <LayoutCheck />
+          <FurnishCard onTeam={onTeam} onDone={() => setFull(false)} />
           <div className={'search' + (finding || q ? ' open' : '')}><Icon name="search" size={16} /><input ref={findBox} placeholder="Search furniture" value={q} onChange={e => setQ(e.target.value)} aria-label="Search furniture" />{(q || finding) && <button onClick={() => { setQ(''); setFinding(false); }} aria-label="Clear search"><Icon name="close" size={14} /></button>}</div>
           {!q && <div className="chips"><button className={'find' + (finding ? ' on' : '')} onClick={() => setFinding(!finding)} aria-label="Search furniture" aria-expanded={finding}><Icon name="search" size={17} /></button>{CATEGORIES.filter(c => PRODUCTS.some(p => p.cat === c.id && !p.hidden)).map(c => <button key={c.id} className={cat === c.id ? 'on' : ''} onClick={() => setCat(c.id)}>{c.label}</button>)}</div>}
           <p className="hint">{placing ? (TOUCH ? `Tap in a room to place ${PRODUCT[placing].name}. Tap its picture again to stop.` : `Click in a room to place ${PRODUCT[placing].name}. R turns it, Esc finishes.`) : `Pick a piece, then ${tap} in a room to place it.`}</p>
@@ -234,10 +275,10 @@ function Dock({ onQuote, onBoq, onTeam, onReview, full, setFull }: { onQuote: ()
         {tab === 'pieces' && <Pieces pics={pics} onWhole={() => lookAt('')} />}
         {tab === 'finishes' && <>
           <section>
-            <h3>Looks</h3>
+            <h3>Design styles</h3>
             <p className="hint">One click sets the floors, wall paint and furniture colours of the whole office. You can still change any of them below.</p>
             <div className="looks small">{[...looks.suited, ...(allLooks ? looks.more : [])].map(s => <LookCard key={s.id} small style={s} on={profile.style === s.id} onPick={() => a.chooseStyle(s.id)} />)}</div>
-            <p className="picked links">{!allLooks && looks.more.length > 0 && <button className="link" onClick={() => setAllLooks(true)}>Show all looks</button>}{!profile.industry && <button className="link" onClick={onTeam}>Suggest looks for my industry</button>}</p>
+            <p className="picked links">{!allLooks && looks.more.length > 0 && <button className="link" onClick={() => setAllLooks(true)}>Show all design styles</button>}{!profile.industry && <button className="link" onClick={onTeam}>Suggest styles for my industry</button>}</p>
           </section>
           <p className="hint">{TOUCH ? 'Tap a floor or a piece in the 3D view, then tap a finish.' : 'Drag a finish onto a floor, a wall or a piece of furniture. Or click a floor or a piece first, then click a finish.'}</p>
           <section>
@@ -271,7 +312,8 @@ function Dock({ onQuote, onBoq, onTeam, onReview, full, setFull }: { onQuote: ()
         </>}
 
         {tab === 'view' && <>
-          <section><h3>Walls</h3><div className="seg">{([['cut', 'Cut-away'], ['up', 'All up'], ['down', 'All down']] as const).map(([k, n]) => <button key={k} className={wallMode === k ? 'on' : ''} onClick={() => a.setWallMode(k)}>{n}</button>)}</div><p className="hint">Cut-away lowers the walls between you and the rooms.</p></section>
+          {/* on a phone the walls are in More: a second row of buttons above the tabs read as a menu and its sub-menu (client, 14 Dec) */}
+          <section className="not-phone"><h3>Walls</h3><div className="seg">{([['cut', 'Cut-away'], ['up', 'All up'], ['down', 'All down']] as const).map(([k, n]) => <button key={k} className={wallMode === k ? 'on' : ''} onClick={() => a.setWallMode(k)}>{n}</button>)}</div><p className="hint">Cut-away lowers the walls between you and the rooms.</p></section>
           <section><h3>Cables</h3><label className="check"><input type="checkbox" checked={cables} onChange={a.toggleCables} disabled={!hasDesks} />Show cable runs</label><p className="hint">{hasDesks ? 'Every desk and table has a floor box (red dot) at its centre; desks that stand together share one. Thick lines join the floor boxes, from room to room through the doors; thin ones run up into the desks. A picture of the idea, not an electrical design.' : 'The red floor boxes appear under the desks and tables once you place some.'}</p></section>
           <section><h3>Snapping</h3><label className="check"><input type="checkbox" checked={snap} onChange={a.toggleSnap} />Snap to walls and to neighbouring pieces</label></section>
           <section><h3>Planning rules</h3><label className="check"><input type="checkbox" checked={rules} onChange={a.toggleRules} />Warn about space behind seats, between rows and at doors</label><p className="hint">1.07 m (3′6″) behind a seat, 1.83 m (6′) between back-to-back rows, 1.22 m (4′) clear at doors. A piece can still go closer: it turns amber, is placed, and the Layout check lists it.</p></section>
@@ -346,8 +388,8 @@ function ItemCard() {
     };
     place(); return engine.onFrame(place);
   }, [it?.id, it?.sku]);
-  const [chairPick, setChairPick] = useState<string | null>(null);
-  useEffect(() => setChairPick(null), [it?.id]);
+  const [chairPick, setChairPick] = useState<string | null>(null), [every, setEvery] = useState(false);
+  useEffect(() => { setChairPick(null); setEvery(false); }, [it?.id]);
   if (!it) return null;
   const p = PRODUCT[it.sku], same = items.filter(i => i.sku === it.sku).length, others = swapsFor(it.sku);
   // café tables start with a café chair; everything else starts with the chair used last
@@ -359,9 +401,13 @@ function ItemCard() {
       {p.generic && <p className="cardnote">Planning piece. Burosys will confirm the model and price.</p>}
       {problems.slice(0, 2).map(v => <p className={'cardnote rule ' + v.severity} key={v.key}>{explain(v)} <button className="link" onClick={() => a.ignoreCheck(v.key)}>Ignore</button></p>)}
       {others.length > 0 && <div className="swaps">
-        <span className="rolehead"><span>{p.generic ? 'Use a Burosys product' : 'Switch to'}</span></span>
+        <span className="rolehead"><span>{p.generic ? 'Use a Burosys product' : 'Switch to'}</span>
+          {/* the switch can take every copy in the office at once (client call, 14 Dec) */}
+          {same > 1 && <span className="seg" role="group" aria-label="Which ones">
+            <button className={every ? '' : 'on'} aria-pressed={!every} onClick={() => setEvery(false)}>This one</button><button className={every ? 'on' : ''} aria-pressed={every} onClick={() => setEvery(true)}>All {same}</button>
+          </span>}</span>
         <div className="swaplist">{others.map(o => (
-          <button key={o.sku} className="swap" onClick={() => a.swapItem(it.id, o.sku)} onPointerEnter={() => prefetchModel(o.sku)} onPointerLeave={() => prefetchModel(null)} title={`Switch to ${o.name}`}>
+          <button key={o.sku} className="swap" onClick={() => every ? a.swapAllOf(it.sku, o.sku) : a.swapItem(it.id, o.sku)} onPointerEnter={() => prefetchModel(o.sku)} onPointerLeave={() => prefetchModel(null)} title={every ? `Switch all ${same} to ${o.name}` : `Switch to ${o.name}`}>
             <span className="pic">{pics[o.sku] ? <img src={pics[o.sku]} alt="" /> : <span className="ph" />}</span>
             <span className="nm">{o.name}</span><span className={'pr' + (o.price == null ? ' req' : '')}>{priceLabel(o)}</span>
           </button>
@@ -385,6 +431,50 @@ function ItemCard() {
   );
 }
 
+/* ───────── change every copy of a piece ───────── */
+/**
+ * "Change all 64" (client call, 14 Dec): every copy of a product, in the whole office or one room, as another of its kind,
+ * in one undo step. Picking the product first shows how many will change and how many have no room where they stand.
+ */
+function ChangeAll({ sku, pics, onClose }: { sku: string; pics: Record<string, string>; onClose: () => void }) {
+  const design = useStore(s => s.design), a = useStore.getState(), p = PRODUCT[sku], others = swapsFor(sku);
+  const [room, setRoom] = useState(''), [to, setTo] = useState<string | null>(null);
+  // the rooms that hold a copy, with how many in each
+  const rooms = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const i of design.items) if (i.sku === sku) { const r = roomAt(design.plan.rooms, i.x, i.z); if (r) n.set(r.id, (n.get(r.id) ?? 0) + 1); }
+    return design.plan.rooms.filter(r => n.has(r.id)).map(r => ({ id: r.id, name: r.name, n: n.get(r.id)! })).sort((x, y) => x.name.localeCompare(y.name));
+  }, [design, sku]);
+  const all = copiesOf(design, sku, room || null).length;
+  // what picking `to` would do, worked out on the design as it is now
+  const preview = useMemo(() => to ? swapEvery(design, sku, to, worldOf, room || null) : null, [design, sku, to, room]);
+  if (!p || !others.length) return null;
+  const q = to ? PRODUCT[to] : null;
+  // a 4-person desk switched to a 2-person one leaves two chairs fewer at each: say so before it is done
+  const chairsIn = (d: typeof design) => d.items.filter(i => PRODUCT[i.sku]?.tuck).length, seatsNow = chairsIn(design), seatsThen = preview ? chairsIn(preview.design) : seatsNow;
+  return (
+    <div className="changeall" role="group" aria-label={`Change all ${p.name}`}>
+      <div className="rolehead"><span>Change {all > 1 ? `all ${all}` : 'it'} to</span><button className="link" onClick={onClose}>Cancel</button></div>
+      {rooms.length > 1 && <label className="field"><span>Where</span><select value={room} onChange={e => setRoom(e.target.value)}>
+        <option value="">In the whole office ({copiesOf(design, sku).length})</option>
+        {rooms.map(r => <option key={r.id} value={r.id}>In {r.name} ({r.n})</option>)}
+      </select></label>}
+      <div className="swaplist">{others.map(o => (
+        <button key={o.sku} className={'swap' + (to === o.sku ? ' on' : '')} aria-pressed={to === o.sku} onClick={() => setTo(o.sku)} onPointerEnter={() => prefetchModel(o.sku)} onPointerLeave={() => prefetchModel(null)}>
+          <span className="pic">{pics[o.sku] ? <img src={pics[o.sku]} alt="" /> : <span className="ph" />}</span>
+          <span className="nm">{o.name}</span><span className={'pr' + (o.price == null ? ' req' : '')}>{priceLabel(o)}</span>
+        </button>
+      ))}</div>
+      {preview && q && <div className="changego" aria-live="polite">
+        <p>{preview.changed
+          ? <>{preview.changed} will change to {q.name}.{preview.skipped.length ? ` ${preview.skipped.length} ${preview.skipped.length > 1 ? 'have' : 'has'} no room where ${preview.skipped.length > 1 ? 'they stand and stay' : 'it stands and stays'} as ${p.name}.` : ''}{seatsNow !== seatsThen ? ` The office will seat ${Math.abs(seatsThen - seatsNow)} ${seatsThen < seatsNow ? 'fewer' : 'more'} people (${seatsThen} in all).` : ''}</>
+          : <>None of them has room for {q.name} where it stands. Move them first.</>}</p>
+        {preview.changed > 0 && <button className="btn primary wide" onClick={() => { a.swapAllOf(sku, q.sku, room || null); onClose(); }}>Change {preview.changed}</button>}
+      </div>}
+    </div>
+  );
+}
+
 /* ───────── the pieces in the plan ───────── */
 /**
  * Every product used in the plan, with how many. Pointing at a line lights up every copy of it in the
@@ -393,7 +483,7 @@ function ItemCard() {
 function Pieces({ pics, onWhole }: { pics: Record<string, string>; onWhole: () => void }) {
   const items = useStore(s => s.design.items), spot = useStore(s => s.spot), a = useStore.getState();
   const lines = useMemo(() => usedPieces(items), [items]);
-  const [pin, setPin] = useState<string | null>(null), [step, setStep] = useState(-1), [away, setAway] = useState(0);
+  const [pin, setPin] = useState<string | null>(null), [step, setStep] = useState(-1), [away, setAway] = useState(0), [changing, setChanging] = useState<string | null>(null);
   // leaving the tab puts the lights out
   useEffect(() => () => useStore.getState().setSpot(null), []);
   // the pinned product was deleted or switched to another
@@ -474,6 +564,10 @@ function Pieces({ pics, onWhole }: { pics: Record<string, string>; onWhole: () =
               <button onClick={() => go(l, 1)} aria-label="The next one"><Icon name="arrow" size={15} /></button></>}
             <button className="link" onClick={() => { setStep(-1); a.select(null); onWhole(); }}>Show all</button>
           </div>}
+          {pin === l.sku && swapsFor(l.sku).length > 0 && changing !== l.sku && <div className="usedmore">
+            <button className="btn sm" onClick={() => setChanging(l.sku)} aria-expanded={false}>Change {l.qty > 1 ? `all ${l.qty}` : 'it'} to another product</button>
+          </div>}
+          {pin === l.sku && changing === l.sku && <ChangeAll sku={l.sku} pics={pics} onClose={() => setChanging(null)} />}
         </div>
       ))}
     </div>

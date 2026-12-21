@@ -12,3 +12,7 @@ samples/
 
 # quotations saved by the dev server (npm run dev)
 .data/
+
+# stress test: made-up drawings and results, made again by tools/stress
+tools/stress/files/
+tools/stress/out/

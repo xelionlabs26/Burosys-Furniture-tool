@@ -116,6 +116,8 @@ export function findFurniture(model: CadModel, flat: Flat, area: Box, u: number,
   };
   type Frame = ReturnType<typeof frame>;
   const chairSized = (w: number, d: number) => Math.min(w, d) >= 0.35 && Math.max(w, d) <= 1.0;
+  /** a block named as a table, desk or cabinet: never a chair, however small or curved */
+  const TABLE_NAME = /table|\btbl\b|\bdesk|workst|work ?station|counter|console|cabinet|pedestal|storage/;
   /** a chair by its name or its layer, or by how it is drawn: chairs are drawn with curves, pedestals and tags are not */
   const saysSeat = (name: string, layer: string) => { const c = classOf(name); return c === 'seat' || (c === 'unknown' && classOf(layer) === 'seat'); };
   const decorOf = (name: string) => { const n = plainName(name); return /plant|tree|palm/.test(n) ? 'plants' : /\brugs?\b|carpet|\bmat\b/.test(n) ? 'rugs' : 'decor'; };
@@ -205,7 +207,14 @@ export function findFurniture(model: CadModel, flat: Flat, area: Box, u: number,
     if (c === 'decor') { left[decorOf(classOf(r.name) === 'decor' ? r.name : r.layer)]++; return; }
     if (NOT_FURN.test(r.name) || NOT_FURN.test(r.layer)) return;
     const { w, d, ex, ey } = f;
-    if (chairSized(w, d)) {
+    if (chairSized(w, d) && TABLE_NAME.test(plainName(r.name)) && classOf(r.name) !== 'seat') {
+      // a small table, desk or cabinet the size of a chair: its name says what it is, whatever curves it is drawn with
+      // (a 900 mm round café table is a circle; it was read as a chair, stress test 21 Dec)
+      const round = Math.abs(w - d) <= 0.05 && (of.get(i) ?? []).some(l => l.src.type === 'CIRCLE');
+      const m = Math.max(w, d);
+      shapes.push(round ? { c: M(f.cw), w: m, d: m, a: ex, b: ey, fromBlock: r.name, A: [], B: [], E: [], round: true }
+        : w >= d ? { c: M(f.cw), w, d, a: ex, b: ey, fromBlock: r.name, A: [], B: [], E: [] } : { c: M(f.cw), w: d, d: w, a: ey, b: [-ex[0], -ex[1]], fromBlock: r.name, A: [], B: [], E: [] });
+    } else if (chairSized(w, d)) {
       const ch: Chair = { c: M(f.cw), w, d, name: r.name, ex, ey, front: ey };
       if (c === 'seat' || saysSeat(r.name, r.layer) || (of.get(i) ?? []).some(curved)) chairs.push(ch);
       else if (crossed(of.get(i) ?? [], f)) tall.push(w >= d ? { c: M(f.cw), w, d, a: ex, b: ey, fromBlock: r.name, A: [], B: [], E: [], tall: true } : { c: M(f.cw), w: d, d: w, a: ey, b: [-ex[0], -ex[1]], fromBlock: r.name, A: [], B: [], E: [], tall: true });
@@ -397,7 +406,8 @@ export function findFurniture(model: CadModel, flat: Flat, area: Box, u: number,
   }
 
   /* 7. shapes to catalogue pieces */
-  const out = placeShapes(all, seats, { catalog, wallGap, isMeeting: s => nearLabel(s.c, 3.5, MEET), isCabin: s => nearLabel(s.c, 3.5, CABIN), blocks: blockCounts(model, area) });
+  // the block's own name says it too: a "MEETING TABLE" in a wide boardroom whose name is written far from it (stress test, 21 Dec)
+  const out = placeShapes(all, seats, { catalog, wallGap, isMeeting: s => MEET.test(s.fromBlock ?? '') || nearLabel(s.c, 3.5, MEET), isCabin: s => CABIN.test(s.fromBlock ?? '') || nearLabel(s.c, 3.5, CABIN), blocks: blockCounts(model, area) });
   if (left.rugs + left.plants + left.decor) out.report.left = left;
   return out;
 }

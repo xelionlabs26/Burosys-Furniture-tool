@@ -54,7 +54,9 @@ export function PlanEditor() {
   const [newType, setNewType] = useState<RoomType>('open');
   const [view, setView] = useState({ k: 40, ox: 60, oy: 60 });
   const [size, setSize] = useState({ w: 0, h: 0 });
-  const [bgOpacity, setBgOpacity] = useState(0.55);
+  // the customer's drawing behind ours: strong while rooms are traced over it, faint once the rooms are read, so the
+  // drawn furniture does not show twice under the pieces we placed (client, 14 Dec)
+  const [bgOpacity, setBgOpacity] = useState(plan.rooms.length ? 0.2 : 0.55);
   const [hover, setHover] = useState<{ x: number; z: number } | null>(null);
   const [box, setBox] = useState<Rect | null>(null);
   const [meas, setMeas] = useState<{ a: [number, number]; b?: [number, number] } | null>(null);
@@ -310,7 +312,7 @@ export function PlanEditor() {
             {!b.empty && <div className="stat"><span>Overall</span><b>{(b.x1 - b.x0).toFixed(2)} × {(b.z1 - b.z0).toFixed(2)} m</b></div>}
             <label className="field inline">Ceiling height (m)<input type="number" step="0.1" min="2.2" max="6" value={plan.height} onChange={e => { const v = +e.target.value; if (v >= 2.2 && v <= 6) setPlan({ ...plan, height: v }, false); }} /></label>
             {items.length > 0 && <label className="check"><input type="checkbox" checked={showItems} onChange={e => setShowItems(e.target.checked)} />Show furniture ({items.length} pieces). Move it in the 3D view.</label>}
-            {bg && <label className="field inline">Drawing opacity<input type="range" min="0" max="1" step="0.05" value={bgOpacity} onChange={e => setBgOpacity(+e.target.value)} /></label>}
+            {bg && <label className="field inline">Your drawing<input type="range" min="0" max="1" step="0.05" value={bgOpacity} onChange={e => setBgOpacity(+e.target.value)} /></label>}
             <div className="row2"><button className="btn sm" disabled={!canUndo} onClick={undo}><Icon name="undo" size={14} />Undo</button><button className="btn sm" disabled={!canRedo} onClick={redo}><Icon name="redo" size={14} />Redo</button></div>
           </div>
         </aside>
@@ -362,7 +364,10 @@ export function PlanEditor() {
             </g>}
             {showItems && boxes.map(c => <circle key={c.id} cx={X(c.x)} cy={Z(c.z)} r="4" fill="#e5261c" stroke="#fff" strokeWidth="1.5" pointerEvents="none"><title>Floor box</title></circle>)}
             {cur.rooms.map(r => { const q = r.rects.reduce((a, c) => rectArea(c) > rectArea(a) ? c : a), w = (q[2] - q[0]) * view.k, h = (q[3] - q[1]) * view.k; if (w < 54 || h < 30) return null;
-              return <text key={'t' + r.id} x={X((q[0] + q[2]) / 2)} y={Z((q[1] + q[3]) / 2)} textAnchor="middle" pointerEvents="none" className="rlabel"><tspan x={X((q[0] + q[2]) / 2)} dy="-0.2em" className="rname">{w < r.name.length * 6.6 ? r.name.slice(0, Math.max(3, Math.floor(w / 7))) + '…' : r.name}</tspan>{h > 46 && <tspan x={X((q[0] + q[2]) / 2)} dy="1.35em">{(q[2] - q[0]).toFixed(2)} × {(q[3] - q[1]).toFixed(2)} m</tspan>}</text>; })}
+              // the name and size stay inside the room: about 7.4 px a letter for the name, 6.6 for the size (a row of narrow
+              // meeting rooms ran their names into each other, stress test 21 Dec)
+              const size = `${(q[2] - q[0]).toFixed(2)} × ${(q[3] - q[1]).toFixed(2)} m`, fit = Math.floor((w - 8) / 7.4);
+              return <text key={'t' + r.id} x={X((q[0] + q[2]) / 2)} y={Z((q[1] + q[3]) / 2)} textAnchor="middle" pointerEvents="none" className="rlabel"><tspan x={X((q[0] + q[2]) / 2)} dy="-0.2em" className="rname">{r.name.length > fit ? r.name.slice(0, Math.max(3, fit - 1)).trimEnd() + '…' : r.name}</tspan>{h > 46 && w - 8 >= size.length * 6.6 && <tspan x={X((q[0] + q[2]) / 2)} dy="1.35em">{size}</tspan>}</text>; })}
             {tool === 'select' && selRect && HANDLES.map(([hx, hz]) => <rect key={hx + ',' + hz} data-handle={hx + ',' + hz} x={X(hx < 0 ? selRect[0] : hx > 0 ? selRect[2] : (selRect[0] + selRect[2]) / 2) - 6} y={Z(hz < 0 ? selRect[1] : hz > 0 ? selRect[3] : (selRect[1] + selRect[3]) / 2) - 6} width="12" height="12" rx="3" fill="#fff" stroke="#1c1b19" strokeWidth="1.5" style={{ cursor: hx && hz ? (hx * hz > 0 ? 'nwse-resize' : 'nesw-resize') : hx ? 'ew-resize' : 'ns-resize' }} />)}
             {box && <><rect x={X(box[0])} y={Z(box[1])} width={(box[2] - box[0]) * view.k} height={(box[3] - box[1]) * view.k} fill={ROOM_TYPES[newType].hue} fillOpacity=".3" stroke="#1c1b19" strokeDasharray="5 4" pointerEvents="none" /><text x={X(box[2]) + 8} y={Z(box[3]) + 16} className="rlabel">{(box[2] - box[0]).toFixed(2)} × {(box[3] - box[1]).toFixed(2)} m</text></>}
             {meas && (() => {

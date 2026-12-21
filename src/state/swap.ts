@@ -3,6 +3,7 @@ import { finishAt } from '../catalog/styles.ts';
 import { blockedBy, freeSpotNear, type World } from '../model/placement.ts';
 import { newRuleBreaks, type Violation } from '../model/rules.ts';
 import { uid, type Design, type Item } from '../model/types.ts';
+import { roomAt } from '../model/walls.ts';
 
 /** the products a piece can be switched to from its card: the others of its kind in the catalogue */
 export function swapsFor(sku: string): Product[] {
@@ -26,7 +27,7 @@ export interface Swapped { design: Design; chairs: number; breaks: Violation[] }
  * it takes the nearest free spot within a metre. Null when there is none.
  * `world(d, rules)` is the design as the placement code sees it.
  */
-export function swapPiece(d: Design, id: string, sku: string, world: (d: Design, rules: boolean) => World): Swapped | null {
+export function swapPiece(d: Design, id: string, sku: string, world: (d: Design, rules: boolean) => World, checks = true): Swapped | null {
   const it = d.items.find(i => i.id === id), was = it && PRODUCT[it.sku], p = PRODUCT[sku];
   if (!it || !was || !p || it.sku === sku) return null;
   // the chairs at the old piece's places
@@ -57,6 +58,29 @@ export function swapPiece(d: Design, id: string, sku: string, world: (d: Design,
     chairs.push({ ...cand, x: cx, z: cz, r: cr, fin: old ? { ...old.fin } : finishAt(d, PRODUCT[chairSku], cx, cz) });
   }
   const items = [...d.items.filter(o => !mine.has(o.id)).map(o => o.id === id ? piece : o), ...chairs];
-  const breaks = newRuleBreaks(world({ ...d, items: items.filter(o => o.id !== id) }, true), piece, x, z, piece.r);
+  const breaks = checks ? newRuleBreaks(world({ ...d, items: items.filter(o => o.id !== id) }, true), piece, x, z, piece.r) : [];
   return { design: { ...d, items }, chairs: chairs.length, breaks };
+}
+
+/** the ids of every copy of `sku`, in the whole office or in one room (by where each piece's middle stands) */
+export function copiesOf(d: Design, sku: string, roomId?: string | null): string[] {
+  return d.items.filter(i => i.sku === sku && (!roomId || roomAt(d.plan.rooms, i.x, i.z)?.id === roomId)).map(i => i.id);
+}
+
+export interface SwappedAll { design: Design; changed: number; skipped: string[]; chairs: number }
+
+/**
+ * Every copy of `sku` (in the whole office, or in room `roomId`) as product `to`, in one step: each as `swapPiece`
+ * switches it, so finishes, a wall piece's back and the chairs at it are kept the same way. A copy with no room for the
+ * new product within a metre stays as it was and is listed in `skipped` (client call, 14 Dec: "64 workstations with
+ * straight legs, the customer picks angular legs").
+ */
+export function swapEvery(d: Design, sku: string, to: string, world: (d: Design, rules: boolean) => World, roomId?: string | null): SwappedAll {
+  let design = d, changed = 0, chairs = 0; const skipped: string[] = [];
+  for (const id of copiesOf(d, sku, roomId)) {
+    const r = swapPiece(design, id, to, world, false);
+    if (!r) { skipped.push(id); continue; }
+    design = r.design; changed++; chairs += r.chairs;
+  }
+  return { design, changed, skipped, chairs };
 }

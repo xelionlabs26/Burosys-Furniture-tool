@@ -54,7 +54,8 @@ Both endpoints have a small per-instance rate limit. Before pointing real traffi
 | `src/three/` | 3D engine: floors and walls, lighting, camera, picking, thumbnails, walkthrough (`walkthrough.ts`), product models (`models.ts`), the soft-focus and colour-grade pass (`post.ts`) |
 | `src/ingest/files.ts` | Image, PDF and DXF readers |
 | `src/ingest/cad/` | The CAD reader: DXF parsing (text and binary), DWG through `dwg.ts`, block transforms, the vocabulary that tells what each layer and block is (`classify.ts`), finding the plans in a file, furniture matching and the bill of quantities, rooms and doors from wall lines, room labels |
-| `src/catalog/styles.ts`, `src/ui/TeamChat.tsx` | Looks (sets of finishes), which industry is offered which, and the short chat that asks about the visitor's team while a plan is read. Pictures of the looks: `npm run style-pics` |
+| `src/catalog/styles.ts`, `src/ui/TeamChat.tsx` | Design styles (sets of finishes; called looks in the code), which industry is offered which, and the short chat that asks about the visitor's team while a plan is read. Pictures of the styles: `npm run style-pics` |
+| `src/state/furnish.ts` | "Furnish this office for me": every empty room furnished in a design style by our own planning rules, checked by the Layout check |
 | `src/quote/boq.ts`, `src/ui/BoqDialog.tsx` | The bill of quantities of a CAD layout: table, totals and CSV download |
 | `src/ui/` | Start screen, 2D plan editor, 3D studio, quotation dialog |
 | `src/quote/` | Quotation maths and PDF; `plan2d.ts` draws the 2D layout, `qr.ts` the QR code, `lead.ts` checks the customer's details, `saved.ts` saves and reopens a design |

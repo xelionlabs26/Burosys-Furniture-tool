@@ -224,6 +224,14 @@ a { color: inherit; }
 .swap { flex: 0 0 82px; display: grid; gap: 1px; padding: 4px 5px 6px; border-radius: 10px; background: rgba(255, 255, 255, .75); box-shadow: inset 0 0 0 1px var(--line); text-align: left; transition: box-shadow var(--t), background var(--t); }
 .swap:hover, .swap:focus-visible { background: #fff; box-shadow: inset 0 0 0 1.5px var(--acc); }
 .swap .nm { font-size: 11px; min-height: 2.5em; } .swap .pr { font-size: 11px; }
+.swap.on { background: #fff; box-shadow: inset 0 0 0 2px var(--acc); }
+/* this one or all of them, beside "Switch to" on a piece's card */
+.rolehead .seg { padding: 2px; border-radius: 8px; }
+.rolehead .seg button { height: 24px; padding: 0 10px; font-size: 12px; border-radius: 6px; }
+/* "Change all 64" under a line of the BOQ tab */
+.usedmore { padding: 0 12px 10px 72px; }
+.changeall { display: grid; gap: 8px; padding: 2px 12px 12px; }
+.changego { display: grid; gap: 8px; } .changego p { margin: 0; font-size: 12.5px; color: var(--ink2); }
 .chairs { display: grid; gap: 8px; }
 .acts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding-top: 8px; border-top: 1px solid var(--line); }
 .acts.one { grid-template-columns: 1fr; } .point-card { width: 250px; }
@@ -275,6 +283,18 @@ a { color: inherit; }
 .range figure { flex: none; width: 132px; margin: 0; padding: 6px 8px 9px; border-radius: 12px; background: #fff; box-shadow: inset 0 0 0 1px var(--line); display: grid; gap: 2px; }
 .range img { width: 100%; aspect-ratio: 4 / 3; object-fit: contain; } .range b { display: block; font-size: 12px; font-weight: 600; line-height: 1.3; } .range span { font-size: 12px; color: var(--ink3); }
 .teamcard { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center; padding: 10px 8px 10px 12px; border-radius: 12px; background: #fff; box-shadow: inset 0 0 0 1px var(--line); }
+.furnishcard { flex: none; padding: 10px 8px 10px 12px; border-radius: 12px; background: #fff; box-shadow: inset 0 0 0 1px var(--line); }
+.furnishcard .fc-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 8px; align-items: center; }
+.furnishcard .fc-head b { display: block; font-size: 13px; } .furnishcard .fc-head span { display: block; font-size: 12px; color: var(--ink3); line-height: 1.35; }
+.furnishcard .fc-head .x { width: 26px; height: 26px; }
+.fc-styles { display: grid; gap: 6px; margin-top: 10px; }
+.fc-style { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 10px; align-items: center; padding: 6px; border-radius: 10px; text-align: left; background: var(--soft); }
+.fc-style:hover:not(:disabled), .fc-style:focus-visible { box-shadow: inset 0 0 0 1.5px var(--ink); }
+.fc-style.on { box-shadow: inset 0 0 0 1.5px var(--ink2); }
+.fc-style:disabled { opacity: .6; cursor: progress; }
+.fc-style img { width: 64px; height: 44px; object-fit: cover; border-radius: 7px; background: var(--line); }
+.fc-style b { display: block; font-size: 13px; } .fc-style small { display: block; font-size: 12px; color: var(--ink3); line-height: 1.3; }
+.fc-styles .hint { margin: 4px 2px 0; }
 .teamcard b { display: block; font-size: 13px; } .teamcard span { font-size: 12px; color: var(--ink3); line-height: 1.35; display: block; } .teamcard .x { width: 26px; height: 26px; }
 .team { width: min(720px, 100%); max-height: calc(100dvh - 32px); display: flex; flex-direction: column; background: var(--paper); overflow: hidden; animation: rise .26s cubic-bezier(.2, .8, .2, 1); }
 .team header { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; padding: 18px 20px 14px; border-bottom: 1px solid var(--line); } .team h2 { font-size: 20px; letter-spacing: -.02em; } .team header p { font-size: 13px; color: var(--ink3); }
@@ -322,7 +342,7 @@ a { color: inherit; }
 /* narrow: the phone layout (Nitish, 12 Dec). A slim bar on top, three round buttons on the view, the panel as a
    sheet at the bottom with the tabs under it. Keep the query the same as NARROW in src/device.ts */
 @media (max-width: 899px) and (orientation: portrait), (max-width: 599px) {
-  .toolbar, .coach, .dock-top, .kpis, .dock-foot, .teamcard, .dock-body .lc { display: none; }
+  .toolbar, .coach, .dock-top, .kpis, .dock-foot, .teamcard, .dock-body .lc, .dock-body .not-phone { display: none; }
   .phone-ui { display: contents; }
   .studio.walking .phone-ui { display: none; }
   .phonebar { position: absolute; left: 0; right: 0; top: 0; z-index: 3; height: calc(var(--phone-top) + env(safe-area-inset-top, 0px)); padding: env(safe-area-inset-top, 0px) 12px 0 16px; display: flex; align-items: center; justify-content: space-between; background: linear-gradient(rgba(243, 241, 238, .94) 45%, rgba(243, 241, 238, 0)); pointer-events: none; }
@@ -486,20 +506,21 @@ a { color: inherit; }
 @media (pointer: coarse) {
   .chips button { height: 40px; padding: 0 14px; }
   .chat .answers button, .chat .answers.many .btn { height: 42px; padding: 0 15px; }
-  .x, .teamcard .x { width: 40px; height: 40px; }
+  .x, .teamcard .x, .furnishcard .fc-head .x { width: 40px; height: 40px; }
+  .furnishcard .btn { height: 40px; } .fc-style { min-height: 56px; }
   .teamcard .btn { height: 40px; padding: 0 16px; }
   .search { height: 44px; } .search input { align-self: stretch; }
   .ed-top .btn { min-height: 44px; min-width: 44px; justify-content: center; }
   .field input, .field select { min-height: 44px; }
   .check { min-height: 40px; } .check input { width: 20px; height: 20px; }
   .sw { width: 34px; height: 34px; } .item-card .sw { width: 32px; height: 32px; } .swatches { gap: 9px; }
-  .seg button { height: 42px; }
+  .seg button, .rolehead .seg button { height: 42px; }
   .tabs button { height: 42px; }
   .acts button { padding: 10px 0; }
   .field input, .field select, .field textarea, .search input, .siteform input, .linkrow input, .focus select { font-size: 16px; }
   .zoomer button { width: 44px; height: 44px; }
   .lc-head { min-height: 44px; }
-  .dock-actions .btn.sm, .focus { min-height: 40px; }
+  .dock-actions .btn.sm, .usedmore .btn.sm, .focus { min-height: 40px; }
   /* the turn handle looks the same, but a finger can catch it 6 px outside its ring */
   .rot-handle::before { content: ''; position: absolute; inset: -6px; border-radius: 50%; }
   .link, .linkish { padding: 4px 0; }

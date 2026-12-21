@@ -40,7 +40,7 @@ function furnitureNote(img: PlanImage, items: Item[], picture = false): string {
   const chairs = r.chairsPlaced, others = items.length - chairs, short = r.shortRows.reduce((a, s) => a + s.drawn - s.placed, 0);
   return `${picture ? 'We read your furniture from the picture too' : 'Your furniture is placed too'}: ${others} desk${others === 1 ? '' : 's'}, tables and storage pieces and ${chairs} chair${chairs === 1 ? '' : 's'}, matched to Burosys products.`
     + (short ? ` Your rows seat ${short} more ${short === 1 ? 'person' : 'people'} than our current workstation sizes fit.` : '')
-    + (r.tight ? ` ${r.tight} row${r.tight === 1 ? ' seats' : 's seat'} people closer together than our workstations (1.2 m (3′11″) a person), so ${r.tight === 1 ? 'it is' : 'they are'} shown at the drawn size with every seat.` : '')
+    + (r.tight ? ` ${r.tight} row${r.tight === 1 ? ' has' : 's have'} more seats than our workstations fit in ${r.tight === 1 ? 'its' : 'their'} length (1.2 m (3′11″) a person, two a side on a shared desk), so ${r.tight === 1 ? 'it is' : 'they are'} shown at the drawn size with every seat.` : '')
     + (r.planning > r.tight ? ` ${r.planning - r.tight}${r.tight ? ' other' : ''} piece${r.planning - r.tight === 1 ? ' is' : 's are'} shown at the drawn size.` : '')
     + (r.planning ? ' Burosys will suggest the closest model.' : '')
     + leftOut(r.left)
@@ -85,7 +85,7 @@ export function Start() {
         // a CAD file whose walls close: rooms, doors and scale come straight from the drawing
         // the glass goes in last, onto the walls as they stand after the rooms were squared up
         const plan = withGlass(typeByFurniture(nameRooms(regularize(img.cadPlan, 0.18, false), img.labels ?? []), img.furniture?.report.boq ?? []), img.cadGlass ?? []);
-        const doors = plan.openings.filter(o => o.kind !== 'open').length;
+        const doors = plan.openings.filter(o => o.kind === 'door' || o.kind === 'glassdoor').length;
         const shell = img.cadShell ? 'Your drawing shows no outer walls, so we drew a boundary round it: check the outer walls.' : '';
         const note = `Found ${plan.rooms.length} room${plan.rooms.length === 1 ? '' : 's'} and ${doors} door${doors === 1 ? '' : 's'} in your CAD file, to scale. ${shell} ${about} Compare it with your drawing underneath and fix anything that differs.`.replace(/\s+/g, ' ').trim();
         open(() => startPlan(plan, img.bg, note, fitted(items, plan), boq));
