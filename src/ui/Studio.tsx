@@ -8,7 +8,8 @@ import { buildQuote, inr } from '../quote/quote.ts';
 import { RULE_TITLES, explain, fmtLen, openChecks, type RuleId, type Violation } from '../model/rules.ts';
 import { GLASS_FILMS, PARTITION_TOPS, WALL_KINDS, type GlassFilm, type WallKind } from '../model/types.ts';
 import { useStore, wallsOf, worldOf } from '../state/store.ts';
-import { swapsFor } from '../state/swap.ts';
+import { copiesOf, swapEvery, swapsFor } from '../state/swap.ts';
+import { roomAt } from '../model/walls.ts';
 import { NO_SIZE, pieceSize, usedPieces, type PieceSize } from '../quote/used.ts';
 import { Engine, type RuleMark, type WalkState } from '../three/engine.ts';
 import { loadModels, onModelLoaded, pictureOf, prefetchModel, renderThumbs } from '../three/models.ts';
@@ -347,8 +348,8 @@ function ItemCard() {
     };
     place(); return engine.onFrame(place);
   }, [it?.id, it?.sku]);
-  const [chairPick, setChairPick] = useState<string | null>(null);
-  useEffect(() => setChairPick(null), [it?.id]);
+  const [chairPick, setChairPick] = useState<string | null>(null), [every, setEvery] = useState(false);
+  useEffect(() => { setChairPick(null); setEvery(false); }, [it?.id]);
   if (!it) return null;
   const p = PRODUCT[it.sku], same = items.filter(i => i.sku === it.sku).length, others = swapsFor(it.sku);
   // café tables start with a café chair; everything else starts with the chair used last
@@ -360,9 +361,13 @@ function ItemCard() {
       {p.generic && <p className="cardnote">Planning piece. Burosys will confirm the model and price.</p>}
       {problems.slice(0, 2).map(v => <p className={'cardnote rule ' + v.severity} key={v.key}>{explain(v)} <button className="link" onClick={() => a.ignoreCheck(v.key)}>Ignore</button></p>)}
       {others.length > 0 && <div className="swaps">
-        <span className="rolehead"><span>{p.generic ? 'Use a Burosys product' : 'Switch to'}</span></span>
+        <span className="rolehead"><span>{p.generic ? 'Use a Burosys product' : 'Switch to'}</span>
+          {/* the switch can take every copy in the office at once (client call, 14 Dec) */}
+          {same > 1 && <span className="seg" role="group" aria-label="Which ones">
+            <button className={every ? '' : 'on'} aria-pressed={!every} onClick={() => setEvery(false)}>This one</button><button className={every ? 'on' : ''} aria-pressed={every} onClick={() => setEvery(true)}>All {same}</button>
+          </span>}</span>
         <div className="swaplist">{others.map(o => (
-          <button key={o.sku} className="swap" onClick={() => a.swapItem(it.id, o.sku)} onPointerEnter={() => prefetchModel(o.sku)} onPointerLeave={() => prefetchModel(null)} title={`Switch to ${o.name}`}>
+          <button key={o.sku} className="swap" onClick={() => every ? a.swapAllOf(it.sku, o.sku) : a.swapItem(it.id, o.sku)} onPointerEnter={() => prefetchModel(o.sku)} onPointerLeave={() => prefetchModel(null)} title={every ? `Switch all ${same} to ${o.name}` : `Switch to ${o.name}`}>
             <span className="pic">{pics[o.sku] ? <img src={pics[o.sku]} alt="" /> : <span className="ph" />}</span>
             <span className="nm">{o.name}</span><span className={'pr' + (o.price == null ? ' req' : '')}>{priceLabel(o)}</span>
           </button>
@@ -386,6 +391,50 @@ function ItemCard() {
   );
 }
 
+/* ───────── change every copy of a piece ───────── */
+/**
+ * "Change all 64" (client call, 14 Dec): every copy of a product, in the whole office or one room, as another of its kind,
+ * in one undo step. Picking the product first shows how many will change and how many have no room where they stand.
+ */
+function ChangeAll({ sku, pics, onClose }: { sku: string; pics: Record<string, string>; onClose: () => void }) {
+  const design = useStore(s => s.design), a = useStore.getState(), p = PRODUCT[sku], others = swapsFor(sku);
+  const [room, setRoom] = useState(''), [to, setTo] = useState<string | null>(null);
+  // the rooms that hold a copy, with how many in each
+  const rooms = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const i of design.items) if (i.sku === sku) { const r = roomAt(design.plan.rooms, i.x, i.z); if (r) n.set(r.id, (n.get(r.id) ?? 0) + 1); }
+    return design.plan.rooms.filter(r => n.has(r.id)).map(r => ({ id: r.id, name: r.name, n: n.get(r.id)! })).sort((x, y) => x.name.localeCompare(y.name));
+  }, [design, sku]);
+  const all = copiesOf(design, sku, room || null).length;
+  // what picking `to` would do, worked out on the design as it is now
+  const preview = useMemo(() => to ? swapEvery(design, sku, to, worldOf, room || null) : null, [design, sku, to, room]);
+  if (!p || !others.length) return null;
+  const q = to ? PRODUCT[to] : null;
+  // a 4-person desk switched to a 2-person one leaves two chairs fewer at each: say so before it is done
+  const chairsIn = (d: typeof design) => d.items.filter(i => PRODUCT[i.sku]?.tuck).length, seatsNow = chairsIn(design), seatsThen = preview ? chairsIn(preview.design) : seatsNow;
+  return (
+    <div className="changeall" role="group" aria-label={`Change all ${p.name}`}>
+      <div className="rolehead"><span>Change {all > 1 ? `all ${all}` : 'it'} to</span><button className="link" onClick={onClose}>Cancel</button></div>
+      {rooms.length > 1 && <label className="field"><span>Where</span><select value={room} onChange={e => setRoom(e.target.value)}>
+        <option value="">In the whole office ({copiesOf(design, sku).length})</option>
+        {rooms.map(r => <option key={r.id} value={r.id}>In {r.name} ({r.n})</option>)}
+      </select></label>}
+      <div className="swaplist">{others.map(o => (
+        <button key={o.sku} className={'swap' + (to === o.sku ? ' on' : '')} aria-pressed={to === o.sku} onClick={() => setTo(o.sku)} onPointerEnter={() => prefetchModel(o.sku)} onPointerLeave={() => prefetchModel(null)}>
+          <span className="pic">{pics[o.sku] ? <img src={pics[o.sku]} alt="" /> : <span className="ph" />}</span>
+          <span className="nm">{o.name}</span><span className={'pr' + (o.price == null ? ' req' : '')}>{priceLabel(o)}</span>
+        </button>
+      ))}</div>
+      {preview && q && <div className="changego" aria-live="polite">
+        <p>{preview.changed
+          ? <>{preview.changed} will change to {q.name}.{preview.skipped.length ? ` ${preview.skipped.length} ${preview.skipped.length > 1 ? 'have' : 'has'} no room where ${preview.skipped.length > 1 ? 'they stand and stay' : 'it stands and stays'} as ${p.name}.` : ''}{seatsNow !== seatsThen ? ` The office will seat ${Math.abs(seatsThen - seatsNow)} ${seatsThen < seatsNow ? 'fewer' : 'more'} people (${seatsThen} in all).` : ''}</>
+          : <>None of them has room for {q.name} where it stands. Move them first.</>}</p>
+        {preview.changed > 0 && <button className="btn primary wide" onClick={() => { a.swapAllOf(sku, q.sku, room || null); onClose(); }}>Change {preview.changed}</button>}
+      </div>}
+    </div>
+  );
+}
+
 /* ───────── the pieces in the plan ───────── */
 /**
  * Every product used in the plan, with how many. Pointing at a line lights up every copy of it in the
@@ -394,7 +443,7 @@ function ItemCard() {
 function Pieces({ pics, onWhole }: { pics: Record<string, string>; onWhole: () => void }) {
   const items = useStore(s => s.design.items), spot = useStore(s => s.spot), a = useStore.getState();
   const lines = useMemo(() => usedPieces(items), [items]);
-  const [pin, setPin] = useState<string | null>(null), [step, setStep] = useState(-1), [away, setAway] = useState(0);
+  const [pin, setPin] = useState<string | null>(null), [step, setStep] = useState(-1), [away, setAway] = useState(0), [changing, setChanging] = useState<string | null>(null);
   // leaving the tab puts the lights out
   useEffect(() => () => useStore.getState().setSpot(null), []);
   // the pinned product was deleted or switched to another
@@ -475,6 +524,10 @@ function Pieces({ pics, onWhole }: { pics: Record<string, string>; onWhole: () =
               <button onClick={() => go(l, 1)} aria-label="The next one"><Icon name="arrow" size={15} /></button></>}
             <button className="link" onClick={() => { setStep(-1); a.select(null); onWhole(); }}>Show all</button>
           </div>}
+          {pin === l.sku && swapsFor(l.sku).length > 0 && changing !== l.sku && <div className="usedmore">
+            <button className="btn sm" onClick={() => setChanging(l.sku)} aria-expanded={false}>Change {l.qty > 1 ? `all ${l.qty}` : 'it'} to another product</button>
+          </div>}
+          {pin === l.sku && changing === l.sku && <ChangeAll sku={l.sku} pics={pics} onClose={() => setChanging(null)} />}
         </div>
       ))}
     </div>

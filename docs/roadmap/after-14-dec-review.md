@@ -10,7 +10,7 @@ The client sent a 16-page list of ideas (written by ChatGPT, which could not ope
 | 1 | Fix what they saw go wrong on the call | Their drawing, for the reading faults | Started 21 Dec (§1) |
 | 2 | Stress test on five sizes of office, then fix what it finds | Nitish's OK for paid reads; real-device tests | Made-up offices done 21 Dec, 4 fixes (§2). Two findings to decide. Real drawings and pictures next |
 | 3 | Catalogue import from the sheet | The filled sheet | Not started |
-| 4 | Change all pieces of one kind at once | — | Not started |
+| 4 | Change all pieces of one kind at once | — | Built 21 Dec (§4) |
 | 5 | Fewer steps on screen | Nitish's OK on a prototype | Not started |
 | 6 | "Furnish this office for me" in a design style | — | Not started |
 | 7 | Tiers and "upgrade the whole office" (roadmap item 13) | The client's tier tags | Not started |
@@ -106,6 +106,8 @@ The client's case: 64 workstations with straight legs, the customer picks angula
 - The piece's card: "Switch to" gets "all 64 like this".
 - Built on `swapPiece`, so finishes, wall backing and chairs are kept as they are today.
 - Later: picking several pieces by hand. The client said customers usually change them all.
+
+**Built 21 Dec.** `swapEvery` and `copiesOf` in `src/state/swap.ts` (each copy through `swapPiece`; a copy with no room within a metre stays as it was), store action `swapAllOf(sku, to, roomId?)`, one undo step. BOQ tab: a kept-lit line has "Change all 64 to another product": the products of its kind, "Where" (the whole office or a room that holds copies, shown when there are two or more), then "62 will change. 2 have no room where they stand and stay as … The office will seat 72 fewer people" and "Change 62". The piece's card: "This one / All 64" beside "Switch to". 120 desks change in about 0.1 s. Checked in the app on the 15,000 sq ft stress office (36 FLEXI sharing to non-sharing and back with Undo) and on a phone. With today's catalogue only workstations, lounge and storage have a second product to change to; chairs, cabin and meeting tables will once the sheet is imported.
 
 ## 5. Fewer steps
 

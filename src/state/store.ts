@@ -9,7 +9,7 @@ import { deriveWalls, orphanPartitions, roomAt, withWallKind, withoutWall, type 
 import { TOUCH } from '../device.ts';
 import { cleanDesign, cleanProfile } from './clean.ts';
 import { swapAll, swapDrawn } from './drawn.ts';
-import { swapPiece } from './swap.ts';
+import { swapEvery, swapPiece } from './swap.ts';
 
 export interface Background { url: string; wPx: number; hPx: number; mPerPx: number; name: string; scaleKnown: boolean }
 export type Stage = 'start' | 'plan' | 'studio';
@@ -91,6 +91,8 @@ interface State {
   rotateItem(id: string, dr: number): void;
   /** the piece as another product of its kind, where it stands, with its chairs moved to the new places */
   swapItem(id: string, sku: string): void;
+  /** every copy of `sku`, in the whole office or one room, as product `to`, in one undo step */
+  swapAllOf(sku: string, to: string, roomId?: string | null): void;
   removeItem(id: string): void;
   duplicateItem(id: string): void;
   addChairs(id: string, chairSku?: string): void;
@@ -214,6 +216,14 @@ export const useStore = create<State>((set, get) => {
       edit(() => r.design);
       const v = get().rules ? r.breaks[0] : undefined;
       get().say(`Switched to ${p.name}${r.chairs ? ` with ${r.chairs} chair${r.chairs > 1 ? 's' : ''}` : ''}.${v ? ' ' + explain(v) : ''}`);
+    },
+    swapAllOf: (sku, to, roomId) => {
+      const from = PRODUCT[sku], p = PRODUCT[to]; if (!from || !p) return;
+      const r = swapEvery(get().design, sku, to, worldOf, roomId);
+      if (!r.changed) { get().say(`No room for ${p.name} where ${r.skipped.length > 1 ? 'they stand' : 'it stands'}. Move ${r.skipped.length > 1 ? 'them' : 'it'} first.`); return; }
+      edit(() => r.design); const sel = get().sel; if (sel && !r.design.items.some(i => i.id === sel)) set({ sel: null });
+      const n = r.skipped.length;
+      get().say(`Changed ${r.changed} to ${p.name}${r.chairs ? ` with ${r.chairs} chair${r.chairs > 1 ? 's' : ''}` : ''}.${n ? ` ${n} did not fit and ${n > 1 ? 'stay' : 'stays'} as ${from.name}.` : ''}`);
     },
     addItem: (sku, x, z, r) => {
       const id = uid('f'), d0 = get().design;

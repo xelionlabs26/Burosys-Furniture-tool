@@ -224,6 +224,14 @@ a { color: inherit; }
 .swap { flex: 0 0 82px; display: grid; gap: 1px; padding: 4px 5px 6px; border-radius: 10px; background: rgba(255, 255, 255, .75); box-shadow: inset 0 0 0 1px var(--line); text-align: left; transition: box-shadow var(--t), background var(--t); }
 .swap:hover, .swap:focus-visible { background: #fff; box-shadow: inset 0 0 0 1.5px var(--acc); }
 .swap .nm { font-size: 11px; min-height: 2.5em; } .swap .pr { font-size: 11px; }
+.swap.on { background: #fff; box-shadow: inset 0 0 0 2px var(--acc); }
+/* this one or all of them, beside "Switch to" on a piece's card */
+.rolehead .seg { padding: 2px; border-radius: 8px; }
+.rolehead .seg button { height: 24px; padding: 0 10px; font-size: 12px; border-radius: 6px; }
+/* "Change all 64" under a line of the BOQ tab */
+.usedmore { padding: 0 12px 10px 72px; }
+.changeall { display: grid; gap: 8px; padding: 2px 12px 12px; }
+.changego { display: grid; gap: 8px; } .changego p { margin: 0; font-size: 12.5px; color: var(--ink2); }
 .chairs { display: grid; gap: 8px; }
 .acts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding-top: 8px; border-top: 1px solid var(--line); }
 .acts.one { grid-template-columns: 1fr; } .point-card { width: 250px; }
@@ -493,13 +501,13 @@ a { color: inherit; }
   .field input, .field select { min-height: 44px; }
   .check { min-height: 40px; } .check input { width: 20px; height: 20px; }
   .sw { width: 34px; height: 34px; } .item-card .sw { width: 32px; height: 32px; } .swatches { gap: 9px; }
-  .seg button { height: 42px; }
+  .seg button, .rolehead .seg button { height: 42px; }
   .tabs button { height: 42px; }
   .acts button { padding: 10px 0; }
   .field input, .field select, .field textarea, .search input, .siteform input, .linkrow input, .focus select { font-size: 16px; }
   .zoomer button { width: 44px; height: 44px; }
   .lc-head { min-height: 44px; }
-  .dock-actions .btn.sm, .focus { min-height: 40px; }
+  .dock-actions .btn.sm, .usedmore .btn.sm, .focus { min-height: 40px; }
   /* the turn handle looks the same, but a finger can catch it 6 px outside its ring */
   .rot-handle::before { content: ''; position: absolute; inset: -6px; border-radius: 50%; }
   .link, .linkish { padding: 4px 0; }
