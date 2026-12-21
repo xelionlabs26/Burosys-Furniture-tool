@@ -85,7 +85,7 @@ export function Start() {
         // a CAD file whose walls close: rooms, doors and scale come straight from the drawing
         // the glass goes in last, onto the walls as they stand after the rooms were squared up
         const plan = withGlass(typeByFurniture(nameRooms(regularize(img.cadPlan, 0.18, false), img.labels ?? []), img.furniture?.report.boq ?? []), img.cadGlass ?? []);
-        const doors = plan.openings.filter(o => o.kind !== 'open').length;
+        const doors = plan.openings.filter(o => o.kind === 'door' || o.kind === 'glassdoor').length;
         const shell = img.cadShell ? 'Your drawing shows no outer walls, so we drew a boundary round it: check the outer walls.' : '';
         const note = `Found ${plan.rooms.length} room${plan.rooms.length === 1 ? '' : 's'} and ${doors} door${doors === 1 ? '' : 's'} in your CAD file, to scale. ${shell} ${about} Compare it with your drawing underneath and fix anything that differs.`.replace(/\s+/g, ' ').trim();
         open(() => startPlan(plan, img.bg, note, fitted(items, plan), boq));
