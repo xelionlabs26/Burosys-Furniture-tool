@@ -6,6 +6,7 @@ The first demo of the planner was reviewed with Burosys on 4 Dec 2026 (49-minute
 - [`cad-furniture-import.md`](cad-furniture-import.md): item 7 (with 8 and 9), furniture from the customer's CAD layout
 - [`later-features.md`](later-features.md): items 11–13 and 15, planned for after the next demo
 - [`furniture-from-images.md`](furniture-from-images.md): item 7 phase 3, furniture read from PDF and picture plans (8 Dec 2026)
+- [`after-14-dec-review.md`](after-14-dec-review.md): **the current plan**, agreed 21 Dec 2026 after the client call of 14 Dec: fixes, stress test, catalogue import, change-all, fewer steps, "Furnish this office for me", tiers
 
 Next demo: Tuesday 8 or Wednesday 9 Dec 2026. The client said "UX first, then UI": make it work well before polishing looks.
 

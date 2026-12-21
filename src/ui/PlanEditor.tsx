@@ -54,7 +54,9 @@ export function PlanEditor() {
   const [newType, setNewType] = useState<RoomType>('open');
   const [view, setView] = useState({ k: 40, ox: 60, oy: 60 });
   const [size, setSize] = useState({ w: 0, h: 0 });
-  const [bgOpacity, setBgOpacity] = useState(0.55);
+  // the customer's drawing behind ours: strong while rooms are traced over it, faint once the rooms are read, so the
+  // drawn furniture does not show twice under the pieces we placed (client, 14 Dec)
+  const [bgOpacity, setBgOpacity] = useState(plan.rooms.length ? 0.2 : 0.55);
   const [hover, setHover] = useState<{ x: number; z: number } | null>(null);
   const [box, setBox] = useState<Rect | null>(null);
   const [meas, setMeas] = useState<{ a: [number, number]; b?: [number, number] } | null>(null);
@@ -310,7 +312,7 @@ export function PlanEditor() {
             {!b.empty && <div className="stat"><span>Overall</span><b>{(b.x1 - b.x0).toFixed(2)} × {(b.z1 - b.z0).toFixed(2)} m</b></div>}
             <label className="field inline">Ceiling height (m)<input type="number" step="0.1" min="2.2" max="6" value={plan.height} onChange={e => { const v = +e.target.value; if (v >= 2.2 && v <= 6) setPlan({ ...plan, height: v }, false); }} /></label>
             {items.length > 0 && <label className="check"><input type="checkbox" checked={showItems} onChange={e => setShowItems(e.target.checked)} />Show furniture ({items.length} pieces). Move it in the 3D view.</label>}
-            {bg && <label className="field inline">Drawing opacity<input type="range" min="0" max="1" step="0.05" value={bgOpacity} onChange={e => setBgOpacity(+e.target.value)} /></label>}
+            {bg && <label className="field inline">Your drawing<input type="range" min="0" max="1" step="0.05" value={bgOpacity} onChange={e => setBgOpacity(+e.target.value)} /></label>}
             <div className="row2"><button className="btn sm" disabled={!canUndo} onClick={undo}><Icon name="undo" size={14} />Undo</button><button className="btn sm" disabled={!canRedo} onClick={redo}><Icon name="redo" size={14} />Redo</button></div>
           </div>
         </aside>

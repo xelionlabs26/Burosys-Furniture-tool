@@ -322,7 +322,7 @@ a { color: inherit; }
 /* narrow: the phone layout (Nitish, 12 Dec). A slim bar on top, three round buttons on the view, the panel as a
    sheet at the bottom with the tabs under it. Keep the query the same as NARROW in src/device.ts */
 @media (max-width: 899px) and (orientation: portrait), (max-width: 599px) {
-  .toolbar, .coach, .dock-top, .kpis, .dock-foot, .teamcard, .dock-body .lc { display: none; }
+  .toolbar, .coach, .dock-top, .kpis, .dock-foot, .teamcard, .dock-body .lc, .dock-body .not-phone { display: none; }
   .phone-ui { display: contents; }
   .studio.walking .phone-ui { display: none; }
   .phonebar { position: absolute; left: 0; right: 0; top: 0; z-index: 3; height: calc(var(--phone-top) + env(safe-area-inset-top, 0px)); padding: env(safe-area-inset-top, 0px) 12px 0 16px; display: flex; align-items: center; justify-content: space-between; background: linear-gradient(rgba(243, 241, 238, .94) 45%, rgba(243, 241, 238, 0)); pointer-events: none; }
