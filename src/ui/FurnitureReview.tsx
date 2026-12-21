@@ -6,8 +6,10 @@ import { useStore } from '../state/store.ts';
 import { Icon } from './icons.tsx';
 
 const SECTIONS: { id: ReviewSection; title: string; note: string; open: boolean }[] = [
-  { id: 'tight', title: 'Rows tighter than our workstations', open: true,
-    note: 'Our FLEXI workstations give each person 1.2 m (3′11″). These rows are drawn tighter, so they are shown at the drawn size with every seat. Choose FLEXI to use our workstations with fewer seats.' },
+  // a row can be at FLEXI's 1.2 m a person and still not fit it: five a side on a 6 m shared desk needs two and a half
+  // modules (stress test, 21 Dec), so the title says "more seats", not "tighter"
+  { id: 'tight', title: 'Rows with more seats than our workstations fit', open: true,
+    note: 'Our FLEXI workstations give each person 1.2 m (3′11″) and come in pairs, two people a side on a shared desk. These rows have more seats than FLEXI fits in their length, so they are shown at the drawn size with every seat, priced on request. Choose FLEXI to use our workstations with fewer seats.' },
   { id: 'size', title: "Sizes we don't make", open: true,
     note: 'Nothing in our range is close to these sizes. Keep the drawn size (Burosys will suggest a model), use our nearest product, or remove the piece.' },
   { id: 'fits', title: 'Rows that fit our workstations', open: false,

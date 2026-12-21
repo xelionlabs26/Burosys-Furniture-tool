@@ -35,7 +35,7 @@ export interface ImportReport {
   shortRows: { drawn: number; placed: number; sku: string }[];
   /** pieces placed at their drawn size because nothing in the catalogue is close */
   planning: number;
-  /** of those, rows drawn with people closer together than our workstations seat them (all drawn seats kept) */
+  /** of those, rows with more seats than our workstations fit in their length: drawn tighter, or an odd number a side (all drawn seats kept) */
   tight: number;
   bySku: Record<string, number>;
   /** the bill of quantities: each type of furniture drawn, how many, and what was placed for it */

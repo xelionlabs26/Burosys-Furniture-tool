@@ -8,7 +8,7 @@ The client sent a 16-page list of ideas (written by ChatGPT, which could not ope
 |---|---|---|---|
 | 0 | Send the client the catalogue sheet template; ask for the drawing that read badly | Nitish | Template made 21 Dec |
 | 1 | Fix what they saw go wrong on the call | Their drawing, for the reading faults | Started 21 Dec (§1) |
-| 2 | Stress test on five sizes of office, then fix what it finds | Nitish's OK for paid reads | Not started |
+| 2 | Stress test on five sizes of office, then fix what it finds | Nitish's OK for paid reads; real-device tests | Made-up offices done 21 Dec, 4 fixes (§2). Two findings to decide. Real drawings and pictures next |
 | 3 | Catalogue import from the sheet | The filled sheet | Not started |
 | 4 | Change all pieces of one kind at once | — | Not started |
 | 5 | Fewer steps on screen | Nitish's OK on a prototype | Not started |
@@ -41,7 +41,31 @@ Five sizes, from the client's list: 1,200 sq ft with 15 people; 5,000 with 60; 1
 - **Pictures and PDFs** are paid reads: ask Nitish first, 10 plans at most. The accuracy of furniture from pictures has still never been measured (`tools/eval-furniture.mjs --go`).
 - **Nitish tests** on a real iPhone and iPad in Safari. Every check so far was in Chrome.
 
-Result: a table of what passed and what failed, then the fixes.
+### Made-up offices: done 21 Dec
+
+`tools/stress/offices.ts` draws the five offices as DXF (blocks for workstations, cabin desks, meeting tables, a sofa, round café tables, sink, fridge, WC; rooms named on the drawing; columns; windows). `tests/stress.test.ts` reads each one with the app's code on every `npm test`. `tools/stress/run.cjs` opens each in the running app (`npm run dev`) and goes through the whole path: 2D, 3D, the checks, save and reopen, the quotation PDF.
+
+| Office | Rooms | Chairs drawn / placed | Columns | Open to 2D | 3D ready | Triangles a frame | Draw calls | Saved | Layout check | Quotation |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1,550 sq ft, 16 desks | 5 / 5 | 28 / 28 | — | 0.7 s | 18 s | 2.8 M | 862 | 13 KB | clear | ₹6,53,400 + 1 on request, PDF 3 pages |
+| 5,300 sq ft, 60 desks | 8 / 8 | 78 / 78 | 1 / 1 | 0.9 s | 13 s | 5.2 M | 1,169 | 32 KB | clear | ₹13,25,100 + 7 on request |
+| 15,100 sq ft, 144 desks | 11 / 11 | 174 / 174 | 6 / 6 | 1.2 s | 23 s | 19.4 M | 5,487 | 76 KB | 2 seat-beside-door (right) | ₹45,73,600 + 1 on request |
+| 3,400 sq ft, 5 cabins | 10 / 10 | 28 / 28 | — | 0.7 s | 17 s | 3.2 M | 908 | 12 KB | 1 door (right: the drawing has the sofa at the entrance) | ₹9,14,300 + 1 on request |
+| 49,900 sq ft, 450 desks | 34 / 34 | 558 / 558 | 16 / 16 | 1.5 s | 30 s | 36.4 M | 7,074 | 218 KB | clear | ₹89,37,500 + 47 on request |
+
+Everywhere: no script errors, no piece overlapping another or a wall, the reopened design the same as the saved one, the quotation's total equal to the prices added by hand, the PDF's layout page whole. The 3D timings are on a machine with no graphics card (about 1 frame a second for every office), so they compare the offices with each other, not with a laptop.
+
+Found and fixed:
+
+1. A small round café table drawn as a block named "ROUND TABLE" was read as a chair (one chair too many, the table missing). A block named as a table, desk or cabinet is never a chair now.
+2. A meeting table in a wide boardroom whose name is written more than 3.5 m away became a shared desk. The block's own name ("MEETING TABLE", or a cabin word on a desk block) counts too now.
+3. In the 2D editor, names of narrow rooms ran into each other on a large plan. Names and sizes now stay inside the room.
+4. The review panel said "Rows tighter than our workstations" for rows of five a side at exactly 1.2 m a person. It now says "Rows with more seats than our workstations fit".
+
+Found, for Nitish to decide:
+
+- **Workstations priced on request.** FLEXI sharing comes two a side. A cluster of five a side (10 people on a 6 m desk) cannot be made from it, so it is kept at the drawn size with every seat, priced on request. On the 500-seat office that is 450 workstations, and the quotation total (₹89 lakh) leaves them all out. A 1-a-side add-on or 6- and 10-seat modules in the catalogue would fix it (asked of Burosys already). The other way is to place FLEXI with fewer seats than drawn, which the review panel already offers per row.
+- **Heavy 3D models.** A FLEXI sharing desk is 113,000 triangles, a cabin table 112,000, an ECHO chair 27,000. The 500-seat office draws 36 million triangles a frame (shadows and soft shading count the scene more than once). A plain office laptop will turn it slowly. The fix is a lighter copy of each model for big offices and far views (meshoptimizer's simplifier, already installed), and one draw call for all copies of a piece. About two days. Measure on a real laptop first.
 
 ## 3. Catalogue from the client's sheet
 

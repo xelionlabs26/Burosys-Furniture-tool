@@ -40,7 +40,7 @@ function furnitureNote(img: PlanImage, items: Item[], picture = false): string {
   const chairs = r.chairsPlaced, others = items.length - chairs, short = r.shortRows.reduce((a, s) => a + s.drawn - s.placed, 0);
   return `${picture ? 'We read your furniture from the picture too' : 'Your furniture is placed too'}: ${others} desk${others === 1 ? '' : 's'}, tables and storage pieces and ${chairs} chair${chairs === 1 ? '' : 's'}, matched to Burosys products.`
     + (short ? ` Your rows seat ${short} more ${short === 1 ? 'person' : 'people'} than our current workstation sizes fit.` : '')
-    + (r.tight ? ` ${r.tight} row${r.tight === 1 ? ' seats' : 's seat'} people closer together than our workstations (1.2 m (3′11″) a person), so ${r.tight === 1 ? 'it is' : 'they are'} shown at the drawn size with every seat.` : '')
+    + (r.tight ? ` ${r.tight} row${r.tight === 1 ? ' has' : 's have'} more seats than our workstations fit in ${r.tight === 1 ? 'its' : 'their'} length (1.2 m (3′11″) a person, two a side on a shared desk), so ${r.tight === 1 ? 'it is' : 'they are'} shown at the drawn size with every seat.` : '')
     + (r.planning > r.tight ? ` ${r.planning - r.tight}${r.tight ? ' other' : ''} piece${r.planning - r.tight === 1 ? ' is' : 's are'} shown at the drawn size.` : '')
     + (r.planning ? ' Burosys will suggest the closest model.' : '')
     + leftOut(r.left)
