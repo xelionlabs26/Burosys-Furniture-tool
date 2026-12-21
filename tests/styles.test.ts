@@ -72,7 +72,7 @@ test('a look sets every floor, the wall paint and each piece, only in finishes t
   assert.deepEqual(applyStyle({ ...d, profile: { industry: 'legal', website: 'example.com' } }, 'warm-minimal').profile, { industry: 'legal', website: 'example.com', style: 'warm-minimal' });
 });
 
-test('a look with several accents gives each room its own chair fabric; new pieces follow the look', () => {
+test('a look with several accents gives each room its own chair fabric; new pieces follow the style', () => {
   const d = applyStyle(design(), 'creative-colour'), s = STYLE['creative-colour'];
   const seat = (id: string) => d.items.find(i => i.id === id)!.fin.seat;
   const roomNo = (id: string) => d.plan.rooms.findIndex(r => r.id === id);
@@ -82,14 +82,14 @@ test('a look with several accents gives each room its own chair fabric; new piec
   assert.equal(finishAt(d, PRODUCT['echo'], -50, -50).seat, s.seat[0], 'outside every room: the first accent');
   // without a look a new piece comes in its own default finishes
   assert.deepEqual(finishAt(design(), PRODUCT['echo'], 12, 4), Object.fromEntries(Object.entries(PRODUCT['echo'].roles).map(([k, r]) => [k, r.def])));
-  // a part that does not come in the look's finish keeps what it had
+  // a part that does not come in the style's finish keeps what it had
   const marbleOnly = { ...PRODUCT['loop-meeting'], roles: { top: { label: 'Top', options: ['lam-marble'], def: 'lam-marble' } } };
   assert.deepEqual(styleFinish(marbleOnly, STYLE['industrial']), { top: 'lam-marble' });
 });
 
 test('the profile: a line for the quotation, words for the lead, and no website in the saved design', () => {
-  assert.equal(profileLine({ industry: 'technology', style: 'warm-minimal' }), 'A technology team · Warm Minimal look');
-  assert.equal(profileLine({ industry: 'other', style: 'industrial' }), 'Industrial look');
+  assert.equal(profileLine({ industry: 'technology', style: 'warm-minimal' }), 'A technology team · Warm Minimal style');
+  assert.equal(profileLine({ industry: 'other', style: 'industrial' }), 'Industrial style');
   assert.equal(profileLine({ industry: 'legal' }), 'A legal or consulting team'); assert.equal(profileLine(undefined), ''); assert.equal(profileLine({ skipped: true }), '');
   const p = { industry: 'finance', motive: 'growing', website: 'example.com', style: 'corporate-classic', skipped: true };
   assert.deepEqual(aboutOf(p), { industry: 'Finance & banking', motive: 'Growing the team', website: 'example.com', look: 'Corporate Classic' });
@@ -97,7 +97,7 @@ test('the profile: a line for the quotation, words for the lead, and no website 
   // the other answers go to the lead in words, and the team size onto the quotation
   const all = { industry: 'technology', size: '26-50', work: 'hybrid', spaces: ['meeting', 'cabins', 'gone'], when: '1-3', style: 'tech-bold' };
   assert.deepEqual(aboutOf(all), { industry: 'Technology', size: '26–50', work: 'Hybrid, some days from home', spaces: 'Meeting rooms, Private cabins', when: 'In 1–3 months', look: 'Tech Bold' });
-  assert.equal(profileLine(all), 'A technology team of 26–50 · Tech Bold look'); assert.equal(profileLine({ size: '1-10' }), 'A team of 1–10');
+  assert.equal(profileLine(all), 'A technology team of 26–50 · Tech Bold style'); assert.equal(profileLine({ size: '1-10' }), 'A team of 1–10');
   assert.deepEqual(forSaving({ ...design(), profile: all }).profile, { industry: 'technology', style: 'tech-bold' });
   assert.deepEqual(forSaving({ ...design(), profile: p }).profile, { industry: 'finance', motive: 'growing', style: 'corporate-classic' });
   assert.equal('profile' in forSaving({ ...design(), profile: { website: 'example.com', skipped: true } }), false);

@@ -82,7 +82,7 @@ const Summary = z.object({
 });
 /** what the customer said about their team, in words: industry, what is behind the move, team size, how they work, the spaces that matter, when they move, website, the look chosen */
 const About = z.object({ industry: S(60).optional(), motive: S(60).optional(), size: S(30).optional(), work: S(60).optional(), spaces: S(200).optional(), when: S(40).optional(), website: S(120).optional(), look: S(60).optional() });
-const ABOUT: [keyof z.infer<typeof About>, string][] = [['industry', 'Industry'], ['motive', 'Behind the move'], ['size', 'Team size'], ['work', 'How they work'], ['spaces', 'Spaces that matter'], ['when', 'Moving in'], ['website', 'Website'], ['look', 'Look']];
+const ABOUT: [keyof z.infer<typeof About>, string][] = [['industry', 'Industry'], ['motive', 'Behind the move'], ['size', 'Team size'], ['work', 'How they work'], ['spaces', 'Spaces that matter'], ['when', 'Moving in'], ['website', 'Website'], ['look', 'Design style']];
 const Body = z.object({ number: z.string().regex(/^BQ-\d{6}-[A-Z0-9]{4}$/), design: Design, lead: Lead, summary: Summary, about: About.optional() });
 
 // one browser saves a handful of quotations in an hour, not hundreds (per server instance: a first line of defence only)

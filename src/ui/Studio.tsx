@@ -9,6 +9,7 @@ import { RULE_TITLES, explain, fmtLen, openChecks, type RuleId, type Violation }
 import { GLASS_FILMS, PARTITION_TOPS, WALL_KINDS, type GlassFilm, type WallKind } from '../model/types.ts';
 import { useStore, wallsOf, worldOf } from '../state/store.ts';
 import { copiesOf, swapEvery, swapsFor } from '../state/swap.ts';
+import { emptyRooms, layoutLine } from '../state/furnish.ts';
 import { roomAt } from '../model/walls.ts';
 import { NO_SIZE, pieceSize, usedPieces, type PieceSize } from '../quote/used.ts';
 import { Engine, type RuleMark, type WalkState } from '../three/engine.ts';
@@ -124,7 +125,7 @@ function TeamDialog({ onClose }: { onClose: () => void }) {
   return (
     <div className="scrim" role="presentation" onPointerDown={e => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="team card" role="dialog" aria-modal="true" aria-label="About your team">
-        <header><div><h2>About your team</h2><p>A few quick questions, then looks that suit you.</p></div><button className="x" onClick={onClose} aria-label="Close"><Icon name="close" /></button></header>
+        <header><div><h2>About your team</h2><p>A few quick questions, then design styles that suit you.</p></div><button className="x" onClick={onClose} aria-label="Close"><Icon name="close" /></button></header>
         <TeamChat />
         <footer><button className="btn primary" onClick={onClose}>Done</button></footer>
       </div>
@@ -133,6 +134,44 @@ function TeamDialog({ onClose }: { onClose: () => void }) {
 }
 
 /* ───────── right-hand dock ───────── */
+/**
+ * "Furnish this office for me" (step 6 of the 14 Dec plan): shown in the Products tab while some rooms are empty.
+ * One click on a design style furnishes every empty room by our planning guidance, in one undo step.
+ */
+function FurnishCard({ onTeam, onDone }: { onTeam: () => void; onDone: () => void }) {
+  const design = useStore(s => s.design), furnishIn = useStore(s => s.furnishIn);
+  const empty = useMemo(() => emptyRooms(design), [design]);
+  const [open, setOpen] = useState(false), [busy, setBusy] = useState<string | null>(null), [hide, setHide] = useState(false);
+  const profile = design.profile ?? {}, styles = useMemo(() => stylesFor(profile.industry), [profile.industry]);
+  if (!empty.length || hide) return null;
+  const all = !design.items.length, n = empty.length;
+  const go = (id: string) => {
+    setBusy(id);
+    // let the button show "Furnishing…" before the work, which takes a second on a large floor; on a phone the sheet then
+    // folds down so the furnished office is seen
+    setTimeout(() => { furnishIn(id); setBusy(null); setOpen(false); onDone(); }, 30);
+  };
+  return (
+    <section className={'furnishcard' + (open ? ' open' : '')} aria-label="Furnish this office for me">
+      <div className="fc-head">
+        <Icon name="sparkle" size={18} />
+        <div><b>Furnish this office for me</b><span>{all ? `All ${n} rooms` : `${n} empty room${n > 1 ? 's' : ''}`}, laid out by our planning guidance. You can change anything after.</span></div>
+        {!open && <button className="btn sm primary" onClick={() => setOpen(true)}>Choose a style</button>}
+        <button className="x" onClick={() => (open ? setOpen(false) : setHide(true))} aria-label={open ? 'Close' : 'Not now'} title={open ? 'Close' : 'Not now'}><Icon name="close" size={14} /></button>
+      </div>
+      {open && <div className="fc-styles">
+        {[...styles.suited, ...styles.more].map(s => (
+          <button key={s.id} className={'fc-style' + (profile.style === s.id ? ' on' : '')} disabled={!!busy} onClick={() => go(s.id)}>
+            <img src={`${import.meta.env.BASE_URL}styles/${s.id}.webp`} alt="" loading="lazy" />
+            <span><b>{s.name}</b><small>{busy === s.id ? 'Furnishing…' : layoutLine(s.id)}</small></span>
+          </button>
+        ))}
+        <p className="hint">Workstations, cabins, meeting rooms and reception. Toilets, pantries and stores stay empty.{!profile.size && <> <button className="link" onClick={onTeam}>Tell us your team size</button> and we stop there.</>}</p>
+      </div>}
+    </section>
+  );
+}
+
 function Dock({ onQuote, onBoq, onTeam, onReview, full, setFull }: { onQuote: () => void; onBoq: () => void; onTeam: () => void; onReview: () => void; full: boolean; setFull: (f: boolean) => void }) {
   const design = useStore(s => s.design), placing = useStore(s => s.placing), selRoom = useStore(s => s.selRoom), selWall = useStore(s => s.selWall), wallMode = useStore(s => s.wallMode), snap = useStore(s => s.snap), rules = useStore(s => s.rules), cables = useStore(s => s.cables);
   const hasDesks = design.items.some(needsPower);
@@ -212,11 +251,12 @@ function Dock({ onQuote, onBoq, onTeam, onReview, full, setFull }: { onQuote: ()
       <div className="dock-body">
         {tab === 'furnish' && <>
           {!profile.style && !profile.skipped && <div className="teamcard">
-            <div><b>Tell us about your team</b><span>Get looks and colours that suit your industry.</span></div>
+            <div><b>Tell us about your team</b><span>Get design styles and colours that suit your industry.</span></div>
             <button className="btn sm primary" onClick={onTeam}>Start</button>
             <button className="x" onClick={() => a.setProfile({ skipped: true })} aria-label="Not now" title="Not now"><Icon name="close" size={14} /></button>
           </div>}
           <LayoutCheck />
+          <FurnishCard onTeam={onTeam} onDone={() => setFull(false)} />
           <div className={'search' + (finding || q ? ' open' : '')}><Icon name="search" size={16} /><input ref={findBox} placeholder="Search furniture" value={q} onChange={e => setQ(e.target.value)} aria-label="Search furniture" />{(q || finding) && <button onClick={() => { setQ(''); setFinding(false); }} aria-label="Clear search"><Icon name="close" size={14} /></button>}</div>
           {!q && <div className="chips"><button className={'find' + (finding ? ' on' : '')} onClick={() => setFinding(!finding)} aria-label="Search furniture" aria-expanded={finding}><Icon name="search" size={17} /></button>{CATEGORIES.filter(c => PRODUCTS.some(p => p.cat === c.id && !p.hidden)).map(c => <button key={c.id} className={cat === c.id ? 'on' : ''} onClick={() => setCat(c.id)}>{c.label}</button>)}</div>}
           <p className="hint">{placing ? (TOUCH ? `Tap in a room to place ${PRODUCT[placing].name}. Tap its picture again to stop.` : `Click in a room to place ${PRODUCT[placing].name}. R turns it, Esc finishes.`) : `Pick a piece, then ${tap} in a room to place it.`}</p>
@@ -235,10 +275,10 @@ function Dock({ onQuote, onBoq, onTeam, onReview, full, setFull }: { onQuote: ()
         {tab === 'pieces' && <Pieces pics={pics} onWhole={() => lookAt('')} />}
         {tab === 'finishes' && <>
           <section>
-            <h3>Looks</h3>
+            <h3>Design styles</h3>
             <p className="hint">One click sets the floors, wall paint and furniture colours of the whole office. You can still change any of them below.</p>
             <div className="looks small">{[...looks.suited, ...(allLooks ? looks.more : [])].map(s => <LookCard key={s.id} small style={s} on={profile.style === s.id} onPick={() => a.chooseStyle(s.id)} />)}</div>
-            <p className="picked links">{!allLooks && looks.more.length > 0 && <button className="link" onClick={() => setAllLooks(true)}>Show all looks</button>}{!profile.industry && <button className="link" onClick={onTeam}>Suggest looks for my industry</button>}</p>
+            <p className="picked links">{!allLooks && looks.more.length > 0 && <button className="link" onClick={() => setAllLooks(true)}>Show all design styles</button>}{!profile.industry && <button className="link" onClick={onTeam}>Suggest styles for my industry</button>}</p>
           </section>
           <p className="hint">{TOUCH ? 'Tap a floor or a piece in the 3D view, then tap a finish.' : 'Drag a finish onto a floor, a wall or a piece of furniture. Or click a floor or a piece first, then click a finish.'}</p>
           <section>

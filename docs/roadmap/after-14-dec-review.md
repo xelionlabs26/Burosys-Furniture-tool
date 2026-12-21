@@ -12,7 +12,7 @@ The client sent a 16-page list of ideas (written by ChatGPT, which could not ope
 | 3 | Catalogue import from the sheet | The filled sheet | Not started |
 | 4 | Change all pieces of one kind at once | — | Built 21 Dec (§4) |
 | 5 | Fewer steps on screen | Nitish's OK on a prototype | Not started |
-| 6 | "Furnish this office for me" in a design style | — | Not started |
+| 6 | "Furnish this office for me" in a design style | — | Built 21 Dec (§6) |
 | 7 | Tiers and "upgrade the whole office" (roadmap item 13) | The client's tier tags | Not started |
 | 8 | One-day tests: an AI brief, VR on a headset | The client's decisions | Not started |
 | 9 | Final visual UI for phone, tablet and web | Everything above | Last |
@@ -120,16 +120,43 @@ The flow only; the look comes last (step 9).
 
 ## 6. "Furnish this office for me"
 
-- "Looks" are renamed **Design styles**. A style now also says which furniture: the range, how close the rows are, what goes in the reception and the cabins.
-- One click on a style furnishes every empty room, by our own rules. **No AI places or prices furniture.**
-  - Open office: rows of workstations, walkways from the doors, round the columns.
-  - Cabin: a table facing the door, visitor chairs, storage on a wall.
-  - Meeting room: the largest table that fits with its chairs.
-  - Reception: sofas. Pantry: café tables when the catalogue has them. Toilets, stores and service rooms: nothing.
-- A pure function in `src/model/` (`furnishRoom`), tested without the browser. **The test: the result passes our own Layout check with no warnings.**
-- A room that already has furniture is left alone. One undo step.
-- When the team chat knows the team size it stops there, or says "48 fit; you asked for 60".
-- With one range in the catalogue every style places the same desks. They differ once step 3 brings more ranges.
+**Built 21 Dec.**
+
+- "Looks" are now called **Design styles** everywhere the customer reads them: the Finishes tab, the team chat, the toasts, the quotation's line about the team ("Warm Minimal style") and the leads' CSV column ("Design style").
+- A design style also says how the open office is laid out (`LAYOUTS` in `src/state/furnish.ts`): sharing desks or desks facing one way, how many desks stand end to end before a walkway, and extra space between rows on top of the planning guidance.
+
+  | Style | Desks | Group | Rows |
+  |---|---|---|---|
+  | Warm Minimal | sharing | 2 | easy walkways (+0.3 m) |
+  | Corporate Classic | facing one way | 3 | easy walkways (+0.2 m) |
+  | Tech Bold | sharing | 4 | close rows |
+  | Creative Colour | sharing | 3 | wide walkways (+0.4 m) |
+  | Calm Care | sharing | 2 | wide walkways (+0.6 m) |
+  | Industrial | sharing | 3 | close rows |
+
+- The Products tab shows a card "Furnish this office for me" while any room it furnishes is empty. "Choose a style" lists the styles (those that suit the customer's industry first), each with its picture and its layout in a few words. **One click on a style furnishes every empty room and puts the whole office in that style's colours, in one undo step.** On a phone the sheet folds down afterwards so the office is seen.
+- By our own rules, **no AI**: `furnishOffice` in `src/state/furnish.ts` (pure; the store's `furnishIn`).
+  - Open office: rows of workstations, the middle row first, walkways of 1.2 m at the row ends and between groups, every seat 1.07 m from the wall behind it, rows 1.83 m back to back. Clear of doors and columns: each piece is checked against the planning guidance as it is placed (`checkPlacement`), so a spot inside a door's clearance is skipped. Both directions of row and both kinds of desk are tried; the style's kind stays unless the other seats 1.5 times as many (a shallow room fits desks facing one way better).
+  - Cabin: the cabin table, the person facing the door, two visitor chairs across, storage on the wall farthest from the door.
+  - Meeting and conference room: the largest meeting table that fits with all its chairs, in the middle, along the room.
+  - Reception and lounge: a sofa on the wall farthest from the door, a centre table in front, armchairs beside it.
+  - Pantries, toilets, stores, service rooms and corridors stay empty (no café tables in the catalogue yet).
+  - A room that already has furniture is left as it is.
+  - Last, the whole office is put through the Layout check; a piece it would name is taken out with its chairs. **The test (`tests/furnish.test.ts`): the five stress offices, emptied, furnished in every style, give no Layout-check warnings.**
+- **Team size**: when the team chat knows it, the open office stops there (cabins count) and the toast says so: "We stopped at 49 for your team of 26–50; there is room for 353", or "Only 48 fit; your team is 51–100". Without it the card offers "Tell us your team size".
+- Results (desks for people; the drawn layouts of these offices were sparse, so the planner fits more):
+
+  | Office | Warm Minimal | Corporate Classic | Tech Bold | Calm Care | Time |
+  |---|---|---|---|---|---|
+  | 1,550 sq ft | 11 | 11 | 13 | 9 | 0.05 s |
+  | 5,300 sq ft | 95 | 93 | 127 | 83 | 0.2 s |
+  | 15,100 sq ft | 353 | 351 | 473 | 269 | 0.4 s |
+  | 3,400 sq ft (5 cabins) | 25 | 25 | 29 | 25 | 0.15 s |
+  | 49,900 sq ft | 1,218 | 1,154 | 1,526 | 1,046 | 1.6 s |
+
+  In the browser the 15,100 sq ft office takes 1.3 s to furnish and about 2 s more to draw its 479 pieces (dev build, software graphics).
+- With one range in the catalogue every style places the same desks. They differ once step 3 brings more ranges, with no change here: the products are picked from the catalogue by category and size (`pick`).
+- Open: Tech Bold and Industrial fill a floor at about 33 sq ft a person, which is tight for most Indian offices (50–70 sq ft is usual). Ask the client whether the close styles should keep the planning guidance's minimum or add space.
 
 ## 7 to 9
 

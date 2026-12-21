@@ -9,6 +9,7 @@ import { deriveWalls, orphanPartitions, roomAt, withWallKind, withoutWall, type 
 import { TOUCH } from '../device.ts';
 import { cleanDesign, cleanProfile } from './clean.ts';
 import { swapAll, swapDrawn } from './drawn.ts';
+import { furnishOffice, teamCap } from './furnish.ts';
 import { swapEvery, swapPiece } from './swap.ts';
 
 export interface Background { url: string; wPx: number; hPx: number; mPerPx: number; name: string; scaleKnown: boolean }
@@ -93,6 +94,8 @@ interface State {
   swapItem(id: string, sku: string): void;
   /** every copy of `sku`, in the whole office or one room, as product `to`, in one undo step */
   swapAllOf(sku: string, to: string, roomId?: string | null): void;
+  /** "Furnish this office for me": every empty room furnished in a design style, the style's colours on the whole office; one undo step */
+  furnishIn(styleId: string): void;
   removeItem(id: string): void;
   duplicateItem(id: string): void;
   addChairs(id: string, chairSku?: string): void;
@@ -153,7 +156,7 @@ export const useStore = create<State>((set, get) => {
       const s = STYLE[id]; if (!s) return;
       // before there is a plan the look is only noted; the plan opens in it
       if (!get().design.plan.rooms.length) { get().setProfile({ style: id }); return; }
-      edit(d => applyStyle(d, id)); saveProfile(); get().say(`Your office is now in the ${s.name} look. Undo brings the old colours back.`);
+      edit(d => applyStyle(d, id)); saveProfile(); get().say(`Your office is now in the ${s.name} style. Undo brings the old colours back.`);
     },
     openSaved: given => {
       const d = revive(given); if (!d) return false;
@@ -224,6 +227,17 @@ export const useStore = create<State>((set, get) => {
       edit(() => r.design); const sel = get().sel; if (sel && !r.design.items.some(i => i.id === sel)) set({ sel: null });
       const n = r.skipped.length;
       get().say(`Changed ${r.changed} to ${p.name}${r.chairs ? ` with ${r.chairs} chair${r.chairs > 1 ? 's' : ''}` : ''}.${n ? ` ${n} did not fit and ${n > 1 ? 'stay' : 'stays'} as ${from.name}.` : ''}`);
+    },
+    furnishIn: id => {
+      if (!Object.hasOwn(STYLE, id)) return;
+      const s = STYLE[id], d0 = get().design;
+      const team = teamCap(d0.profile?.size), r = furnishOffice(d0, id, worldOf, team ? { cap: team.max } : {});
+      const added = r.design.items.length - d0.items.length;
+      if (!added) { get().say('There is no empty room we can furnish. Clear a room first, or add pieces from the list.'); return; }
+      edit(() => applyStyle(r.design, id)); saveProfile();
+      const n = r.rooms.length, room = r.room ?? r.seats;
+      const fit = !team ? '' : room < team.min ? ` Only ${room} fit; your team is ${team.min}–${team.max}.` : room > r.seats ? ` We stopped at ${r.seats} for your team of ${team.min}–${team.max}; there is room for ${room}.` : '';
+      get().say(`Furnished ${n} room${n === 1 ? '' : 's'} in ${s.name}, with desks for ${r.seats} ${r.seats === 1 ? 'person' : 'people'}.${fit} Undo takes it back.`);
     },
     addItem: (sku, x, z, r) => {
       const id = uid('f'), d0 = get().design;
