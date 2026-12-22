@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PRODUCTS } from '../src/catalog/products.ts';
+import { PRODUCT, PRODUCTS } from '../src/catalog/products.ts';
 import { openCad, readPlanContents, type CatalogItem } from '../src/ingest/cad/index.ts';
 import { uid, type Design, type DrawingBoq, type Item, type Plan } from '../src/model/types.ts';
 import { cleanDesign } from '../src/state/clean.ts';
@@ -16,11 +16,11 @@ const CHAIR = { name: 'CH1', ents: [rect('0', 9.75, 9.75, 10.25, 10.25), line('0
 const ch = (x: number, y: number, rot = 0) => { const r = (rot * Math.PI) / 180, c = Math.cos(r), s = Math.sin(r); return insert(F, 'CH1', x - (10 * c - 10 * s), y - (10 * s + 10 * c), { rot }); };
 
 /** a 20 × 12 m room with a tight row (three people on 2.4 m) and a row FLEXI seats, opened as Start.tsx opens it */
-function opened(): Design {
+function opened(more: string[] = []): Design {
   const cad = openCad(dxf({ header: { $INSUNITS: 6 }, blocks: [CHAIR], ents: [
     rect(W, 0, 0, 20, 12), rect(W, -0.2, -0.2, 20.2, 12.2),
     rect(F, 1, 6, 3.4, 6.6), ch(1.4, 6.95, 180), ch(2.2, 6.95, 180), ch(3.0, 6.95, 180),
-    rect(F, 8, 2, 10.4, 2.6), ch(8.6, 2.95, 180), ch(9.8, 2.95, 180),
+    rect(F, 8, 2, 10.4, 2.6), ch(8.6, 2.95, 180), ch(9.8, 2.95, 180), ...more,
   ] }));
   const a = cad.plans[0], toPlan = (x: number, y: number): [number, number] => [(x - a.x0) * cad.unit, (a.y1 - y) * cad.unit];
   const { furniture: f } = readPlanContents(cad, a, catalog, toPlan);
@@ -97,6 +97,25 @@ test('a saved design keeps its choices, and nothing it should not', () => {
   assert.ok(c.boq!.alts![src].drawn);
   assert.equal(c.boq!.chosen![src], undefined);
   assert.equal(c.items[0].src, undefined);
+});
+
+test('a row with an odd person a side: FLEXI with an end table is one way, the whole row as drawn the other', async () => {
+  const { reviewOf } = await import('../src/quote/review.ts');
+  // five a side on 6 × 1.2 m
+  const d = opened([rect(F, 12, 8, 18, 9.2), ...[12.6, 13.8, 15.0, 16.2, 17.4].flatMap(x => [ch(x, 9.55, 180), ch(x, 7.65, 0)])]);
+  const l = reviewOf(d).lines.find(q => q.seatsDrawn === 10)!;
+  assert.equal(l.section, 'fits');
+  assert.deepEqual(l.options.map(o => [o.choice, o.on, o.seats]), [['drawn', false, 10], ['flexi', true, 10]]);
+  const mix = l.options[1];
+  assert.equal(mix.title, '2 × FLEXI sharing workstation, 4 users + 1 × Table, 1200 × 1200 mm');
+  assert.equal(mix.detail, '10 seats. The end table is at the drawn size, for the odd seat a side. Its price is on request.');
+  // priced: the two workstations and the ten chairs; the end table is the one piece on request
+  assert.equal(mix.price, 2 * PRODUCT['flexi-sharing-4'].price! + 10 * PRODUCT['echo'].price!); assert.equal(mix.request, 1);
+  assert.equal(l.options[0].price, null); assert.equal(l.options[0].request, undefined);
+  // as drawn and back again, exactly as it opened
+  const src = l.srcs[0], drawn = swapDrawn(d, src, 'drawn')!;
+  assert.deepEqual(drawn.items.filter(i => i.src === src).map(i => i.sku).sort(), ['cad-table-6000x1200', ...Array(10).fill('echo')]);
+  assert.deepEqual(pieces(swapDrawn(drawn, src, 'flexi')!), pieces(d));
 });
 
 test('the panel lists each type of drawn piece with its ways, seats and prices', async () => {

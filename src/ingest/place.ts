@@ -164,6 +164,38 @@ export function placeShapes(all: Shape[], seats: Chair[], ctx: PlaceContext): { 
     return [...Array.from({ length: k }, (_, i) => ({ ...main, sku: p.sku, x: c0[0] + along[0] * (i - (k - 1) / 2) * p.w, y: c0[1] + along[1] * (i - (k - 1) / 2) * p.w })), ...chairs];
   };
   const neg = (v: V): V => [-v[0], -v[1]];
+  /**
+   * A row with an odd person a side, at our spacing or wider (five a side on 6 m; Nitish, 22 Dec): our workstations
+   * for the pairs, from one end, and one end piece at the drawn size, priced on request, for the people left over.
+   * Every drawn seat is kept. `sides` are the people along each long side, `per` how many one workstation seats a side.
+   * False when the row is drawn tighter than that: then it stays at the drawn size (the 7 Dec rule).
+   */
+  const mixed = (p: CatalogItem, k: number, per: number, s: Shape, front: V, sides: Chair[][], kind: 'run' | 'sharing'): boolean => {
+    // a workstation at its stated length (FLEXI is 2400 mm for two; its model measures 2406), and the end piece what is
+    // left of the row's length as the bill of quantities states it: 6000 − 2 × 2400 = 1200 mm
+    const N = Math.round(p.w * 20) / 20, rem = (mm(s.w) - mm(k * N)) / 1000, over = Math.max(...sides.map(l => l.length - k * per));
+    if (k < 1 || over < 1 || rem + 0.05 < over * 1.0) return false;
+    const plan = kind === 'run' ? 'desk' : 'table', along = (ch: Chair) => dot(sub(ch.c, s.c), s.a), pt = (x: number): V => [s.c[0] + s.a[0] * x, s.c[1] + s.a[1] * x];
+    const toward = (i: number): V | undefined => kind === 'run' ? neg(front) : undefined;
+    other.drawn = [seed(sized(plan, s), s.c, front, 'desk'), ...sides.flatMap((l, i) => l.map(ch => kept(ch, toward(i))))]; pick = 'flexi';
+    const cs = Array.from({ length: k }, (_, i) => pt(-s.w / 2 + N * (i + 0.5)));
+    for (const c of cs) put(p.sku, c, front, kind);
+    put(generic(plan, { ...s, w: rem }), pt(s.w / 2 - rem / 2), front, 'desk');
+    // the people nearest the first end sit at our workstations, the rest stay at the end piece, moved onto it if need be
+    const lo = s.w / 2 - rem + Math.min(0.35, rem / 2), hi = s.w / 2 - Math.min(0.35, rem / 2);
+    let got = 0, n = 0;
+    sides.forEach((l, i) => {
+      const row = [...l].sort((x, y) => along(x) - along(y)), ours = row.slice(0, k * per); n += row.length;
+      for (const c of cs) got += fill(p, c, front, ours);
+      ours.forEach(ch => done.add(ch));
+      for (const ch of row.slice(k * per)) {
+        const x = along(ch), to = Math.min(hi, Math.max(lo, x)), t = toward(i);
+        done.add(ch); putChair([ch.c[0] + s.a[0] * (to - x), ch.c[1] + s.a[1] * (to - x)], t && dot(t, ch.front) > 0.9 ? t : ch.front, ch); got++;
+      }
+    });
+    if (got < n) report.shortRows.push({ drawn: n, placed: got, sku: p.sku });
+    return true;
+  };
 
   /** place what one drawn shape stands for; returns what it was read as */
   const one = (s: Shape): BoqKind => {
@@ -241,6 +273,7 @@ export function placeShapes(all: Shape[], seats: Chair[], ctx: PlaceContext): { 
       // FLEXI is 1200 × 600 mm per user (Burosys's sheet). A row drawn tighter than our modules seat it keeps every drawn
       // seat on a desk at its drawn size, priced on request, so the count of people matches the drawing
       for (const p of opts) { const per = p.slots!.length, k = Math.min(Math.ceil(n / per), Math.max(Math.floor((s.w + 0.45) / p.w), n >= per ? 1 : 0)); if (k < 1) continue; const score = Math.abs(k * per - n) * 10 + Math.abs(k * p.w - s.w); if (!best || score < best.score) best = { p, k, score }; }
+      if (best && best.k * best.p.slots!.length < n && mixed(best.p, best.k, best.p.slots!.length, s, front, [mine], 'run')) return 'run';
       if (best && best.k * best.p.slots!.length < n) { other.flexi = modules(best.p, best.k, s, front, 'run'); pick = 'drawn'; best = null; report.tight++; }
       else if (best) { other.drawn = [seed(sized('desk', s), s.c, front, 'desk'), ...mine.map(ch => kept(ch, neg(front)))]; pick = 'flexi'; }
       if (best) {
@@ -259,6 +292,7 @@ export function placeShapes(all: Shape[], seats: Chair[], ctx: PlaceContext): { 
       const opts = catalog.filter(p => p.cat === 'workstations' && p.slots?.some(q => q[1] > 0) && p.slots.some(q => q[1] < 0) && Math.abs(p.d - s.d) <= 0.35);
       const p = opts[0], per = p ? p.slots!.length / 2 : 1, k = p ? Math.min(Math.ceil(Math.max(nA, nB) / per), Math.max(Math.floor((s.w + 0.45) / p.w), Math.max(nA, nB) >= per ? 1 : 0)) : 0;
       const fits = !!p && k >= 1 && k * per >= Math.max(nA, nB);
+      if (p && k >= 1 && !fits && mixed(p, k, per, s, front, [s.A, s.B], 'sharing')) return 'sharing';
       if (p && k >= 1 && !fits) { report.tight++; other.flexi = modules(p, k, s, front, 'sharing'); pick = 'drawn'; }
       if (fits) { other.drawn = [seed(sized('table', s), s.c, front, 'desk'), ...[...s.A, ...s.B].map(ch => kept(ch))]; pick = 'flexi'; }
       if (fits) {

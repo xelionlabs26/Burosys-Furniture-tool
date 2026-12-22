@@ -28,7 +28,8 @@ export function boqPlaced(l: BoqLine): string {
   return parts.join(', ');
 }
 export const boqNote = (l: BoqLine) =>
-  l.fit === 'drawn' ? 'Shown at the drawn size. Burosys will suggest the closest model.'
+  l.fit === 'drawn' && (l.kind === 'run' || l.kind === 'sharing') && Object.keys(l.placed).some(k => !k.startsWith('cad-')) ? 'Our workstations, and one end piece at the drawn size for the odd seat. Burosys will suggest the closest model for it.'
+  : l.fit === 'drawn' ? 'Shown at the drawn size. Burosys will suggest the closest model.'
   : l.kind === 'tall' ? 'Left out on purpose: lockers and tall units are not placed or quoted.'
   : l.fit === 'none' ? (l.kind === 'chair' ? 'No place found for these chairs.' : 'Check this one in the drawing.')
   : l.kind === 'chair' && l.qty > (Object.values(l.placed)[0] ?? 0) ? `${l.qty - (Object.values(l.placed)[0] ?? 0)} did not fit at our current workstation sizes.`

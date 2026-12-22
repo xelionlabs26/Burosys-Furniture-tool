@@ -8,7 +8,11 @@ import { BOQ_KINDS, boqSize, boqTotals } from './boq.ts';
  */
 
 export type ReviewSection = 'tight' | 'size' | 'fits';
-export interface ReviewOption { choice: DrawnChoice; title: string; detail: string; seats: number; price: number | null; on: boolean }
+export interface ReviewOption {
+  choice: DrawnChoice; title: string; detail: string; seats: number; price: number | null; on: boolean;
+  /** pieces priced on request in a way that is otherwise priced (the end desk of a row with an odd seat); `price` is then the rest */
+  request?: number;
+}
 export interface ReviewLine {
   key: string; section: ReviewSection; kind: BoqKind; label: string; size: string;
   /** the drawn pieces of this type: a choice applies to all of them */
@@ -29,7 +33,7 @@ const mmOf = (m: number) => Math.round(m * 100) * 10;
 function named(seeds: Seed[]): string {
   const n = new Map<string, number>();
   for (const s of seeds) if (!isChair(s)) n.set(s.sku, (n.get(s.sku) ?? 0) + 1);
-  return [...n].map(([sku, k]) => `${k} × ${sizeOf(sku)?.name ?? sku}`).join(', ');
+  return [...n].map(([sku, k]) => `${k} × ${sizeOf(sku)?.name ?? sku}`).join(' + ');
 }
 /** "800 mm shorter, 20 mm narrower" */
 function differs(pw: number, pd: number, w: number, d: number): string {
@@ -56,9 +60,10 @@ export function reviewOf(d: Design): Review {
         detail: `${drawnSeats ? `${plural(drawnSeats, 'seat')} on a ` : 'A '}${main ? boqSize(l) : ''} ${what} at the drawn size. Price on request.`.replace(/\s+/g, ' ') });
     }
     if (a.flexi) {
-      const n = seats(a.flexi), fewer = drawnSeats - n;
-      options.push({ choice: 'flexi', title: named(a.flexi), seats: n, price: priceOf(a.flexi), on: on('flexi'),
-        detail: `${plural(n, 'seat')}.${fewer > 0 ? ` ${people(fewer)} fewer than your drawing.` : ''}` });
+      // a row with an odd person a side: our workstations and one end piece at the drawn size, which has no price
+      const n = seats(a.flexi), fewer = drawnSeats - n, ours = a.flexi.filter(q => !q.sku.startsWith('cad-')), ends = a.flexi.length - ours.length;
+      options.push({ choice: 'flexi', title: named(a.flexi), seats: n, price: priceOf(ours), on: on('flexi'), ...(ends ? { request: ends } : {}),
+        detail: `${plural(n, 'seat')}.${fewer > 0 ? ` ${people(fewer)} fewer than your drawing.` : ''}${ends ? ` The end ${l.kind === 'run' ? 'desk' : 'table'} is at the drawn size, for the ${l.kind === 'run' ? 'odd seat' : 'odd seat a side'}. Its price is on request.` : ''}` });
     }
     if (a.near) {
       const main = a.near.find(s => !isChair(s)), p = main ? sizeOf(main.sku) : null, k = a.near.filter(s => !isChair(s)).length;

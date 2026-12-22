@@ -106,6 +106,19 @@ test('opening a drawing: our product that fits nowhere is shown at its drawn siz
   assert.deepEqual(openDrawn(items, boq, { height: 2.9, rooms: [], openings: [] }).items, items);
 });
 
+test('the pieces of one drawn row move together when the one at the wall has to stand clear of it', () => {
+  // a row drawn from the left wall's inner face: two FLEXI desks and a 1.2 m end desk, all placed for drawn piece d0
+  const plan = planOf([0, 0, 8, 5]);
+  const row = [piece('flexi-linear-2', 1.2, 2, 0, 'd0'), piece('flexi-linear-2', 3.6, 2, 0, 'd0'), piece('cad-desk-1200x600', 5.4, 2, 0, 'd0'), piece('echo', 5.4, 2.6, Math.PI, 'd0')];
+  const other = piece('lhs-1200', 6, 4.6, Math.PI, 'd1');
+  assert.ok(inWall(plan, row[0]), 'the first desk reaches into the 3D wall, which stands on the room edge');
+  const o = openDrawn([...row, other], { file: 'row.dxf', lines: [], blocks: [] }, plan);
+  const dx = o.items[0].x - row[0].x;
+  assert.ok(dx > 0.02 && dx <= 0.2, `moved ${dx}`);
+  for (const [k, it] of row.entries()) { assert.ok(Math.abs(o.items[k].x - it.x - dx) < 1e-9, `${it.sku} moved with the row`); assert.equal(o.items[k].z, it.z); }
+  assert.deepEqual(o.items[4], other); assert.ok(o.items.every(i => inWall(plan, i) === null));
+});
+
 test('a drawing that does not say its units is trusted when its chairs or doors bear the guess out', () => {
   assert.equal(scaleSure({ unitFrom: 'insunits' }, 0, 0), true);
   assert.equal(scaleSure({ unitFrom: 'guess' }, 0, 0), false);

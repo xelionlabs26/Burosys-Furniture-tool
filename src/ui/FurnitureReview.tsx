@@ -6,14 +6,14 @@ import { useStore } from '../state/store.ts';
 import { Icon } from './icons.tsx';
 
 const SECTIONS: { id: ReviewSection; title: string; note: string; open: boolean }[] = [
-  // a row can be at FLEXI's 1.2 m a person and still not fit it: five a side on a 6 m shared desk needs two and a half
-  // modules (stress test, 21 Dec), so the title says "more seats", not "tighter"
+  // rows drawn tighter than FLEXI's 1.2 m a person. A row at 1.2 m with an odd person a side (five a side on 6 m) is not
+  // here since 22 Dec: it gets FLEXI and one end piece at the drawn size, and is listed under "fits"
   { id: 'tight', title: 'Rows with more seats than our workstations fit', open: true,
     note: 'Our FLEXI workstations give each person 1.2 m (3′11″) and come in pairs, two people a side on a shared desk. These rows have more seats than FLEXI fits in their length, so they are shown at the drawn size with every seat, priced on request. Choose FLEXI to use our workstations with fewer seats.' },
   { id: 'size', title: "Sizes we don't make", open: true,
     note: 'Nothing in our range is close to these sizes, or our nearest product is too large for the room the piece is drawn in. Keep the drawn size (Burosys will suggest a model), use our nearest product, or remove the piece.' },
   { id: 'fits', title: 'Rows that fit our workstations', open: false,
-    note: 'These rows have FLEXI workstations with every drawn seat. You can show them at the drawn size instead.' },
+    note: 'These rows have FLEXI workstations with every drawn seat. FLEXI comes for two people a side, so a row with an odd person a side has one end piece at the drawn size, priced on request. You can show a whole row at the drawn size instead.' },
 ];
 
 /**
@@ -57,7 +57,7 @@ export function FurnitureReview({ onClose, onShow }: { onClose: () => void; onSh
                       <button key={o.choice} role="radio" aria-checked={o.on} className={'rv-opt' + (o.on ? ' on' : '')} onClick={() => !o.on && choose(l, o.choice)}>
                         <i aria-hidden="true">{o.on && <Icon name="check" size={13} />}</i>
                         <span><b>{o.title}</b><small>{o.detail}</small></span>
-                        <em>{o.choice === 'removed' ? '' : o.price == null ? 'On request' : inr(o.price * l.srcs.length) + (l.srcs.length > 1 ? ` for ${l.srcs.length}` : '')}</em>
+                        <em>{o.choice === 'removed' ? '' : o.price == null ? 'On request' : inr(o.price * l.srcs.length) + (l.srcs.length > 1 ? ` for ${l.srcs.length}` : '') + (o.request ? ` + ${o.request * l.srcs.length} on request` : '')}</em>
                       </button>))}
                     </div>
                   </li>))}
