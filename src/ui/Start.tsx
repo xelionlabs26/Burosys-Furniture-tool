@@ -5,7 +5,7 @@ import { withGlass } from '../ingest/cad/glass.ts';
 import { DetectError, detectFurniture, detectPlan, readPlanFile, refineDetection, type PlanChoice, type PlanImage } from '../ingest/files.ts';
 import { furnitureFromAnswer } from '../ingest/imageFurniture.ts';
 import { detectedToPlan, regularize } from '../model/planTools.ts';
-import { fitDrawn } from '../state/drawn.ts';
+import { openDrawn, type Opened } from '../state/drawn.ts';
 import { uid, type DrawingBoq, type Item, type Plan } from '../model/types.ts';
 import { useStore } from '../state/store.ts';
 import { Icon } from './icons.tsx';
@@ -32,8 +32,14 @@ function boqOf(img: PlanImage, picture = false): DrawingBoq | undefined {
   const choices = Object.keys(f.alts).length ? { alts: f.alts, chosen: { ...r.chosen } } : {};
   return { file: img.bg.name, lines: r.boq, blocks: r.blocks, ...(picture ? { from: 'picture' as const } : {}), ...choices };
 }
-/** the drawn furniture, inside the rooms and standing clear of the 3D walls */
-const fitted = (items: Item[], plan: Plan) => fitDrawn(items, plan);
+/** "2 pieces are shown at the drawn size: our product is larger than the room allows. We left out 6 pieces drawn outside the rooms." */
+function fitNote(f: Opened): string {
+  const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
+  return (f.resized ? ` ${n(f.resized, 'piece is', 'pieces are')} shown at the drawn size, because our product is larger than the room allows: the review of your furniture offers our product again.` : '')
+    + (f.moved ? ` ${n(f.moved, 'piece was', 'pieces were')} moved a little to stand clear of the walls.` : '')
+    + (f.left ? ` We left out ${n(f.left, 'piece', 'pieces')} drawn outside the rooms.` : '')
+    + (f.stuck + f.tight ? ` ${n(f.stuck + f.tight, 'piece has', 'pieces have')} no room to stand clear where ${f.stuck + f.tight === 1 ? 'it is' : 'they are'} drawn: check ${f.stuck + f.tight === 1 ? 'it' : 'them'} in 3D.` : '');
+}
 /** one plain sentence about what was found in the drawing; `picture` when the AI reader read it from a picture */
 function furnitureNote(img: PlanImage, items: Item[], picture = false): string {
   const r = img.furniture?.report; if (!r || !items.length) return '';
@@ -87,8 +93,10 @@ export function Start() {
         const plan = withGlass(typeByFurniture(nameRooms(regularize(img.cadPlan, 0.18, false), img.labels ?? []), img.furniture?.report.boq ?? []), img.cadGlass ?? []);
         const doors = plan.openings.filter(o => o.kind === 'door' || o.kind === 'glassdoor').length;
         const shell = img.cadShell ? 'Your drawing shows no outer walls, so we drew a boundary round it: check the outer walls.' : '';
-        const note = `Found ${plan.rooms.length} room${plan.rooms.length === 1 ? '' : 's'} and ${doors} door${doors === 1 ? '' : 's'} in your CAD file, to scale. ${shell} ${about} Compare it with your drawing underneath and fix anything that differs.`.replace(/\s+/g, ' ').trim();
-        open(() => startPlan(plan, img.bg, note, fitted(items, plan), boq));
+        // nothing opens standing in a wall: moved, turned, shown at its drawn size, or left out when it is drawn outside the rooms
+        const fit = openDrawn(items, boq, plan, img.furniture?.spare);
+        const note = `Found ${plan.rooms.length} room${plan.rooms.length === 1 ? '' : 's'} and ${doors} door${doors === 1 ? '' : 's'} in your CAD file, to scale. ${shell} ${about}${fitNote(fit)} Compare it with your drawing underneath and fix anything that differs.`.replace(/\s+/g, ' ').trim();
+        open(() => startPlan(plan, img.bg, note, fit.items, fit.boq));
         return;
       }
       // a picture or PDF: the furniture is read by a second call, side by side with the rooms
@@ -115,8 +123,9 @@ export function Start() {
             if (!placed.length) said = 'We found no furniture drawn on your plan. Add it from the catalogue in 3D.';
           } else said = 'We could not read the furniture this time, so the rooms are empty. Add furniture from the catalogue in 3D.';
         }
-        const note = `Found ${plan.rooms.length} room${plan.rooms.length === 1 ? '' : 's'} and ${plan.openings.length} opening${plan.openings.length === 1 ? '' : 's'}. ${scale} ${det.notes.length > 180 ? det.notes.slice(0, 177).trimEnd() + '…' : det.notes} ${said} Compare it with your drawing underneath and fix anything that differs.`.replace(/\s+/g, ' ').trim();
-        open(() => startPlan(plan, { ...img.bg, mPerPx: widthM / img.bg.wPx, scaleKnown: known }, note, fitted(placed, plan), counted));
+        const fit = openDrawn(placed, counted, plan, img.furniture?.spare);
+        const note = `Found ${plan.rooms.length} room${plan.rooms.length === 1 ? '' : 's'} and ${plan.openings.length} opening${plan.openings.length === 1 ? '' : 's'}. ${scale} ${det.notes.length > 180 ? det.notes.slice(0, 177).trimEnd() + '…' : det.notes} ${said}${fitNote(fit)} Compare it with your drawing underneath and fix anything that differs.`.replace(/\s+/g, ' ').trim();
+        open(() => startPlan(plan, { ...img.bg, mPerPx: widthM / img.bg.wPx, scaleKnown: known }, note, fit.items, fit.boq));
       } catch (e) {
         if (e instanceof DetectError && e.code === 'not-a-plan') { setPhase({ k: 'error', text: e.message }); return; }
         const why = e instanceof DetectError ? e.message : 'The plan could not be read automatically.';

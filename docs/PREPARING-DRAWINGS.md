@@ -7,7 +7,7 @@ The planner reads **DWG** (saved as AutoCAD 2018 or older) and **DXF**. Nothing 
 ## Before you upload
 
 1. **One floor in the file.** Delete or move away elevations, sections, details and other floors. When a file holds several plans, the planner asks which one to open.
-2. **Set the drawing units.** Type `UNITS` in AutoCAD and set "Insertion scale" to millimetres (or the unit the plan is drawn in). With no unit in the file, the planner judges the scale from the size of the drawing.
+2. **Set the drawing units.** Type `UNITS` in AutoCAD and set "Insertion scale" to millimetres (or the unit the plan is drawn in). With no unit in the file, the planner judges the scale from the size of the drawing and checks it against the chairs and doors drawn in it.
 3. **Walls on a wall layer.** Only lines on wall layers make rooms. The layer name must hold a word such as `WALL`, `PARTITION`, `BRICK`, `COLUMN`, `GLASS` or `WINDOW`. Examples: `A-WALL`, `WALL-NEW`, `GLASS PARTITION`.
 4. **Walls must meet.** A room is a space closed by walls and doors. A gap of up to 1.1 m with no door in it is read as an open doorway; a wider gap joins the two rooms into one.
 5. **Doors on a door layer**, drawn in their openings with the swing. The layer name must hold `DOOR`.

@@ -25,6 +25,13 @@ export interface CadDrawing {
 export type { Classes } from './classify.ts';
 
 /**
+ * Whether the drawing's scale can be relied on. It says its units; or, when it does not, the guess (millimetres,
+ * centimetres or metres, by the width of the line work) is borne out by what is drawn: chairs the size of chairs, or
+ * doors the width of doors. At ten times the size, or a tenth, neither would have been found.
+ */
+export const scaleSure = (cad: Pick<CadDrawing, 'unitFrom'>, chairs: number, doors: number): boolean => cad.unitFrom !== 'guess' || chairs >= 3 || doors >= 3;
+
+/**
  * What every line and every block of the drawing is. A block's name says most ("WC", "bc chairs"),
  * as long as the block is the size of an object: a block the size of a floor is a drawing in itself
  * and its lines go by their own layers. Then the line's layer; then the layer the block stands on.
@@ -119,7 +126,8 @@ export function strokesOf(cad: CadDrawing, area: Box): Stroke[] {
 /** a piece of furniture on the plan: metres, x right, z down, r as in Item */
 export interface FurnitureDraft { sku: string; x: number; z: number; r: number; src?: string }
 /** `alts`: the ways each drawn piece can be furnished, in plan coordinates (the review panel) */
-export interface CadFurniture { items: FurnitureDraft[]; report: ImportReport; alts: Record<string, DrawnAlts> }
+/** `spare`: for a piece matched straight to a product, that product and the piece at its drawn size (see `ImportReport.spare`) */
+export interface CadFurniture { items: FurnitureDraft[]; report: ImportReport; alts: Record<string, DrawnAlts>; spare?: Record<string, DrawnAlts> }
 /**
  * Where everything drawn as furniture stands, placed or not (lockers are listed and left out), in plan metres:
  * what the room reader needs to know that a room is in use.
@@ -146,7 +154,7 @@ export function readPlanContents(cad: CadDrawing, area: Box, catalog: CatalogIte
   const labels = cad.flat.texts
     .filter(t => t.at[0] >= area.x0 && t.at[0] <= area.x1 && t.at[1] >= area.y0 && t.at[1] <= area.y1 && /[a-z]{3}/i.test(t.text) && !NOT_WALLS.test(t.layer.replace(/text|txt|anno/gi, '')))
     .map(t => { const [x, z] = toPlan(t.at[0], t.at[1]); return { text: t.text, x, z }; });
-  return { furniture: { items, report, alts: altsIn(report.alts, conv) }, labels };
+  return { furniture: { items, report, alts: altsIn(report.alts, conv), spare: altsIn(report.spare, conv) }, labels };
 }
 
 const DOOR = /door|^d-?\d{3,4}$|^dr-?\d/i;

@@ -45,6 +45,11 @@ export interface ImportReport {
   /** for drawn pieces that can be furnished more than one way: each way, and the one placed */
   alts: Record<string, Alts>;
   chosen: Record<string, Choice>;
+  /**
+   * for a piece matched straight to a product: that product (`near`) and the piece at its drawn size (`drawn`). Kept apart
+   * from `alts`, so the review panel does not list it, and used when our product does not fit the room it is drawn in
+   */
+  spare: Record<string, Alts>;
   /** decor drawn on the plan and left out on purpose: it is not furniture, so it is never placed or quoted */
   left?: { rugs: number; plants: number; decor: number };
 }
@@ -105,7 +110,7 @@ export interface PlaceContext {
 
 /** catalogue pieces for the shapes found in a drawing; `seats` are all the chairs, seated at a shape or not */
 export function placeShapes(all: Shape[], seats: Chair[], ctx: PlaceContext): { placed: Placed[]; report: ImportReport } {
-  const placed: Placed[] = [], report: ImportReport = { chairsDrawn: seats.length, chairsPlaced: 0, shapes: 0, skipped: 0, shortRows: [], planning: 0, tight: 0, bySku: {}, boq: [], blocks: ctx.blocks ?? [], alts: {}, chosen: {} };
+  const placed: Placed[] = [], report: ImportReport = { chairsDrawn: seats.length, chairsPlaced: 0, shapes: 0, skipped: 0, shortRows: [], planning: 0, tight: 0, bySku: {}, boq: [], blocks: ctx.blocks ?? [], alts: {}, chosen: {}, spare: {} };
   /** the drawn piece being placed, and what else it could be (set while placing it) */
   let cur = '', pick: Choice | null = null, other: Alts = {};
   const seed = (sku: string, c: V, front: V, kind: PieceKind): Placed => ({ sku, x: c[0], y: c[1], front: Math.atan2(front[1], front[0]), kind, src: cur });
@@ -278,6 +283,7 @@ export function placeShapes(all: Shape[], seats: Chair[], ctx: PlaceContext): { 
   all.forEach((s, i) => {
     const from = placed.length, planning = report.planning, drawn = [...s.A, ...s.B, ...s.E];
     cur = `d${i}`; pick = null; other = {}; for (const ch of drawn) srcOf.set(ch, cur);
+    const seated = new Set(sat);
     const kind = one(s), made = placed.slice(from), skus = made.filter(p => p.kind !== 'chair').map(p => p.sku);
     // a piece at its drawn size can also be the nearest product of its kind, or nothing
     if (!pick && report.planning > planning) pick = 'drawn';
@@ -285,6 +291,12 @@ export function placeShapes(all: Shape[], seats: Chair[], ctx: PlaceContext): { 
       const main = made.find(p => p.kind !== 'chair');
       if (pick === 'drawn' && !other.flexi && main) { const near = nearOf(kind, s, main, made.filter(p => p.kind === 'chair')); if (near) other.near = near; }
       report.alts[cur] = { ...other, [pick]: made }; report.chosen[cur] = pick;
+    } else if (skus.length && skus.every(k => !k.startsWith('cad-'))) {
+      // matched straight to a product: how the piece would stand at its drawn size, with its chairs where they are drawn
+      const main = made.find(p => p.kind !== 'chair')!, tall = (catalog.find(q => q.sku === main.sku)?.h ?? 0) >= 1.8;
+      const sku = kind === 'round' ? `cad-round-${mm(s.w)}` : kind === 'storage' ? sized('store', s, tall ? '-full' : '-low') : kind === 'cabin' || kind === 'run' || kind === 'desk' ? sized('desk', s)
+        : kind === 'meeting' || kind === 'sharing' || kind === 'table' ? sized('table', s) : kind === 'counter' ? sized('counter', s) : '';
+      if (sku) report.spare[cur] = { near: made, drawn: [{ ...main, sku, x: s.c[0], y: s.c[1] }, ...drawn.filter(ch => sat.has(ch) && !seated.has(ch)).map(ch => kept(ch))] };
     }
     const fit: BoqLine['fit'] = !skus.length ? 'none' : report.planning > planning ? 'drawn' : 'match', w = mm(s.w), d = mm(s.round ? s.w : s.d);
     // one line per type: same reading, size, block, people and products

@@ -30,6 +30,13 @@ What was said on the call, and what we found:
 - **Phone: the tabs looked like a menu and its sub-menu.** In the View tab the Walls buttons (Cut-away, All up, All down) sat as a second row of buttons above the tab bar. **Fixed 21 Dec:** on a phone the walls are only in More, where they already were.
 - **"What should we do to a drawing before uploading it?"** Written 21 Dec: [`docs/PREPARING-DRAWINGS.md`](../PREPARING-DRAWINGS.md).
 
+- **Furniture through the walls and past the outer wall** (Nitish's screenshot of a client drawing, 22 Dec). Two causes, both fixed 22 Dec:
+  1. The drawing did not say its units, so we did not trust its walls and took the rooms from the AI reader's picture, while the furniture came from the CAD file at exact positions. The two did not line up. Now a guessed unit is trusted when the drawing's chairs and doors come out at real sizes (`scaleSure`), and this drawing opens with its own 38 rooms.
+  2. Furniture was placed where it was drawn and never checked. Our product can be larger than the drawn piece (a 1500 × 700 mm cabin desk became the 1800 × 1820 mm LOOP cabin table), and a drawing can hold furniture beside the plan. Now every piece is checked as the plan opens (`openDrawn`, `settle`): moved to the nearest clear spot in its room, turned if need be, shown at its drawn size when our product cannot fit, left out when it is drawn outside every room.
+
+  Measured on the six client drawings we hold (1,283 pieces): pieces in a wall or outside the rooms went from 42, plus every piece of the sixth drawing, to 0. Our products more than 10 cm deep in another piece went from 28 to 0. Cost: 11 pieces are now shown at the drawn size instead of as our product, and 8 pieces drawn outside the rooms are left out.
+- **Open on that drawing:** its 115 workstations are drawn as plain rectangles with no chairs, so they are read as tables at the drawn size, priced on request, not as FLEXI. Not fixed yet.
+
 When their drawing arrives: keep it in `samples/`, reproduce each fault, and give each fix a test on a made-up drawing that has the same fault.
 
 ## 2. Stress test

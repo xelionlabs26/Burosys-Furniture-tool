@@ -11,7 +11,7 @@ const SECTIONS: { id: ReviewSection; title: string; note: string; open: boolean 
   { id: 'tight', title: 'Rows with more seats than our workstations fit', open: true,
     note: 'Our FLEXI workstations give each person 1.2 m (3′11″) and come in pairs, two people a side on a shared desk. These rows have more seats than FLEXI fits in their length, so they are shown at the drawn size with every seat, priced on request. Choose FLEXI to use our workstations with fewer seats.' },
   { id: 'size', title: "Sizes we don't make", open: true,
-    note: 'Nothing in our range is close to these sizes. Keep the drawn size (Burosys will suggest a model), use our nearest product, or remove the piece.' },
+    note: 'Nothing in our range is close to these sizes, or our nearest product is too large for the room the piece is drawn in. Keep the drawn size (Burosys will suggest a model), use our nearest product, or remove the piece.' },
   { id: 'fits', title: 'Rows that fit our workstations', open: false,
     note: 'These rows have FLEXI workstations with every drawn seat. You can show them at the drawn size instead.' },
 ];
