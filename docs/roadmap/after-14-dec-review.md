@@ -11,7 +11,7 @@ The client sent a 16-page list of ideas (written by ChatGPT, which could not ope
 | 2 | Stress test on five sizes of office, then fix what it finds | Nitish's OK for paid reads; real-device tests | Made-up offices done 21 Dec, 4 fixes (§2). Two findings to decide. Real drawings and pictures next |
 | 3 | Catalogue import from the sheet | The filled sheet | Not started |
 | 4 | Change all pieces of one kind at once | — | Built 21 Dec (§4) |
-| 5 | Fewer steps on screen | Nitish's OK on a prototype | Not started |
+| 5 | Fewer steps on screen | Nitish's OK on a prototype | Prototype with Nitish, 22 Dec (§5) |
 | 6 | "Furnish this office for me" in a design style | — | Built 21 Dec (§6) |
 | 7 | Tiers and "upgrade the whole office" (roadmap item 13) | The client's tier tags | Not started |
 | 8 | One-day tests: an AI brief, VR on a headset | The client's decisions | Not started |
@@ -117,6 +117,14 @@ The flow only; the look comes last (step 9).
 - One clear next action on the view: "Furnish this office for me" when the plan is empty; "Change all" or "Upgrade" when it is furnished.
 - Go through every control on the screen and list what can go.
 - **A prototype first**, as with the phone layout. Nitish approves before it is built.
+
+**Prototype made 22 Dec** (a clickable page beside today's screens; nothing in the app has changed). What it proposes:
+
+- A CAD drawing that reads cleanly opens straight in 3D with a note of what was read ("8 rooms, 8 doors and 90 pieces, to scale") and a link to the 2D plan. A drawing with no outer walls, and every picture or PDF, still opens in 2D. File to quotation goes from 4 clicks to 3; with nothing drawn and "Furnish it for me", from 6 to 5.
+- One next step on the view, as a bar between the toolbar and the panel (on a phone, above the products): "7 pieces priced on request: Review them" for a drawing; "This office is empty: Furnish it for me" for an empty plan; after furnishing, what was done and "Try another style".
+- Off the screen, still one click away: New plan and the team card (a ⋯ menu), the Layout check bar when all is clear, the "Pick a piece" hint after the first piece, the three number boxes (one line), the Whole office button (first in the room list), the drawing's review and bill of quantities (top of the BOQ tab, not under the total on every tab), and the View tab's copies of Cut-away and Edit floor plan.
+- Counted on today's screens with a 60-desk CAD office: 21 controls on the 2D screen, 31 on the 3D screen's first tab.
+- To decide: "Try another style" takes back only what "Furnish it for me" placed, then furnishes again.
 
 ## 6. "Furnish this office for me"
 
