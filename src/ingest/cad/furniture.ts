@@ -147,9 +147,9 @@ export function findFurniture(model: CadModel, flat: Flat, area: Box, u: number,
       inner.push({ c: back([(g[0] + g[2]) / 2, (g[1] + g[3]) / 2]), w: g[2] - g[0], d: g[3] - g[1], name: `${r.name} (seat)`, ex: f.ex, ey: f.ey, front: f.ey });
       cur.forEach((l, k) => { if (root(k) === t) member.add(l); });
     }
-    if (!inner.length) return null;
     // what is left is the desk: closed rectangles, rectangles made of single lines, L shapes, circles
-    const line = rest.filter(l => !member.has(l)), rcs: Rc[] = [], rounds: Shape[] = [], hs: Rc[] = [], vs: Rc[] = [];
+    let line = rest.filter(l => !member.has(l));
+    const rcs: Rc[] = [], rounds: Shape[] = [], hs: Rc[] = [], vs: Rc[] = [];
     let ret: Rc | null = null;
     for (const l of line) {
       if (l.src.type === 'CIRCLE') { const rad = l.src.r! * u; if (rad >= 0.3 && rad <= 1.3) rounds.push({ c: (() => { const q = boxL(l); return back([(q[0] + q[2]) / 2, (q[1] + q[3]) / 2]); })(), w: rad * 2, d: rad * 2, a: [1, 0], b: [0, 1], round: true, fromBlock: r.name, A: [], B: [], E: [] }); continue; }
@@ -174,6 +174,34 @@ export function findFurniture(model: CadModel, flat: Flat, area: Box, u: number,
       return wx >= wy ? { c, w: wx, d: wy, a: f.ex, b: f.ey, fromBlock: r.name, A: [], B: [], E: [] } : { c, w: wy, d: wx, a: f.ey, b: [-f.ex[0], -f.ex[1]], fromBlock: r.name, A: [], B: [], E: [] };
     };
     const big = rcs.filter(q => Math.min(q[2] - q[0], q[3] - q[1]) >= 0.25 && Math.max(q[2] - q[0], q[3] - q[1]) >= 0.6);
+    /*
+     * A chair drawn with no curve to tell it by: its rounded back and arms are dozens of short straight lines
+     * (what AutoCAD leaves of a curve when a block is exploded or brought in from another program). Short and
+     * slanting line work that keeps together, is the size of a chair and stands off the desk is a chair.
+     * A keyboard or a screen drawn on the desk is not, and neither is a pedestal: its sides are long and square.
+     */
+    if (classOf(r.name) !== 'seat' && !LOUNGE.test(plainName(r.name))) {
+      const slant = (p: V, q: V) => { const dx = Math.abs(p[0] - q[0]), dy = Math.abs(p[1] - q[1]); return Math.min(dx, dy) > Math.max(dx, dy) * 0.09; };
+      const bits = line.map(l => {
+        if (l.src.type === 'CIRCLE' || l.pts.length < 2) return null;
+        const pts = l.pts.map(L), bx = boxL(l); if (Math.max(bx[2] - bx[0], bx[3] - bx[1]) > 1.0) return null;
+        let n = 0, off = curved(l) ? 1 : 0;
+        if (!curved(l)) for (let k = 0; k < pts.length - 1 + (l.closed ? 1 : 0); k++) { const p = pts[k], q = pts[(k + 1) % pts.length], s = slant(p, q); if (!s && len(sub(p, q)) >= 0.25) return null; n++; if (s) off++; }
+        return { l, bx, n: Math.max(n, 1), off };
+      }).filter(Boolean as unknown as <T>(x: T | null) => x is T).sort((p, q) => p.bx[0] - q.bx[0]);
+      const up = bits.map((_, k) => k), head = (k: number): number => up[k] === k ? k : (up[k] = head(up[k]));
+      for (let p = 0; p < bits.length; p++) for (let q = p + 1; q < bits.length && bits[q].bx[0] <= bits[p].bx[2] + 0.06; q++) if (bits[p].bx[1] <= bits[q].bx[3] + 0.06 && bits[q].bx[1] <= bits[p].bx[3] + 0.06) up[head(p)] = head(q);
+      const sets = new Map<number, { g: Rc; n: number; off: number }>();
+      bits.forEach((b, k) => { const t = head(k), g = sets.get(t); if (!g) sets.set(t, { g: [...b.bx] as Rc, n: b.n, off: b.off }); else { g.g[0] = Math.min(g.g[0], b.bx[0]); g.g[1] = Math.min(g.g[1], b.bx[1]); g.g[2] = Math.max(g.g[2], b.bx[2]); g.g[3] = Math.max(g.g[3], b.bx[3]); g.n += b.n; g.off += b.off; } });
+      for (const [t, { g, n, off }] of sets) {
+        const c: V = [(g[0] + g[2]) / 2, (g[1] + g[3]) / 2];
+        if (n < 8 || off < 4 || !chairSized(g[2] - g[0], g[3] - g[1]) || big.some(q => c[0] > q[0] + 0.05 && c[0] < q[2] - 0.05 && c[1] > q[1] + 0.05 && c[1] < q[3] - 0.05)) continue;
+        inner.push({ c: back(c), w: g[2] - g[0], d: g[3] - g[1], name: `${r.name} (seat)`, ex: f.ex, ey: f.ey, front: f.ey });
+        bits.forEach((b, k) => { if (head(k) === t) member.add(b.l); });
+      }
+      line = line.filter(l => !member.has(l));
+    }
+    if (!inner.length) return null;
     if (!big.length) {
       if (rounds.length) return { chairs: inner, shapes: rounds };
       // a table drawn some other way: the outline of everything that is not a chair
