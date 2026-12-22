@@ -108,5 +108,5 @@ export function furnitureFromAnswer(ans: FurnitureAnswer, plan: Plan, imgW: numb
   // y up to z down: a product's front (+z) at angle a with y up is r = a + 90°, as for CAD
   const conv = (p: Placed) => { const r = p.front + Math.PI / 2; return { sku: p.sku, x: p.x, z: -p.y, r: Math.atan2(Math.sin(r), Math.cos(r)) }; };
   const items = placed.map(p => ({ ...conv(p), ...(p.src ? { src: p.src } : {}) }));
-  return { items, report, alts: altsIn(report.alts, conv) };
+  return { items, report, alts: altsIn(report.alts, conv), spare: altsIn(report.spare, conv) };
 }

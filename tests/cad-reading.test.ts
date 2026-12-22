@@ -123,6 +123,27 @@ test('a workstation block holds a desk and its chair: desks drawn end to end are
   assert.ok(Object.values(report.alts).some(a => a.drawn?.some(p => p.sku === 'cad-desk-5400x750')));
 });
 
+test('a chair drawn inside a workstation block as short straight lines, with no curve, is still a chair', () => {
+  // what AutoCAD leaves of a chair when its curves are turned into lines: an oval of 20 short lines, 520 × 380 mm
+  const oval = (cx: number, cy: number, rx = 0.26, ry = 0.19, n = 20) => Array.from({ length: n }, (_, k) => {
+    const p = (k / n) * 2 * Math.PI, q = ((k + 1) / n) * 2 * Math.PI;
+    return line('0', cx + rx * Math.cos(p), cy + ry * Math.sin(p), cx + rx * Math.cos(q), cy + ry * Math.sin(q));
+  });
+  // a desk 1200 × 600 mm with the chair in front of it; the block's name says nothing
+  const ws = { name: 'A$C8A9D', ents: [rect('0', 0, 0.39, 1.2, 0.99), ...oval(0.6, 0.2)] };
+  const row = office([0, 1, 2, 3].map(k => insert(F, 'A$C8A9D', 2 + 1.2 * k, 3)), [CHAIR, ws]).furniture;
+  assert.equal(row.report.chairsDrawn, 4); assert.equal(row.report.chairsPlaced, 4);
+  assert.deepEqual(skus(row.items), ['echo', 'echo', 'echo', 'echo', 'flexi-linear-2', 'flexi-linear-2'], 'four desks end to end with four people: two FLEXI desks of two');
+  const l = row.report.boq.find(q => q.kind === 'run')!; assert.equal(l.w, 4800); assert.equal(l.d, 600); assert.equal(l.seats, 4);
+  // the same line work on the desk is a screen and a keyboard, not a person; a pedestal beside the desk is square and long-sided
+  const pc = { name: 'A$C11', ents: [rect('0', 0, 0, 1.6, 0.8), ...oval(0.8, 0.4)] };
+  const ped = { name: 'A$C12', ents: [rect('0', 0, 0.5, 1.6, 1.3), line('0', 0.1, 0, 0.5, 0), line('0', 0.5, 0, 0.5, 0.5), line('0', 0.1, 0.5, 0.1, 0), line('0', 0.1, 0.25, 0.5, 0.25)] };
+  for (const b of [pc, ped]) {
+    const one = office([insert(F, b.name, 3, 3)], [CHAIR, b]).furniture;
+    assert.equal(one.report.chairsDrawn, 0, b.name); assert.ok(one.items.every(i => i.sku !== 'echo'), b.name);
+  }
+});
+
 test('a block with chair blocks inside it gives its chairs: a round table with three', () => {
   const set = { name: 'DISC TABLE', ents: [circle('0', 0, 0, 0.5), insert('0', 'CH1', -10, -10.85), insert('0', 'CH1', -10 + 0.74, -10 + 0.42, { rot: 0 }), insert('0', 'CH1', -10 - 0.74, -10 + 0.42)] };
   const { furniture: { items, report } } = office([insert(F, 'DISC TABLE', 5, 5)], [CHAIR, set]);

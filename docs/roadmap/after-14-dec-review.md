@@ -11,7 +11,7 @@ The client sent a 16-page list of ideas (written by ChatGPT, which could not ope
 | 2 | Stress test on five sizes of office, then fix what it finds | Nitish's OK for paid reads; real-device tests | Made-up offices done 21 Dec, 4 fixes (§2). Two findings to decide. Real drawings and pictures next |
 | 3 | Catalogue import from the sheet | The filled sheet | Not started |
 | 4 | Change all pieces of one kind at once | — | Built 21 Dec (§4) |
-| 5 | Fewer steps on screen | Nitish's OK on a prototype | Not started |
+| 5 | Fewer steps on screen | Nitish's OK on a prototype | Prototype with Nitish, 22 Dec (§5) |
 | 6 | "Furnish this office for me" in a design style | — | Built 21 Dec (§6) |
 | 7 | Tiers and "upgrade the whole office" (roadmap item 13) | The client's tier tags | Not started |
 | 8 | One-day tests: an AI brief, VR on a headset | The client's decisions | Not started |
@@ -29,6 +29,15 @@ What was said on the call, and what we found:
 - **Ceiling at 4.5 m, "not captured properly".** Not reproduced: on the demo office and at 4.5 m the pieces, walls and counts are the same as at 2.9 m. Check again on their drawing.
 - **Phone: the tabs looked like a menu and its sub-menu.** In the View tab the Walls buttons (Cut-away, All up, All down) sat as a second row of buttons above the tab bar. **Fixed 21 Dec:** on a phone the walls are only in More, where they already were.
 - **"What should we do to a drawing before uploading it?"** Written 21 Dec: [`docs/PREPARING-DRAWINGS.md`](../PREPARING-DRAWINGS.md).
+
+- **Furniture through the walls and past the outer wall** (Nitish's screenshot of a client drawing, 22 Dec). Two causes, both fixed 22 Dec:
+  1. The drawing did not say its units, so we did not trust its walls and took the rooms from the AI reader's picture, while the furniture came from the CAD file at exact positions. The two did not line up. Now a guessed unit is trusted when the drawing's chairs and doors come out at real sizes (`scaleSure`), and this drawing opens with its own 38 rooms.
+  2. Furniture was placed where it was drawn and never checked. Our product can be larger than the drawn piece (a 1500 × 700 mm cabin desk became the 1800 × 1820 mm LOOP cabin table), and a drawing can hold furniture beside the plan. Now every piece is checked as the plan opens (`openDrawn`, `settle`): moved to the nearest clear spot in its room, turned if need be, shown at its drawn size when our product cannot fit, left out when it is drawn outside every room.
+
+  Measured on the six client drawings we hold (1,283 pieces): pieces in a wall or outside the rooms went from 42, plus every piece of the sixth drawing, to 0. Our products more than 10 cm deep in another piece went from 28 to 0. Cost: 11 pieces are now shown at the drawn size instead of as our product, and 8 pieces drawn outside the rooms are left out.
+- **Workstations read as tables with no chairs** (same drawing, fixed 22 Dec). Its 105 workstation blocks each hold a desk and a chair, but the chair is drawn as dozens of short straight lines, and the reader knew a chair inside a block only by its curves. So each block was one "table" of 1200 × 990 mm with nobody at it, priced on request. Now such line work is a chair (`opened` in `furniture.ts`): the drawing opens with 172 chairs and 176 seats (it was 67 and 71), its desks in rows as drawn. The other five client drawings read exactly as before.
+- **Rows with an odd person a side** (same drawing; Nitish's decision, built 22 Dec). After the chairs were read, 69 of the 105 workstation seats were still at the drawn size, priced on request: rows of five a side (6 m) and three a side (3.6 m), which FLEXI, two people a side, cannot make with every seat. Now such a row is mixed: FLEXI from one end for the pairs, and one end piece at the drawn size for the people left over, every seat kept. On this drawing 84 of the 105 seats are on FLEXI and the indicative total is ₹41,57,000 (it was ₹35,00,200 with the chairs read, ₹16,21,300 before). The review panel offers the whole row at the drawn size instead. A row drawn tighter than 1.2 m a person is unchanged: drawn size, every seat.
+- **Open on that drawing:** six single desks of 1500 × 750 mm (nothing in the catalogue is close), and the 8 end pieces, are priced on request. Room names: the open office and reception have no wall between them and are one room.
 
 When their drawing arrives: keep it in `samples/`, reproduce each fault, and give each fix a test on a made-up drawing that has the same fault.
 
@@ -64,7 +73,7 @@ Found and fixed:
 
 Found, for Nitish to decide:
 
-- **Workstations priced on request.** FLEXI sharing comes two a side. A cluster of five a side (10 people on a 6 m desk) cannot be made from it, so it is kept at the drawn size with every seat, priced on request. On the 500-seat office that is 450 workstations, and the quotation total (₹89 lakh) leaves them all out. A 1-a-side add-on or 6- and 10-seat modules in the catalogue would fix it (asked of Burosys already). The other way is to place FLEXI with fewer seats than drawn, which the review panel already offers per row.
+- **Workstations priced on request.** FLEXI sharing comes two a side. A cluster of five a side (10 people on a 6 m desk) cannot be made from it, so it was kept at the drawn size with every seat, priced on request: on the 500-seat office that was 450 workstations, and the quotation total (₹89 lakh) left them all out. **Decided and built 22 Dec (Nitish):** such a cluster gets two FLEXI and one end table at the drawn size for the fifth person a side. The 500-seat office now totals ₹1,36,17,500 with 47 pieces on request (45 of them end tables), and the 60-desk office ₹19,49,100 (it was ₹13,25,100); the other three offices are unchanged. The table above still shows the totals of 21 Dec. A 1-a-side add-on or 6- and 10-seat modules in the catalogue (asked of Burosys already) would price the end pieces too.
 - **Heavy 3D models.** A FLEXI sharing desk is 113,000 triangles, a cabin table 112,000, an ECHO chair 27,000. The 500-seat office draws 36 million triangles a frame (shadows and soft shading count the scene more than once). A plain office laptop will turn it slowly. The fix is a lighter copy of each model for big offices and far views (meshoptimizer's simplifier, already installed), and one draw call for all copies of a piece. About two days. Measure on a real laptop first.
 
 ## 3. Catalogue from the client's sheet
@@ -117,6 +126,14 @@ The flow only; the look comes last (step 9).
 - One clear next action on the view: "Furnish this office for me" when the plan is empty; "Change all" or "Upgrade" when it is furnished.
 - Go through every control on the screen and list what can go.
 - **A prototype first**, as with the phone layout. Nitish approves before it is built.
+
+**Prototype made 22 Dec** (a clickable page beside today's screens; nothing in the app has changed). What it proposes:
+
+- A CAD drawing that reads cleanly opens straight in 3D with a note of what was read ("8 rooms, 8 doors and 90 pieces, to scale") and a link to the 2D plan. A drawing with no outer walls, and every picture or PDF, still opens in 2D. File to quotation goes from 4 clicks to 3; with nothing drawn and "Furnish it for me", from 6 to 5.
+- One next step on the view, as a bar between the toolbar and the panel (on a phone, above the products): "7 pieces priced on request: Review them" for a drawing; "This office is empty: Furnish it for me" for an empty plan; after furnishing, what was done and "Try another style".
+- Off the screen, still one click away: New plan and the team card (a ⋯ menu), the Layout check bar when all is clear, the "Pick a piece" hint after the first piece, the three number boxes (one line), the Whole office button (first in the room list), the drawing's review and bill of quantities (top of the BOQ tab, not under the total on every tab), and the View tab's copies of Cut-away and Edit floor plan.
+- Counted on today's screens with a 60-desk CAD office: 21 controls on the 2D screen, 31 on the 3D screen's first tab.
+- To decide: "Try another style" takes back only what "Furnish it for me" placed, then furnishes again.
 
 ## 6. "Furnish this office for me"
 

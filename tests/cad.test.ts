@@ -193,6 +193,34 @@ test('a sharing desk drawn tighter than our sizes keeps every seat too', () => {
   assert.deepEqual(skus(office([rect(F, 5, 3, 8.55, 4.2), ...[5.45, 6.35, 7.25, 8.1].flatMap(x => [ch(x, 4.55, 180), ch(x, 2.65, 0)])]).furniture.alts[src].flexi!), ['echo', 'echo', 'echo', 'echo', 'flexi-sharing-4']);
 });
 
+test('a row at our spacing with an odd person a side gets FLEXI and one end piece at the drawn size', () => {
+  // five a side on 6 × 1.2 m, 1.2 m a person: FLEXI sharing comes two a side, so two of them and a 1.2 m end table
+  const xs = [5.6, 6.8, 8.0, 9.2, 10.4], shared = office([rect(F, 5, 3, 11, 4.2), ...xs.flatMap(x => [ch(x, 4.55, 180), ch(x, 2.65, 0)])]).furniture;
+  assert.deepEqual(skus(shared.items), ['cad-table-1200x1200', ...Array(10).fill('echo'), 'flexi-sharing-4', 'flexi-sharing-4']);
+  assert.equal(shared.report.tight, 0); assert.equal(shared.report.chairsPlaced, 10); assert.equal(shared.report.shortRows.length, 0);
+  // the three pieces stand end to end along the row, the end table last
+  const desks = shared.items.filter(i => i.sku !== 'echo').sort((p, q) => p.x - q.x), end = desks.find(i => i.sku.startsWith('cad-'))!;
+  assert.ok(end === desks[0] || end === desks[2]);
+  assert.deepEqual([desks[1].x - desks[0].x, desks[2].x - desks[1].x].map(v => Math.round(v * 100)).sort(), [180, 240]);
+  for (const i of desks) near(i.z, desks[0].z);
+  // two people sit at the end table, where they are drawn; the other eight at FLEXI's places
+  assert.equal(shared.items.filter(i => i.sku === 'echo' && Math.abs(i.x - end.x) <= 0.6).length, 2);
+  // every piece of the row is one drawn piece, and the review panel can show the whole row as drawn instead
+  const src = end.src!;
+  assert.ok(shared.items.every(i => i.src === src)); assert.equal(shared.report.chosen[src], 'flexi');
+  assert.deepEqual(skus(shared.alts[src].drawn!), ['cad-table-6000x1200', ...Array(10).fill('echo')]);
+  const l = shared.report.boq.find(q => q.kind === 'sharing')!;
+  assert.deepEqual(l.placed, { 'flexi-sharing-4': 2, 'cad-table-1200x1200': 1 }); assert.equal(l.seats, 10);
+  assert.equal(boqNote(l), 'Our workstations, and one end piece at the drawn size for the odd seat. Burosys will suggest the closest model for it.');
+  // five in a row along one side of 6 × 0.6 m: two FLEXI desks of two and a 1.2 m end desk
+  const row = office([rect(F, 5, 3, 11, 3.6), ...xs.map(x => ch(x, 3.95, 180))]).furniture;
+  assert.deepEqual(skus(row.items), ['cad-desk-1200x600', ...Array(5).fill('echo'), 'flexi-linear-2', 'flexi-linear-2']);
+  assert.equal(row.report.tight, 0); assert.equal(row.report.chairsPlaced, 5);
+  // three a side on 3.6 m: one FLEXI and the end table
+  const six = office([rect(F, 5, 3, 8.6, 4.2), ...xs.slice(0, 3).flatMap(x => [ch(x, 4.55, 180), ch(x, 2.65, 0)])]).furniture;
+  assert.deepEqual(skus(six.items), ['cad-table-1200x1200', ...Array(6).fill('echo'), 'flexi-sharing-4']);
+});
+
 test('a short row drawn for two still gets FLEXI at its real size, not a planning piece', () => {
   // 1.8 m for two people (0.9 m each); FLEXI is 1200 mm per user, so its 2.4 m module is placed
   const { furniture: { items, report } } = office([rect(F, 1, 6, 2.8, 6.6), ch(1.45, 6.95, 180), ch(2.35, 6.95, 180), rect(F, 5, 3, 6.85, 4.2), ch(5.45, 4.55, 180), ch(6.4, 4.55, 180), ch(5.45, 2.65, 0), ch(6.4, 2.65, 0)]);
