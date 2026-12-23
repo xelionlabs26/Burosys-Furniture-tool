@@ -113,7 +113,12 @@ float floorSeam(float mode, vec3 p) {
 /** Adds the world position the seams need to a vertex shader. */
 export const seamVertex = (vs: string) => vs
   .replace('#include <common>', '#include <common>\nvarying vec3 vSeamPos;')
-  .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSeamPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+  .replace('#include <begin_vertex>', `#include <begin_vertex>
+vec4 seamAt = vec4(transformed, 1.0);
+#ifdef USE_INSTANCING
+seamAt = instanceMatrix * seamAt;
+#endif
+vSeamPos = (modelMatrix * seamAt).xyz;`);
 
 /** One shared material per finish. Never disposed: there are only a few dozen. */
 export function materialFor(id: string): THREE.MeshStandardMaterial {

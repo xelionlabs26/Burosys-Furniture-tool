@@ -6,6 +6,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Builder } from '../catalog/builders.ts';
 import { FINISHES } from '../catalog/finishes.ts';
 import { autoSlots, CATEGORIES, PRODUCT, registerProduct, type CategoryId, type Product, type Role } from '../catalog/products.ts';
+import { makeLite } from './lite.ts';
 import { materialFor } from './textures.ts';
 
 /**
@@ -202,11 +203,11 @@ function fetchModel(e: Entry): Promise<void> {
       if (known) {
         const { g, h } = prepare(scene, info.rotate_deg ?? 0, { w: known.w, d: known.d, h: mm?.[2] ? mm[2] / 1000 : known.h }, info.stretch === true); if (!mm?.[2]) known.h = h;
         const names = new Set<string>(); g.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && !Array.isArray(m.material)) names.add(m.material.name); });
-        pruneRoles(known, names);
+        pruneRoles(known, names); await makeLite(g);
         loaded.set(e.sku, g);
       } else {
         const { g, w, d, h } = prepare(scene, info.rotate_deg ?? 0, mm ? { w: mm[0] / 1000, d: mm[1] / 1000, h: mm[2] ? mm[2] / 1000 : undefined } : undefined, info.stretch === true);
-        loaded.set(e.sku, g); registerProduct(newProduct(e.sku, info, { w, d, h }));
+        await makeLite(g); loaded.set(e.sku, g); registerProduct(newProduct(e.sku, info, { w, d, h }));
       }
       emit(e.sku);
     } catch (err) { console.warn(`models/${e.file} could not be loaded:`, err); }
@@ -215,6 +216,8 @@ function fetchModel(e: Entry): Promise<void> {
   fetching.set(e.sku, job); return job;
 }
 
+/** a product's own model, once it has loaded */
+export const modelOf = (sku: string) => loaded.get(sku);
 /** the ready-made catalogue picture of a product, if the build has one */
 export const pictureOf = (sku: string) => pictures.get(sku);
 

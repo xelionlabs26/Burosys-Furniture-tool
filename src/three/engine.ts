@@ -13,7 +13,9 @@ import type { CablePoint, Design, Item, Plan } from '../model/types.ts';
 import { planBounds } from '../model/walls.ts';
 import { useStore, wallsOf, worldOf } from '../state/store.ts';
 import { wipeMaterial } from './effects.ts';
-import { buildItem, disposeItem, loadModels, onModelLoaded } from './models.ts';
+import { Crowd, type Standing } from './crowd.ts';
+import { isLite } from './lite.ts';
+import { buildItem, disposeItem, loadModels, modelOf, onModelLoaded } from './models.ts';
 import { LensPass, warmEnvironment } from './post.ts';
 import { buildShell, PLINTH, type Shell } from './shell.ts';
 import { PointLayer } from './points.ts';
@@ -73,7 +75,13 @@ export class Engine {
   private itemsG = new THREE.Group();
   private shell: Shell | null = null;
   private shellOf: { plan?: Plan; floors?: Design['floors']; wall?: string } = {};
-  private objs = new Map<string, { g: THREE.Group; sku: string; fin: string }>();
+  private objs = new Map<string, { g: THREE.Group; sku: string; fin: string; still: boolean }>();
+  /** the pieces standing still are drawn together by `crowd`; their own objects wait here, out of the scene, for picking */
+  private crowd = new Crowd();
+  private restingG = new THREE.Group();
+  private crowdStale = true;
+  /** something other than the camera changed, so the shadows have to be drawn again */
+  private shade = true;
   private outline: THREE.Mesh | null = null;
   private outlineKey = '';
   private hoverMesh: THREE.Mesh | null = null;
@@ -138,14 +146,14 @@ export class Engine {
 
   constructor(private canvas: HTMLCanvasElement) {
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: true });
-    r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.04;
+    r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.shadowMap.autoUpdate = false; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.04;
     this.scene.background = new THREE.Color(LIGHTS.morning.bg);
     this.scene.fog = new THREE.Fog(LIGHTS.morning.bg, 80, 220);
     this.scene.environment = warmEnvironment(r); this.scene.environmentIntensity = LIGHTS.morning.env;
     this.sun.castShadow = true; this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.035; this.sun.shadow.radius = 5;
     this.fill.position.set(-14, 16, 18);
     this.ground.rotation.x = -Math.PI / 2; this.ground.position.y = -PLINTH; this.ground.receiveShadow = true;
-    this.scene.add(this.sun, this.sun.target, this.hemi, this.fill, this.ground, this.itemsG, this.roomLights, this.zones.group, this.points.group, this.cables.group, this.spots.group, this.wallMark);
+    this.scene.add(this.sun, this.sun.target, this.hemi, this.fill, this.ground, this.itemsG, this.crowd.group, this.roomLights, this.zones.group, this.points.group, this.cables.group, this.spots.group, this.wallMark);
     this.wallMark.visible = false;
 
     // scene with soft contact shadows → soft focus and grade → glow round bright lights → anti-aliasing → screen
@@ -179,7 +187,7 @@ export class Engine {
     const loop = () => { this.raf = requestAnimationFrame(loop); this.frame(); }; loop();
   }
 
-  dispose() { cancelAnimationFrame(this.raf); this.off.forEach(f => f()); this.shell?.dispose(); this.zones.dispose(); this.renderer.dispose(); }
+  dispose() { cancelAnimationFrame(this.raf); this.off.forEach(f => f()); this.shell?.dispose(); this.crowd.dispose(); this.zones.dispose(); this.renderer.dispose(); }
   onFrame(fn: () => void) { this.frameFns.add(fn); return () => { this.frameFns.delete(fn); }; }
   /** pixels of UI covering the right, bottom and top edges: the model is centred in what remains */
   setInset(right: number, bottom = 0, top = 0) {
@@ -270,7 +278,7 @@ export class Engine {
       for (const o of this.objs.values()) { o.g.position.y = 0; o.g.scale.setScalar(1); }
       for (const f of this.fades.values()) f.mats.forEach(m => { m.opacity = m.userData.full as number; });
     }
-    this.setLens(); this.composer.render(); const url = this.canvas.toDataURL(type, q);
+    this.shade = true; this.draw(); const url = this.canvas.toDataURL(type, q); this.shade = true;
     if (overview) {
       this.inset = keep.inset; this.insetB = keep.insetB; this.insetT = keep.insetT; this.cam = keep.cam;
       this.camera.setViewOffset(this.W, this.H, this.inset / 2, (this.insetB - this.insetT) / 2, this.W, this.H); this.camera.updateProjectionMatrix();
@@ -285,7 +293,7 @@ export class Engine {
     const f = FINISHES[finishId], s = useStore.getState(); if (!f || !this.shell) return null;
     this.aim({ clientX, clientY });
     const shown = (o: THREE.Object3D | null) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
-    const hit = this.ray.intersectObjects([...this.itemsG.children, ...this.shell.floors, ...this.shell.walls], true).find(h => shown(h.object) && !(h.object as THREE.Mesh).userData.wiping);
+    const hit = this.ray.intersectObjects([...this.near(), ...this.shell.floors, ...this.shell.walls], true).find(h => shown(h.object) && !(h.object as THREE.Mesh).userData.wiping);
     if (!hit) return 'Drop it on a floor, a wall or a piece of furniture';
     this.touched = { p: hit.point.clone(), at: performance.now() };
     const u = hit.object.userData, id = u.itemId as string | undefined;
@@ -348,11 +356,11 @@ export class Engine {
     if (!tour) return false;
     s.select(null); s.setPlacing(null); s.setSpot(null); this.setHover(null); this.clearFades();
     this.walk = { tour, time: 0, playing: true, rate: 1, yaw: tour.yaw, look: { yaw: 0, pitch: 0 }, room: '', fade: 0 };
-    this.camera.near = 0.05; this.resize(); this.canvas.style.cursor = 'grab'; this.emitWalk(); return true;
+    this.shade = true; this.camera.near = 0.05; this.resize(); this.canvas.style.cursor = 'grab'; this.emitWalk(); return true;
   }
   stopWalk() {
     if (!this.walk) return;
-    this.walk = null; if (this.shell) this.shell.ceiling.visible = false; this.camera.near = 0.5; this.resize(); this.canvas.style.cursor = ''; this.dirty = true; this.emitWalk();
+    this.walk = null; if (this.shell) this.shell.ceiling.visible = false; this.shade = true; this.camera.near = 0.5; this.resize(); this.canvas.style.cursor = ''; this.dirty = true; this.emitWalk();
   }
   playWalk(on?: boolean) { const w = this.walk; if (!w) return; if (w.time >= w.tour.total && on !== false) w.time = 0; w.playing = on ?? !w.playing; this.emitWalk(); }
   setWalkRate(r: number) { if (this.walk) { this.walk.rate = r; this.emitWalk(); } }
@@ -375,10 +383,10 @@ export class Engine {
     this.camera.position.copy(p.pos);
     this.camera.lookAt(p.pos.x + Math.sin(yaw) * Math.cos(pitch), p.pos.y + Math.sin(pitch), p.pos.z + Math.cos(yaw) * Math.cos(pitch));
     this.camera.updateMatrixWorld();
-    for (const t of [...this.tweens]) if (!t(dt)) this.tweens.delete(t);
+    for (const t of [...this.tweens]) { this.shade = true; if (!t(dt)) this.tweens.delete(t); }
     if (this.shell) this.shell.ceiling.visible = true;
-    this.shell?.update('up', Math.sin(yaw), Math.cos(yaw), false, this.still ? 1 : dt);
-    this.setLens(); this.composer.render(); this.dirty = false;
+    if (this.shell?.update('up', Math.sin(yaw), Math.cos(yaw), false, this.still ? 1 : dt)) this.shade = true;
+    this.draw(); this.dirty = false;
     const changed = p.room !== w.room || Math.abs(p.fade - w.fade) > 0.01 || ended || w.playing;
     w.room = p.room; w.fade = p.fade;
     this.frameFns.forEach(fn => fn());
@@ -455,7 +463,7 @@ export class Engine {
     }
     this.applyLight();
 
-    const seen = new Set<string>();
+    const seen = new Set<string>(), fresh: [THREE.Group, boolean][] = [];
     for (const it of d.items) {
       const p = PRODUCT[it.sku]; if (!p) continue; seen.add(it.id);
       const fin = JSON.stringify(it.fin); let o = this.objs.get(it.id);
@@ -463,12 +471,15 @@ export class Engine {
       if (o && (o.sku !== it.sku || o.fin !== fin)) { this.dropObj(it.id); o = undefined; }
       const built = !o;
       if (!o) {
-        const g = buildItem(p, it.fin); g.userData.sku = it.sku; g.traverse(m => { m.userData.itemId = it.id; }); this.itemsG.add(g); o = { g, sku: it.sku, fin }; this.objs.set(it.id, o);
+        const g = buildItem(p, it.fin); g.userData.sku = it.sku; g.traverse(m => { m.userData.itemId = it.id; }); this.itemsG.add(g); o = { g, sku: it.sku, fin, still: false }; this.objs.set(it.id, o);
         if (p.lamp && this.itemsG.children.filter(c => c.userData.lamp).length < 6) { const l = new THREE.PointLight('#ffc58a', 0, 6, 1.8); l.position.set(p.lamp[0], p.lamp[1], p.lamp[2]); l.userData.strength = p.lamp[3]; g.add(l); g.userData.lamp = l; }
       }
-      o.g.position.x = it.x; o.g.position.z = it.z; o.g.rotation.y = it.r;
+      if (built || o.g.position.x !== it.x || o.g.position.z !== it.z || o.g.rotation.y !== it.r) {
+        o.g.position.x = it.x; o.g.position.z = it.z; o.g.rotation.y = it.r;
+        if (o.still) { o.g.updateMatrixWorld(true); this.crowdStale = true; }
+      }
       if (built && !first && !this.still) {
-        if (!before) this.pop(o.g, !existed);   // a new piece drops in
+        if (!before) fresh.push([o.g, !existed]);   // a new piece drops in
         else {                                  // a refinished part: the new finish spreads across it
           o.g.updateMatrixWorld(true); const size = Math.hypot(p.w, p.d, p.h);
           for (const k in p.roles) { const from = before[k] ?? p.roles[k].def, to = it.fin[k] ?? p.roles[k].def; if (from === to) continue; const meshes: THREE.Mesh[] = []; o.g.traverse(m => { if ((m as THREE.Mesh).isMesh && m.userData.role === k) meshes.push(m as THREE.Mesh); }); this.wipe(meshes, to, from, this.touchOr(new THREE.Vector3(it.x, p.h * 0.6, it.z), size), size + 0.4, 0.55); }
@@ -476,6 +487,8 @@ export class Engine {
       }
     }
     for (const id of [...this.objs.keys()]) if (!seen.has(id)) this.dropObj(id);
+    // a whole office arriving at once just stands there: hundreds of pieces moving one by one would hold up the view
+    if (fresh.length <= 24) for (const [g, isNew] of fresh) this.pop(g, isNew);
 
     this.applyLight();
     this.syncOutline(d.items.find(i => i.id === s.sel));
@@ -497,7 +510,7 @@ export class Engine {
     }
     this.syncWallMark();
     this.syncZones();
-    this.dirty = true;
+    this.dirty = this.shade = true;
   }
   /** the selected wall stands at full height (the shell sees to that) with a bright line along its foot */
   private syncWallMark() {
@@ -509,7 +522,8 @@ export class Engine {
   private dropObj(id: string) {
     const o = this.objs.get(id); if (!o) return;
     const f = this.fades.get(id); if (f) { f.mats.forEach(m => m.dispose()); this.fades.delete(id); }
-    this.itemsG.remove(o.g); disposeItem(o.g); this.objs.delete(id);
+    if (o.still) this.crowdStale = true;
+    o.g.removeFromParent(); disposeItem(o.g); this.objs.delete(id);
   }
   /** the last point touched, if recent and within `reach` of where it would be used; otherwise the fallback */
   private touchOr(fallback: THREE.Vector3, reach: number): THREE.Vector3 {
@@ -520,10 +534,11 @@ export class Engine {
     if (!meshes.length || !FINISHES[toId] || !FINISHES[fromId]) return;
     const { mat, radius } = wipeMaterial(toId, fromId, centre), real = meshes.map(m => m.material); let t = 0;
     meshes.forEach(m => { m.material = mat; m.userData.wiping = true; });
+    const pieces = new Set(meshes.map(m => this.objs.get(m.userData.itemId as string)?.g).filter(g => !!g)); pieces.forEach(g => { g.userData.busy = (g.userData.busy ?? 0) + 1; });
     this.tweens.add(dt => {
       t = Math.min(1, t + dt / seconds); radius.value = (t * t * (3 - 2 * t)) * (reach + 0.8);
       if (t < 1) return true;
-      meshes.forEach((m, i) => { if (m.material === mat) m.material = real[i]; delete m.userData.wiping; }); mat.dispose(); this.dirty = true; return false;
+      meshes.forEach((m, i) => { if (m.material === mat) m.material = real[i]; delete m.userData.wiping; }); pieces.forEach(g => { g.userData.busy--; }); mat.dispose(); this.dirty = true; return false;
     });
   }
   /** one or two ceiling lights per room, largest rooms first: they come on in the evening and at night */
@@ -555,8 +570,8 @@ export class Engine {
     this.lens.uniforms.uNight.value = L.night; this.exposure = 1.04 * (1 + 0.16 * L.night); this.renderer.toneMappingExposure = this.exposure * (1 - DIM * this.spots.level);
   }
   private pop(g: THREE.Group, isNew: boolean) {
-    const from = isNew ? 0.55 : 0.94, dur = isNew ? 0.32 : 0.2; let t = 0; g.scale.setScalar(from);
-    this.tweens.add(dt => { t = Math.min(1, t + dt / dur); const e = 1 - Math.pow(1 - t, 3), over = isNew ? 1 + Math.sin(t * Math.PI) * 0.07 : 1; g.scale.setScalar((from + (1 - from) * e) * over); return t < 1; });
+    const from = isNew ? 0.55 : 0.94, dur = isNew ? 0.32 : 0.2; let t = 0; g.scale.setScalar(from); g.userData.busy = (g.userData.busy ?? 0) + 1;
+    this.tweens.add(dt => { t = Math.min(1, t + dt / dur); const e = 1 - Math.pow(1 - t, 3), over = isNew ? 1 + Math.sin(t * Math.PI) * 0.07 : 1; g.scale.setScalar((from + (1 - from) * e) * over); if (t < 1) return true; g.scale.setScalar(1); g.userData.busy--; this.dirty = true; return false; });
   }
   /** the piece being dragged floats a little above the floor and settles when let go */
   private liftTween = (dt: number) => {
@@ -665,7 +680,7 @@ export class Engine {
   }
   private floorPoint(e: { clientX: number; clientY: number }): THREE.Vector3 | null { this.aim(e); return this.ray.ray.intersectPlane(this.floor, new THREE.Vector3()); }
   private pickItem(e: PointerEvent): string | null {
-    this.aim(e); const hit = this.ray.intersectObjects(this.itemsG.children, true)[0];
+    this.aim(e); const hit = this.ray.intersectObjects(this.near(), true)[0];
     return hit ? (hit.object.userData.itemId as string) ?? null : null;
   }
   private down(e: PointerEvent) {
@@ -774,6 +789,32 @@ export class Engine {
   zoom(f: number) { this.goal.dist = clamp(this.goal.dist * f, 3, this.radius * 9); this.dirty = true; }
 
   /* ───────── loop ───────── */
+  /** put a picture on the screen, with the shadows drawn again only when something in the scene has changed */
+  private draw() {
+    this.settle();
+    this.crowd.update(this.camera, this.canvas.height);
+    if (this.shade) { this.renderer.shadowMap.needsUpdate = true; this.shade = false; }
+    this.setLens(); this.composer.render();
+  }
+  /** hand the pieces that stand still to the crowd, and take back those that move, fade, grow or change finish */
+  private settle() {
+    for (const [id, o] of this.objs) {
+      const still = !o.g.userData.busy && !o.g.userData.lamp && id !== this.lifted && o.g.position.y === 0 && !this.fades.has(id);
+      if (still === o.still) continue;
+      o.still = still; (still ? this.restingG : this.itemsG).add(o.g); o.g.updateMatrixWorld(true); this.crowdStale = true;
+    }
+    if (!this.crowdStale) return;
+    this.crowdStale = false; this.shade = true;
+    const standing: Standing[] = [];
+    for (const o of this.objs.values()) if (o.still) { const lite = isLite(modelOf(o.sku)); standing.push({ key: `${o.sku}|${o.fin}|${lite}`, g: o.g, lite }); }
+    this.crowd.set(standing);
+  }
+  /** the pieces a ray can touch: those whose box it comes near, so not every model is searched */
+  private near(): THREE.Object3D[] {
+    const out: THREE.Object3D[] = [], c = new THREE.Vector3();
+    for (const o of this.objs.values()) { const p = PRODUCT[o.sku]; c.set(o.g.position.x, p.h / 2, o.g.position.z); if (this.ray.ray.distanceSqToPoint(c) <= (p.w * p.w + p.d * p.d + p.h * p.h) / 4 + 0.3) out.push(o.g); }
+    return out;
+  }
   private frame() {
     const now = performance.now(), dt = Math.min(0.05, (now - this.last) / 1000); this.last = now;
     if (this.walk) { this.walkFrame(dt); return; }
@@ -781,7 +822,7 @@ export class Engine {
     for (const key of ['az', 'el', 'dist', 'tx', 'tz'] as const) { const d = g[key] - c[key]; if (Math.abs(d) > 1e-4) { c[key] += d * k; moving = true; } else c[key] = g[key]; }
     if (!moving && this.introPlaying) { this.intro = this.introPlaying = false; this.camRate = 11; }
     let animating = false;
-    for (const t of [...this.tweens]) { if (t(dt)) animating = true; else this.tweens.delete(t); }
+    for (const t of [...this.tweens]) { this.shade = true; if (t(dt)) animating = true; else this.tweens.delete(t); }
     if (this.cables.tick(dt)) animating = true;
     // while pieces are lit up, the rest of the scene is a little darker
     if (this.spots.tick(dt, this.still)) animating = true;
@@ -790,7 +831,8 @@ export class Engine {
     if (!moving && !this.dirty && !animating && !this.wallsMoving) return;
     this.placeCamera();
     this.wallsMoving = this.shell?.update(useStore.getState().wallMode, Math.sin(c.az), Math.cos(c.az), c.el > 1.25, this.still ? 1 : dt, useStore.getState().selWall) ?? false;
-    this.setLens(); this.composer.render(); this.dirty = false;
+    if (this.wallsMoving) this.shade = true;
+    this.draw(); this.dirty = false;
     this.frameFns.forEach(fn => fn());
   }
 }
