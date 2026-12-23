@@ -7,7 +7,7 @@ The client sent a 16-page list of ideas (written by ChatGPT, which could not ope
 | # | Step | Waiting on | Status |
 |---|---|---|---|
 | 0 | Send the client the catalogue sheet template; ask for the drawing that read badly | Nitish | Template made 21 Dec |
-| 1 | Fix what they saw go wrong on the call | Their drawing, for the reading faults | Started 21 Dec (§1) |
+| 1 | Fix what they saw go wrong on the call | Their drawing, for the reading faults | Started 21 Dec (§1). Reading of any CAD drawing audited and fixed 23 Dec (§1a) |
 | 2 | Stress test on five sizes of office, then fix what it finds | Nitish's OK for paid reads; real-device tests | Made-up offices done 21 Dec, 4 fixes (§2). Two findings to decide. Real drawings and pictures next |
 | 3 | Catalogue import from the sheet | The filled sheet | Not started |
 | 4 | Change all pieces of one kind at once | — | Built 21 Dec (§4) |
@@ -40,6 +40,26 @@ What was said on the call, and what we found:
 - **Open on that drawing:** six single desks of 1500 × 750 mm (nothing in the catalogue is close), and the 8 end pieces, are priced on request. Room names: the open office and reception have no wall between them and are one room.
 
 When their drawing arrives: keep it in `samples/`, reproduce each fault, and give each fix a test on a made-up drawing that has the same fault.
+
+### 1a. Any new CAD drawing: audit of 22–23 Dec
+
+Nitish asked whether the reading holds for **any** new drawing. It did not, so 416 made-up drawings were made (the same few offices drawn in many ways: other layer names, exploded, wrong or no units, turned, doors drawn differently, tiles, dimensions and services over the plan) and read beside the client's drawings (15 plans). Made-up drawings have a known answer, so every one is scored.
+
+| Made-up drawings | Rooms right, before | Now | Drawings fully right, before | Now |
+|---|---|---|---|---|
+| Walls on odd layers, thick lines, fills (56) | 358 of 536 | 536 | 25 | 56 |
+| Doors, doorways, fronts (129) | 639 of 791 | 782 | 73 | 121 |
+| Clutter over the plan (68) | 407 of 496 | 496 | 43 | 68 |
+
+Chairs placed in those three and the furniture drawings: 10,950 of 12,045 before, all 12,045 now. The right scale: 57 of the 74 drawings that test it before, all 74 now. Another 31 test turned and odd-shaped buildings: all 31 now read from the CAD lines (29 before).
+
+**The client's plans:** no piece stands in a wall in any of them. One plan went from 38 rooms and 787 m² to 52 rooms and 864 m²; others lost false slivers. Doors that were missed are now found (17 to 28 or more on five plans).
+
+**Still open** (8 of the 416 made-up drawings, five kinds): a rounded wall corner; a lobby that is only the end of a corridor; an aluminium front on an unnamed layer; an open reception with no wall; doorways with no door between three spaces. Each has one or two rooms with the wrong edge; no furniture is lost.
+
+**The limit of this audit:** apart from the client's six files, the drawings are made up. A real drawing from another office can still hold something none of them has. Folding partitions were not tested, and an xref that was not bound is simply not in the file.
+
+**Decisions kept as they are** (ask Nitish before changing): a double-height space keeps its floor; lockers are listed and left blank; a single desk in a room with no name stays at its drawn size; the catalogue has no two-seat sofa and no stool, so those are listed and not placed.
 
 ## 2. Stress test
 

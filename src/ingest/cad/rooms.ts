@@ -10,8 +10,8 @@ import type { Box } from './geom.ts';
 export interface DoorHint {
   /** the corners of the door block's box, or null for a loose swing arc */
   box: Pt[] | null;
-  /** the swing: hinge and the two ends of the arc */
-  arc: { c: Pt; p0: Pt; p1: Pt } | null;
+  /** the swing: hinge and the two ends of the arc; `leaf` is the end the leaf is drawn at, open: the doorway is the other one */
+  arc: { c: Pt; p0: Pt; p1: Pt; leaf?: Pt } | null;
   glass: boolean;
 }
 export interface CadRooms {
@@ -19,14 +19,14 @@ export interface CadRooms {
   rooms: Box[][];
   /** true for a room nobody walks into: a shaft, ducts, a block of solid line work (same order as `rooms`) */
   service: boolean[];
-  /** `open`: a gap in a wall with no door drawn in it */
-  openings: { x: number; y: number; w: number; hz: boolean; glass: boolean; open?: boolean }[];
+  /** `open`: a gap in a wall with no door drawn in it; `out`: the outside is on one side of it */
+  openings: { x: number; y: number; w: number; hz: boolean; glass: boolean; open?: boolean; out?: boolean }[];
 }
 
 export function roomsFromCad(walls: Pt[][], doors: DoorHint[], area: Box, unit: number): CadRooms {
   const cell = 0.05 / unit, REACH = 16, pad = REACH + 4;
   const W = Math.ceil((area.x1 - area.x0) / cell) + pad * 2, H = Math.ceil((area.y1 - area.y0) / cell) + pad * 2;
-  if (W * H > 6e6 || W < 20 || H < 20) return { rooms: [], service: [], openings: [] };
+  if (W * H > 1.6e7 || W < 20 || H < 20) return { rooms: [], service: [], openings: [] };
   const g = new Uint8Array(W * H); // 1 wall
   const ci = (x: number) => Math.floor((x - area.x0) / cell) + pad, cj = (y: number) => Math.floor((y - area.y0) / cell) + pad;
   const line = (a: Pt, b: Pt) => {
@@ -34,6 +34,8 @@ export function roomsFromCad(walls: Pt[][], doors: DoorHint[], area: Box, unit: 
     for (let s = 0; s <= n; s++) { const i = ci(a[0] + ((b[0] - a[0]) * s) / n), j = cj(a[1] + ((b[1] - a[1]) * s) / n); if (i >= 0 && j >= 0 && i < W && j < H) g[j * W + i] = 1; }
   };
   for (const w of walls) for (let i = 0; i < w.length - 1; i++) line(w[i], w[i + 1]);
+  /** how much of the way from a to b, its ends aside, runs along a wall */
+  const onWall = (a: Pt, b: Pt) => { let n = 0; for (let s = 0; s <= 10; s++) { const f = 0.15 + s * 0.07, i = ci(a[0] + (b[0] - a[0]) * f), j = cj(a[1] + (b[1] - a[1]) * f); if (i >= 0 && j >= 0 && i < W && j < H && g[j * W + i]) n++; } return n / 11; };
   const wallAt = (p: Pt) => { const i = ci(p[0]), j = cj(p[1]); for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const a = i + di, b = j + dj; if (a >= 0 && b >= 0 && a < W && b < H && g[b * W + a]) return true; } return false; };
 
   /* close each door: the edge of its swing that carries on into wall at both ends */
@@ -42,14 +44,24 @@ export function roomsFromCad(walls: Pt[][], doors: DoorHint[], area: Box, unit: 
     const cands: [Pt, Pt][] = [];
     if (d.arc) cands.push([d.arc.c, d.arc.p0], [d.arc.c, d.arc.p1]);
     else if (d.box) for (let i = 0; i < 4; i++) cands.push([d.box[i], d.box[(i + 1) % 4]]);
+    const thin = !!d.box && Math.min(...[0, 1].map(i => Math.hypot(d.box![i + 1][0] - d.box![i][0], d.box![i + 1][1] - d.box![i][1]))) * unit < 0.1;
     let best: [Pt, Pt] | null = null, bs = 0;
     for (const [a, b] of cands) {
       const l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l * unit < 0.45 || l * unit > 5) continue;
       const ux = (b[0] - a[0]) / l, uy = (b[1] - a[1]) / l;
-      let s = 0;
-      for (const k of [0.08, 0.16, 0.24]) { if (wallAt([a[0] - ux * k / unit, a[1] - uy * k / unit])) s++; if (wallAt([b[0] + ux * k / unit, b[1] + uy * k / unit])) s++; }
+      let ea = 0, eb = 0;
+      // (a shutter line stops at the jamb itself, with the hollow of the wall beyond it)
+      for (const k of thin ? [0, 0.08, 0.16, 0.24] : [0.08, 0.16, 0.24]) { if (wallAt([a[0] - ux * k / unit, a[1] - uy * k / unit])) ea++; if (wallAt([b[0] + ux * k / unit, b[1] + uy * k / unit])) eb++; }
+      let s = ea + eb;
       // walls run along the axes in almost every plan
       if (Math.min(Math.abs(ux), Math.abs(uy)) < 0.05) s += 0.5;
+      // a doorway is a gap between two ends of wall: not a stretch along a wall (a leaf standing open against it),
+      // not a line that ends in the middle of the room, and not where the open leaf is drawn
+      if (d.arc && onWall(a, b) > 0.6) s -= 3;
+      // nor is a long door-layer line drawn along the face of a wall
+      if (thin && l * unit > 2.6 && [-0.15, -0.1, -0.05, 0, 0.05, 0.1, 0.15].some(o => { const x = -uy * o / unit, y = ux * o / unit; return onWall([a[0] + x, a[1] + y], [b[0] + x, b[1] + y]) > 0.6; })) continue;
+      if (d.arc && (!ea || !eb)) s -= 1.5;
+      if (d.arc?.leaf && Math.hypot(b[0] - d.arc.leaf[0], b[1] - d.arc.leaf[1]) * unit < 0.15) s -= 2;
       if (s > bs) { bs = s; best = [a, b]; }
     }
     if (!best || bs < 2) { const q = d.arc ? [d.arc.c, d.arc.p0, d.arc.p1] : d.box!; missed.push({ x: q.reduce((a, p) => a + p[0], 0) / q.length, y: q.reduce((a, p) => a + p[1], 0) / q.length, glass: d.glass }); continue; }
@@ -61,13 +73,24 @@ export function roomsFromCad(walls: Pt[][], doors: DoorHint[], area: Box, unit: 
   /*
    * A doorway with no door drawn in it. Seen from the floor it is a pinch: for the thickness of a wall
    * (half a metre at most) the way through is the width of a door, and it opens out again on both
-   * sides. It is closed as an open side, up to 1.1 m wide; where a door symbol stands that we could
+   * sides. It is closed as an open side, up to 1.8 m wide (over 1.1 m only between two real walls, not past a column); where a door symbol stands that we could
    * not fit, up to 2 m and as a door. A corridor is no pinch (it stays narrow), nor is a recess (it
    * leads nowhere). A closing that turns out to part nothing is taken out again further down.
    */
   const gapCells: number[][] = [], gapOpening: number[] = [];
   {
     const g0 = new Uint8Array(g);
+    // how long each connected piece of wall is, so that the way past a free-standing column is not taken for a doorway
+    const piece = new Int32Array(W * H), size: number[] = [0];
+    for (let k0 = 0; k0 < W * H; k0++) {
+      if (!g0[k0] || piece[k0]) continue;
+      const id = size.length, q = [k0]; piece[k0] = id; let i0 = W, i1 = 0, j0 = H, j1 = 0;
+      while (q.length) {
+        const k = q.pop()!, i = k % W, j = (k - i) / W; if (i < i0) i0 = i; if (i > i1) i1 = i; if (j < j0) j0 = j; if (j > j1) j1 = j;
+        for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const a = i + di, b = j + dj; if (a < 0 || b < 0 || a >= W || b >= H) continue; const n = b * W + a; if (g0[n] && !piece[n]) { piece[n] = id; q.push(n); } }
+      }
+      size.push(Math.max(i1 - i0, j1 - j0) + 1);
+    }
     const at = (i: number, j: number, hz: boolean) => hz ? g0[j * W + i] : g0[i * W + j];
     const world = (i: number, j: number, hz: boolean): Pt => hz ? [area.x0 + (i - pad + 0.5) * cell, area.y0 + (j - pad + 0.5) * cell] : [area.x0 + (j - pad + 0.5) * cell, area.y0 + (i - pad + 0.5) * cell];
     const seen: { x: number; y: number; k: number }[] = [];
@@ -93,11 +116,13 @@ export function roomsFromCad(walls: Pt[][], doors: DoorHint[], area: Box, unit: 
           // closed once, on the middle line of the pinch
           if (up + down + 1 > 10 || up !== ((up + down) >> 1)) continue;
           // it opens out on both sides: within a few lines, since a jamb is often drawn with a small return
-          const wide = (from: number, dir: number) => { for (let k = 0; k < 6; k++) { const r = run(mid, from + dir * k, cap); if (!r) return false; if (r >= L + 6) return true; } return false; };
-          if (!wide(j - up - 1, -1) || !wide(j + down + 1, 1)) continue;
+          // (a passage entered at its end is only a little wider than the way in: 5 cm of nib each side will do there)
+          const wide = (from: number, dir: number) => { let most = 0; for (let k = 0; k < 6; k++) { const r = run(mid, from + dir * k, cap); if (!r) return 0; most = Math.max(most, r - L); } return most; };
+          const wa = wide(j - up - 1, -1), wb = wide(j + down + 1, 1); if (Math.min(wa, wb) < 3 || Math.max(wa, wb) < 6) continue;
           const a = world(i0 - 1, j, hz), b = world(e, j, hz), mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
           const door = missed.find(d => Math.hypot(d.x - mx, d.y - my) * unit <= Math.max(0.9, L * 0.05)) ?? null;
-          if (L > 22 && !door) continue;
+          if (L > 36 && !door) continue;
+          if (L > 22 && !door && Math.min(...[i0 - 1, e].map(c => size[piece[hz ? j * W + c : c * W + j]])) * 0.05 < 1.6) continue;
           // a door already closes this doorway: a wall drawn as two lines leaves a second gap beside it
           if (fitted.some(o => Math.hypot(o.x - mx, o.y - my) * unit < Math.max(0.45, o.w * unit * 0.6))) continue;
           const cells: number[] = []; for (let c = i0 - 1; c <= e; c++) { const k = hz ? j * W + c : c * W + j; if (!g[k]) { g[k] = 1; cells.push(k); } }
@@ -210,12 +235,15 @@ export function roomsFromCad(walls: Pt[][], doors: DoorHint[], area: Box, unit: 
       const v = lab[j * W + i]; if (v > 0 || v === -2) { sides[sgn > 0 ? 0 : 1].push(v); break; }
     }
     // a closed pinch with the same room on both sides parted nothing: the floor gets its cells back
+    const made = n >= firstGap ? openings[gapOpening[n - firstGap]] : openings[n];
+    if (made && sides.some(s => s.length > 0 && s.every(v => v === -2))) made.out = true;
     const one = sides[0].find(v => v > 0);
     if (n >= firstGap && one !== undefined && sides[0].every(v => v === one) && sides[1].length > 0 && sides[1].every(v => v === one)) {
       for (const k of gapCells[n - firstGap]) { if (lab[k] === -1) { lab[k] = one; regions[one - 1].n++; } for (const q of [k - 1, k + 1, k - W, k + W]) if (lab[q] === -1 && !g[q]) { lab[q] = one; regions[one - 1].n++; } }
       dropped.add(n - firstGap); return;
     }
-    for (const side of sides) for (const v of side) if (v > 0) withDoor.add(v);
+    // (a gap with no door drawn in it says nothing: the space round a column outside the building has those too)
+    if (!made?.open) for (const side of sides) for (const v of side) if (v > 0) withDoor.add(v);
   });
   // an opening goes when every closing that made it was taken out again
   { const live = new Set<number>(); gapOpening.forEach((k, n) => { if (!dropped.has(n)) live.add(k); }); const gone = new Set(gapOpening.filter(k => !live.has(k))); if (gone.size) { const kept = openings.filter((_, k) => !gone.has(k)); openings.length = 0; openings.push(...kept); } }
@@ -290,7 +318,7 @@ export function roomsFromCad(walls: Pt[][], doors: DoorHint[], area: Box, unit: 
         if (edge) { if (toRoom[k] <= 4) byRoom++; else if (toOut[k] <= facade + 1) byOut++; }
       }
       r.n = cells.length;
-      if (m2(r.n) >= 1.5 && r.i1 - r.i0 + 1 >= minSide && r.j1 - r.j0 + 1 >= minSide && byRoom * 5 >= byOut * 4) { regions.push(r); keep.push(r); service.add(id); }
+      if (m2(r.n) >= 1.5 && r.i1 - r.i0 + 1 >= 17 && r.j1 - r.j0 + 1 >= 17 && byRoom * 5 >= byOut * 4) { regions.push(r); keep.push(r); service.add(id); }
       else { for (const k of cells) { lab[k] = -1; hole[k] = 0; } }
     }
   }
@@ -302,9 +330,10 @@ export function roomsFromCad(walls: Pt[][], doors: DoorHint[], area: Box, unit: 
     let left = 0;
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (lab[(j + r.j0) * W + i + r.i0] === r.id) { mask[j * w + i] = 1; left++; }
     const total = left, rects: Box[] = [], heights = new Int32Array(w);
-    // a strip along a wall (0.4 m and up) still counts: storage and chairs stand there
-    const minCover = Math.round(0.4 / 0.05), most = Math.min(24, 8 + Math.floor(m2(total) / 10));
-    while (rects.length < most && left > Math.max(total * 0.015, 0.3 / 0.0025)) {
+    // a strip along a wall (0.3 m and up) still counts: storage and chairs stand there. A large office has many corners
+    // (columns, recesses, cabins in the middle of the floor), so it gets as many rectangles as it takes
+    const minCover = Math.round(0.3 / 0.05), most = Math.min(200, 8 + Math.floor(m2(total) / 5));
+    while (rects.length < most && left > Math.max(Math.min(total * 0.004, 2 / 0.0025), 0.3 / 0.0025)) {
       heights.fill(0);
       let best = 0, bi0 = 0, bi1 = 0, bj0 = 0, bj1 = 0;
       for (let j = 0; j < h; j++) {

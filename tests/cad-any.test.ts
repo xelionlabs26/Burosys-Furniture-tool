@@ -1,0 +1,231 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { PRODUCT, PRODUCTS, cadProduct } from '../src/catalog/products.ts';
+import { withGlass } from '../src/ingest/cad/glass.ts';
+import { drawnAt, openCad, plansToOffer, readGlass, readPlanContents, readRooms, type CatalogItem } from '../src/ingest/cad/index.ts';
+import { nameRooms, parseLabel, typeByFurniture } from '../src/ingest/cad/labels.ts';
+import { fillGaps, regularize } from '../src/model/planTools.ts';
+import { settle } from '../src/model/settle.ts';
+import type { DrawingBoq, Item, Plan, Rect } from '../src/model/types.ts';
+import { openDrawn } from '../src/state/drawn.ts';
+import { arc, dxf, insert, line, poly, rect, text } from './helpers/dxf.ts';
+
+/*
+ * Drawings come from many offices, each with its own habits: other layer names, everything on layer 0, blocks taken
+ * apart, no units, a plan turned on the sheet. One small office is drawn here each of those ways, and has to read the
+ * same: two rooms, two doors, a four-person desk and a two-person desk.
+ */
+
+const catalog = PRODUCTS.filter(p => !p.hidden) as CatalogItem[];
+type P = [number, number];
+interface Style { wall?: string; door?: string; furn?: string; seat?: string; /** drawing units to the metre */ k?: number; units?: number; exploded?: boolean; at?: P; turn?: number; more?: string[]; glass?: string }
+
+/** the office, 14 × 8 m, drawn in a style: walls 0.2 m thick, a dividing wall at x = 8 */
+function draw(s: Style = {}): string {
+  const W = s.wall ?? 'A-WALL', D = s.door ?? 'A-DOOR', F = s.furn ?? 'A-FURN', C = s.seat ?? F, k = s.k ?? 1, a = ((s.turn ?? 0) * Math.PI) / 180, [ox, oy] = s.at ?? [0, 0];
+  const t = (x: number, y: number): P => [(x * Math.cos(a) - y * Math.sin(a) + ox) * k, (x * Math.sin(a) + y * Math.cos(a) + oy) * k];
+  const L = (l: string, x0: number, y0: number, x1: number, y1: number) => line(l, ...t(x0, y0), ...t(x1, y1));
+  const box = (l: string, x0: number, y0: number, x1: number, y1: number) => [L(l, x0, y0, x1, y0), L(l, x1, y0, x1, y1), L(l, x1, y1, x0, y1), L(l, x0, y1, x0, y0)];
+  const pl = (l: string, pts: P[], shut = true) => poly(l, pts.map(p => t(...p)), shut);
+  const door = (x: number, y: number, up: boolean) => [arc(D, ...t(x, y), 0.9 * k, up ? s.turn ?? 0 : 90 + (s.turn ?? 0), up ? 90 + (s.turn ?? 0) : 180 + (s.turn ?? 0)), up ? L(D, x, y, x + 0.9, y) : L(D, x, y, x, y + 0.9)];
+  const chair = (x: number, y: number, down: boolean) => {
+    const f = down ? -1 : 1; // the back is on the far side of the desk
+    return s.exploded
+      ? [pl(C, [[x - 0.25, y - 0.25], [x + 0.25, y - 0.25], [x + 0.25, y + 0.25], [x - 0.25, y + 0.25]]), pl(C, [[x - 0.25, y - f * 0.25], [x - 0.25, y - f * 0.32], [x + 0.25, y - f * 0.32], [x + 0.25, y - f * 0.25]])]
+      : [insert(C, 'CH', ...t(x, y), { rot: (down ? 180 : 0) + (s.turn ?? 0) })];
+  };
+  const G = s.glass;
+  const ents = [
+    // outer walls, with the entrance at x 2 to 2.9 in the bottom wall and a window at x 10 to 12 in the top one
+    L(W, 0, 0, 2, 0), L(W, 2.9, 0, 14, 0), L(W, -0.2, -0.2, 2, -0.2), L(W, 2.9, -0.2, 14.2, -0.2), L(W, 2, -0.2, 2, 0), L(W, 2.9, -0.2, 2.9, 0),
+    L(W, 14, 0, 14, 8), L(W, 14.2, -0.2, 14.2, 8.2), L(W, 0, 0, 0, 8), L(W, -0.2, -0.2, -0.2, 8.2),
+    ...(G ? [L(W, 0, 8, 10, 8), L(W, 12, 8, 14, 8), L(W, -0.2, 8.2, 10, 8.2), L(W, 12, 8.2, 14.2, 8.2), L(W, 10, 8, 10, 8.2), L(W, 12, 8, 12, 8.2), L(G, 10, 8.07, 12, 8.07), L(G, 10, 8.12, 12, 8.12)] : [L(W, 0, 8, 14, 8), L(W, -0.2, 8.2, 14.2, 8.2)]),
+    L(W, 8, 0, 8, 3), L(W, 8.1, 0, 8.1, 3), L(W, 8, 3, 8.1, 3), L(W, 8, 3.9, 8, 8), L(W, 8.1, 3.9, 8.1, 8), L(W, 8, 3.9, 8.1, 3.9),
+    ...door(2, 0, true), ...door(8, 3, false),
+    ...(s.exploded ? box(F, 3, 4, 5.4, 5.2) : [pl(F, [[3, 4], [5.4, 4], [5.4, 5.2], [3, 5.2]])]), ...chair(3.6, 3.65, false), ...chair(4.8, 3.65, false), ...chair(3.6, 5.55, true), ...chair(4.8, 5.55, true),
+    ...(s.exploded ? box(F, 10, 4, 12.4, 4.6) : [pl(F, [[10, 4], [12.4, 4], [12.4, 4.6], [10, 4.6]])]), ...chair(10.6, 3.65, false), ...chair(11.8, 3.65, false),
+    ...(s.more ?? []),
+  ];
+  const seat = [poly('0', [[-0.25 * k, -0.25 * k], [0.25 * k, -0.25 * k], [0.25 * k, 0.25 * k], [-0.25 * k, 0.25 * k]]), poly('0', [[-0.25 * k, -0.25 * k], [-0.25 * k, -0.32 * k], [0.25 * k, -0.32 * k], [0.25 * k, -0.25 * k]])];
+  return dxf({ header: { $INSUNITS: s.units ?? 6 }, blocks: s.exploded ? [] : [{ name: 'CH', ents: seat }], ents });
+}
+function read(s: Style = {}) {
+  const cad = openCad(draw(s)); cad.plans = plansToOffer(cad.plans);
+  const a = cad.plans[0], toPlan = (x: number, y: number): P => [(x - a.x0) * cad.unit, (a.y1 - y) * cad.unit];
+  const { furniture, labels } = readPlanContents(cad, a, catalog, toPlan), plan = readRooms(cad, a, toPlan, drawnAt(furniture));
+  return { cad, a, toPlan, furniture, labels, plan };
+}
+const size = (r: { rects: Rect[] }) => r.rects.reduce((t, q) => t + (q[2] - q[0]) * (q[3] - q[1]), 0);
+const count = (items: { sku: string }[], sku: string) => items.filter(i => i.sku === sku).length;
+/** the office as it should read, whatever way it was drawn */
+function good(s: Style, what: string, o: { furniture?: boolean } = {}) {
+  const r = read(s); assert.ok(r.plan, `${what}: rooms are read`);
+  const rooms = regularize(r.plan!, 0.18, false).rooms.map(size).sort((p, q) => p - q);
+  assert.equal(rooms.length, 2, `${what}: two rooms, not ${rooms.map(v => v.toFixed(1))}`);
+  assert.ok(Math.abs(rooms[0] - 47.2) < 2.5 && Math.abs(rooms[1] - 64) < 2.5, `${what}: ${rooms.map(v => v.toFixed(1))}`);
+  assert.equal(r.plan!.openings.filter(x => x.kind === 'door').length, 2, `${what}: two doors`);
+  if (o.furniture !== false) {
+    assert.equal(r.furniture.report.chairsPlaced, 6, `${what}: six chairs`);
+    assert.equal(count(r.furniture.items, 'flexi-sharing-4'), 1, `${what}: ${r.furniture.items.map(i => i.sku)}`); assert.equal(count(r.furniture.items, 'flexi-linear-2'), 1, `${what}: ${r.furniture.items.map(i => i.sku)}`);
+  }
+  return r;
+}
+
+test('the office reads the same whatever its layers are called', () => {
+  good({}, 'plain names');
+  good({ wall: 'BRICKWORK 230', door: 'SHUTTERS', furn: 'LOOSE FURNITURE', seat: 'CHAIRS' }, 'Indian office names');
+  good({ wall: 'GYP PARTITION', door: 'D-LEAF' }, 'gypsum partitions');
+  good({ wall: '0', door: '0' }, 'walls and doors on layer 0');
+  good({ wall: 'Layer1', door: 'Layer1' }, 'walls and doors on a layer with no meaning');
+});
+
+test('blocks taken apart: desks of four lines and chairs drawn in place are still furniture', () => {
+  good({ exploded: true }, 'exploded');
+  good({ exploded: true, units: 0, k: 1000 }, 'exploded, in millimetres, units not stated');
+});
+
+test('the scale comes from the doors and chairs when the file does not say its units', () => {
+  for (const [k, name] of [[1000, 'millimetres'], [100, 'centimetres'], [1, 'metres'], [39.37, 'inches'], [3.2808, 'feet']] as const) {
+    const { cad } = good({ units: 0, k }, name); assert.ok(Math.abs(cad.unit * k - 1) < 0.02, `${name}: one unit is ${cad.unit} m`);
+  }
+});
+
+test('a plan turned on its sheet, or drawn a long way from the origin, is read straight', () => {
+  good({ turn: 30 }, 'turned 30 degrees');
+  good({ turn: -12.5 }, 'turned 12.5 degrees the other way');
+  good({ at: [512000, 2154000] }, 'at survey coordinates');
+});
+
+test('lines that are not walls do not cut the rooms: tiles, dimensions, grid lines on layer 0', () => {
+  const tiles = Array.from({ length: 14 }, (_, i) => line('0', 0.3 + i * 0.5, 0.05, 0.3 + i * 0.5, 2.6));
+  good({ more: tiles }, 'floor tiles');
+  good({ more: [line('S-GRID', -2, 6, 16, 6), line('S-COLS', 5, -3, 5, 11)] }, 'grid lines, one on the column layer');
+});
+
+test('the screen between two desks on a wall layer is not a wall, and a stray furniture line does not hide a real one', () => {
+  // back-to-back desks with a panel between them, drawn on the partition layer
+  const desk = (y: number) => rect('A-FURN', 1, y, 6, y + 0.6), panel = [line('A-WALL', 1, 1.6, 6, 1.6), line('A-WALL', 1, 1.63, 6, 1.63)];
+  good({ more: [desk(1), desk(1.63), ...panel] }, 'a desk screen', { furniture: false });
+  // an open line on the furniture layer that wanders over the dividing wall
+  good({ more: [poly('A-FURN', [[7.3, 4.2], [8.6, 4.2], [8.6, 7.8], [7.3, 7.8], [7.3, 7.6]], false)] }, 'a stray line over the wall', { furniture: false });
+});
+
+test('windows are read from a layer that says nothing, across the break in the wall', () => {
+  for (const glass of ['0', 'DW', 'A-GLAZ']) {
+    const r = good({ glass }, `window on ${glass}`), plan = withGlass(regularize(r.plan!, 0.18, false), readGlass(r.cad, r.a, r.toPlan)), win = plan.openings.filter(o => o.kind === 'window');
+    assert.equal(win.length, 1, `${glass}: one window`); assert.ok(win[0].hz && win[0].w > 1.7 && win[0].w < 2.2, `${win[0].w}`);
+  }
+});
+
+/* ───── furniture ───── */
+
+const furn = (more: string[]) => read({ more }).furniture;
+
+test('what a wash basin stands on, a planter and a bare box in a washroom are not furniture', () => {
+  const plain = furn([rect('A-FURN', 0.1, 7.4, 1.5, 7.9)]); assert.equal(plain.report.boq.filter(l => l.kind === 'storage' || l.kind === 'counter').length, 1, 'a bare box against the wall is storage');
+  const planter = read({ more: [rect('A-FURN', 0.1, 7.4, 1.5, 7.9), ...[0.35, 0.8, 1.25].map(x => `0\nCIRCLE\n8\nPLANTS\n10\n${x}\n20\n7.65\n40\n0.24`)] }).furniture;
+  assert.equal(planter.report.boq.filter(l => l.kind === 'storage' || l.kind === 'counter').length, 0, 'the same box full of plants is a planter');
+  const wash = furn([rect('A-FURN', 0.1, 7.4, 1.5, 7.9), text('A-TEXT', 0.8, 6.8, 'GENTS TOILET')]); assert.equal(wash.report.boq.filter(l => l.kind === 'storage' || l.kind === 'counter').length, 0, 'nothing bare in a washroom is furniture');
+});
+
+test('a curved reception counter is read as a counter of its length, with the person at it', () => {
+  // a quarter ring, 1.6 m inside and 2.3 m outside, its middle at (4, 2): the person sits in the bend
+  const ring = (r: number, back = false) => { const p = Array.from({ length: 13 }, (_, i) => { const a = (45 + i * 7.5) * Math.PI / 180; return [3.4 + r * Math.cos(a), 0.4 + r * Math.sin(a)] as P; }); return back ? p.reverse() : p; };
+  const cad = read({ exploded: true, more: [poly('A-FURN', [...ring(2.3), ...ring(1.6, true)])] }), line = cad.furniture.report.boq.find(l => l.kind === 'counter');
+  assert.ok(line, JSON.stringify(cad.furniture.report.boq.map(l => [l.kind, l.w, l.d]))); assert.ok(line!.w! > 2700 && line!.w! < 3600 && line!.d! > 550 && line!.d! < 800, `${line!.w} × ${line!.d}`);
+});
+
+test('a reception counter with a raised front, its worktop closed by one line, is one desk', () => {
+  // 3.0 × 0.8 m: the front and its two ends are one outline, the edge the person sits at is a single line
+  const u: P[] = [[1, 2.2], [4, 2.2], [4, 1.4], [3.8, 1.4], [3.8, 2], [1.2, 2], [1.2, 1.4], [1, 1.4]];
+  const cad = read({ exploded: true, more: [poly('A-FURN', u), line('A-FURN', 1.2, 1.4, 3.8, 1.4)] });
+  assert.ok(cad.furniture.report.boq.some(l => Math.abs((l.w ?? 0) - 3000) < 30 && Math.abs((l.d ?? 0) - 800) < 30), JSON.stringify(cad.furniture.report.boq.map(l => [l.kind, l.w, l.d])));
+});
+
+test('floor tiles and dimension lines on layer 0 are not walls', () => {
+  // the cabin is 5 × 6 m or so; whatever is drawn on its floor, its size is what it was without it
+  const was = regularize(read().plan!, 0.18, false).rooms.map(size).sort((p, q) => p - q), r = read().plan!.rooms.map(q => q.rects).flat();
+  const x0 = Math.min(...r.map(q => q[0])), x1 = Math.max(...r.map(q => q[2])), z0 = Math.min(...r.map(q => q[1])), z1 = Math.max(...r.map(q => q[3])); assert.ok(x1 - x0 > 10 && z1 - z0 > 6);
+  const same = (more: string[], what: string) => { const now = regularize(read({ more }).plan!, 0.18, false).rooms.map(size).sort((p, q) => p - q); assert.equal(now.length, was.length, what); now.forEach((v, i) => assert.ok(Math.abs(v - was[i]) < 1.2, `${what}: ${now.map(n => n.toFixed(1))}, not ${was.map(n => n.toFixed(1))}`)); };
+  const step = (n: number, f: (v: number) => string) => Array.from({ length: n }, (_, i) => f((i + 1) * 0.3));
+  same([...step(26, y => line('0', 0, y, 7, y)), ...step(22, x => line('0', x, 0, x, 8))], 'tiles from the corner');
+  same([line('0', 0.2, 0, 0.2, 8), line('0', 0, 0.3, 7, 0.3)], 'dimension lines beside the walls');
+});
+
+test('two flights of stairs out of step, each tread two lines, are one room named Stairs', () => {
+  const W = 'A-WALL', treads = (x0: number, x1: number, y: number) => Array.from({ length: 11 }, (_, i) => [line('0', x0, y + i * 0.3, x1, y + i * 0.3), line('0', x0, y + i * 0.3 + 0.035, x1, y + i * 0.3 + 0.035)]).flat();
+  const box = (x0: number, y0: number, x1: number, y1: number) => [line(W, x0, y0, x1, y0), line(W, x1, y0, x1, y1), line(W, x0, y1, x1, y1), line(W, x0, y0, x0, y1)];
+  // a hall, and beside it a stair 3.6 × 7 m with a door onto the hall
+  const cad = openCad(dxf({ header: { $INSUNITS: 6 }, ents: [
+    ...box(-0.2, -0.2, 13.8, 7.2), line(W, 0, 0, 10, 0), line(W, 0, 7, 10, 7), line(W, 0, 0, 0, 3), line(W, 0, 3.9, 0, 7), line(W, 10.1, 0, 13.6, 0), line(W, 10.1, 7, 13.6, 7), line(W, 13.6, 0, 13.6, 7),
+    line(W, 10, 0, 10, 0.3), line(W, 10.1, 0, 10.1, 0.3), line(W, 10, 0.3, 10.1, 0.3), line(W, 10, 1.2, 10.1, 1.2), line(W, 10, 1.2, 10, 7), line(W, 10.1, 1.2, 10.1, 7), arc('A-DOOR', 10, 0.3, 0.9, 90, 180), line('A-DOOR', 10, 0.3, 9.1, 0.3),
+    ...treads(10.1, 11.75, 2), ...treads(11.95, 13.6, 1.88),
+  ] })), a = cad.plans[0], plan = readRooms(cad, a, (x, y) => [(x - a.x0) * cad.unit, (a.y1 - y) * cad.unit]);
+  assert.deepEqual(plan?.rooms.map(r => r.name).filter(n => /Stairs/.test(n)), ['Stairs']); assert.equal(plan!.rooms.length, 2);
+});
+
+test('an entrance drawn only as a shutter line keeps its room', () => {
+  // the entrance is 3 m wide, one line on the door layer across it
+  const W = 'A-WALL', cad = openCad(dxf({ header: { $INSUNITS: 6 }, ents: [
+    line(W, 0, 0, 2, 0), line(W, 5, 0, 12, 0), line(W, -0.2, -0.2, 2, -0.2), line(W, 5, -0.2, 12.2, -0.2), line(W, 2, -0.2, 2, 0), line(W, 5, -0.2, 5, 0), line('A-DOOR', 2, -0.1, 5, -0.1),
+    line(W, 12, 0, 12, 7), line(W, 12.2, -0.2, 12.2, 7.2), line(W, 0, 7, 12, 7), line(W, -0.2, 7.2, 12.2, 7.2), line(W, 0, 0, 0, 7), line(W, -0.2, -0.2, -0.2, 7.2),
+    line(W, 7, 0, 7, 3), line(W, 7.1, 0, 7.1, 3), line(W, 7, 3, 7.1, 3), line(W, 7, 3.9, 7.1, 3.9), line(W, 7, 3.9, 7, 7), line(W, 7.1, 3.9, 7.1, 7), arc('A-DOOR', 7, 3, 0.9, 90, 180), line('A-DOOR', 7, 3, 6.1, 3),
+  ] })), a = cad.plans[0], plan = readRooms(cad, a, (x, y) => [(x - a.x0) * cad.unit, (a.y1 - y) * cad.unit]);
+  assert.equal(plan?.rooms.length, 2); assert.equal(plan!.openings.filter(o => o.kind === 'door').length, 2);
+});
+
+/* ───── names ───── */
+
+test('a label names a room only when it is a room\'s name', () => {
+  assert.equal(parseLabel('EXISTING TABLE'), null); assert.equal(parseLabel('GLASS PARTITION\nFULL HEIGHT'), null);
+  assert.equal(parseLabel('CAFETERIA -')?.name, 'Cafeteria'); assert.equal(parseLabel('LIFT LOBBY')?.type, 'corridor'); assert.equal(parseLabel('UPS ROOM')?.type, 'utility');
+  assert.notEqual(parseLabel('CABINET\n600 DEEP')?.type, 'cabin');
+});
+
+const room = (name: string, q: Rect, type: Plan['rooms'][number]['type'] = 'open') => ({ id: name, name, type, rects: [q] });
+test('a corridor, reception or cabin label written across an office with desks does not name it', () => {
+  const plan: Plan = { height: 3, openings: [], rooms: [room('Room 1', [0, 0, 20, 10])] }, desks = [{ kind: 'run', w: 4800, seats: 4, at: [[3, 3], [3, 6], [12, 3], [12, 6], [16, 3], [16, 6]] as P[] }];
+  for (const label of ['1500 MM WIDE PASSAGE', 'RECEPTION', 'CABIN 3']) {
+    const r = typeByFurniture(nameRooms(plan, [{ text: label, x: 10, z: 8 }]), desks).rooms[0]; assert.equal(`${r.name}:${r.type}`, 'Open office:open', label);
+  }
+  // with nothing but a reception desk in it, it is the reception
+  assert.equal(typeByFurniture(nameRooms(plan, [{ text: 'RECEPTION', x: 10, z: 8 }]), [{ kind: 'desk', w: 1800, seats: 1, at: [[3, 3]] }]).rooms[0].type, 'reception');
+});
+
+test('small empty rooms are told from their doors; a large table makes a conference room', () => {
+  const door = (c: number, u: number, hz = true) => ({ id: `${c}${u}`, kind: 'door' as const, hz, c, u, w: 0.9 });
+  const plan: Plan = { height: 3, rooms: [room('Room 1', [0, 0, 12, 6]), room('Room 2', [0, 6, 2, 8.5]), room('Room 3', [2, 6, 4, 8.5]), room('Toilet', [4, 6, 6, 8.5], 'utility'), room('Room 5', [12, 0, 19, 6])], openings: [door(6, 1), door(6, 3), door(4, 7, false)] };
+  const out = typeByFurniture(plan, [{ kind: 'meeting', w: 4000, seats: 10, at: [[15, 3]] }, { kind: 'cabin', w: 1200, seats: 2, at: [[18, 1]] }]).rooms.map(r => `${r.name}:${r.type}`);
+  assert.deepEqual(out, ['Room 1:open', 'Store room:utility', 'Lobby:corridor', 'Toilet:utility', 'Conference room:conference']);
+});
+
+test('the box drawn round a pillar in the middle of an office is part of the office', () => {
+  // four rectangles round a hole of 2 × 2 m
+  const ring = { id: 'o', name: 'Office', type: 'open' as const, rects: [[0, 0, 10, 4], [0, 6, 10, 10], [0, 4, 4, 6], [6, 4, 10, 6]] as Rect[] };
+  const next = room('Next', [10, 0, 14, 10]), hole = fillGaps([ring, next]), pillar = fillGaps([ring, next], 1.5, [{ id: 'c', x: 5, z: 5, w: 0.6, d: 0.6 }]);
+  assert.equal(hole.length, 3); assert.equal(pillar.length, 2); assert.ok(Math.abs(size(pillar[0]) - 100) < 0.01);
+});
+
+/* ───── where the furniture ends up ───── */
+
+const sizeOf = (sku: string) => (Object.hasOwn(PRODUCT, sku) ? PRODUCT[sku] : null) ?? cadProduct(sku);
+const piece = (id: string, sku: string, x: number, z: number, r = 0, src?: string): Item => ({ id, sku, x, z, r, fin: {}, ...(src ? { src } : {}) });
+const hall: Plan = { height: 3, openings: [], rooms: [room('Room 1', [0, 0, 12, 8])] };
+
+test('the workstations of one drawn row move together, and never onto somebody else\'s chair', () => {
+  // two in a row, the first 0.2 m into the left wall
+  const row = [piece('a', 'flexi-sharing-4', 1.0, 3, 0, 'd0'), piece('b', 'flexi-sharing-4', 3.41, 3, 0, 'd0')], s = settle(row, hall, sizeOf, i => i.src);
+  assert.deepEqual(s.stuck, []); assert.ok(s.items[0].x > 1.2); assert.ok(Math.abs(s.items[1].x - s.items[0].x - 2.41) < 1e-9, 'still side by side');
+  // a desk that has to leave a table finds the spots on both sides taken by people
+  const items = [piece('t', 'cad-table-2400x1200', 6, 4), piece('u', 'flexi-linear-2', 6, 4.75, 0, 'd1'), ...[5, 6, 7].map((x, i) => piece(`c${i}`, 'echo', x, 5.7, Math.PI))];
+  const out = settle(items, hall, sizeOf, i => i.src), u = out.items[1];
+  if (!out.stuck.length) assert.ok(out.items.slice(2).every(c => Math.abs(c.x - u.x) > 1.3 || Math.abs(c.z - u.z) > 0.4), 'clear of the chairs');
+});
+
+test('a counter drawn wall to wall is cut to the room, and a detail beside the plan is not counted', () => {
+  const plan: Plan = { height: 3, openings: [], rooms: [room('Pantry', [0, 0, 3, 3])] };
+  const boq = { file: 'x', blocks: [], lines: [{ kind: 'counter', w: 3150, d: 610, block: null, qty: 2, seats: 0, placed: { 'cad-counter-3150x610': 2 }, ids: ['d0', 'd1'], at: [[1.5, 0.4], [20, 20]] }] } as unknown as DrawingBoq;
+  const o = openDrawn([piece('a', 'cad-counter-3150x610', 1.5, 0.4, 0, 'd0'), piece('b', 'cad-counter-3150x610', 20, 20, 0, 'd1')], boq, plan);
+  assert.equal(o.stuck, 0); assert.equal(o.left, 1); assert.equal(o.items.length, 1); assert.match(o.items[0].sku, /^cad-counter-2\d{3}x610$/);
+  assert.equal(o.boq!.lines[0].qty, 1); assert.deepEqual(o.boq!.lines[0].ids, ['d0']);
+});

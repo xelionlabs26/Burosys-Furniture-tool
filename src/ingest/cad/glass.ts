@@ -2,7 +2,8 @@ import { deriveWalls, orphanOpenings, type WallSeg } from '../../model/walls.ts'
 import { uid, type Opening, type Partition, type Plan } from '../../model/types.ts';
 
 /** a straight line of glass on the drawing, in plan metres: it runs along x at z = c (`hz`), or along z at x = c, from a0 to a1 */
-export interface GlassLine { hz: boolean; c: number; a0: number; a1: number }
+export interface GlassLine { hz: boolean; c: number; a0: number; a1: number;
+  /** drawn on a layer that does not say it is glass: a window in an outer wall, never a glass partition */ plain?: boolean }
 
 /** the stretches of [lo, hi] that the spans cover, with small breaks (mullions, frames) closed */
 function covered(spans: [number, number][], lo: number, hi: number, join = 0.2): [number, number][] {
@@ -35,9 +36,10 @@ export function withGlass(plan: Plan, lines: GlassLine[]): Plan {
   // glass is drawn inside the wall's thickness, or just off the room's edge on a thick wall
   const REACH = 0.45;
   /** the glass that belongs to a wall: within reach of it, and no other wall along the same stretch is nearer */
-  const glassOn = (s: WallSeg): [number, number][] => {
+  const glassOn = (s: WallSeg, out: boolean): [number, number][] => {
     const spans: [number, number][] = [];
     for (const l of lines) {
+      if (l.plain && !out) continue;
       const off = Math.abs(l.c - s.c); if (l.hz !== s.hz || off > REACH) continue;
       const a = Math.max(l.a0, s.a0), b = Math.min(l.a1, s.a1); if (b - a < 0.05) continue;
       if (segs.some(t => t !== s && t.hz === s.hz && Math.abs(l.c - t.c) < off - 1e-6 && Math.min(b, t.a1) - Math.max(a, t.a0) >= (b - a) / 2)) continue;
@@ -46,9 +48,9 @@ export function withGlass(plan: Plan, lines: GlassLine[]): Plan {
     return covered(spans, s.a0, s.a1);
   };
   for (const s of segs) {
-    const len = s.a1 - s.a0, got = glassOn(s);
+    const len = s.a1 - s.a0, out = outer(s), got = glassOn(s, out);
     if (!got.length) continue;
-    if (!outer(s)) {
+    if (!out) {
       const glass = got.reduce((t, [a, b]) => t + b - a, 0), doors = s.ops.filter(o => o.kind !== 'window' && o.kind !== 'glazing').reduce((t, o) => t + o.w, 0);
       // mostly glass, not counting its doorways
       if (!s.kind && glass >= Math.max(0.6, (len - doors) * 0.6)) partitions.push({ id: uid('p'), hz: s.hz, c: s.c, u: (s.a0 + s.a1) / 2, kind: 'glass', film: 'band' });

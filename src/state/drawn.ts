@@ -65,28 +65,66 @@ export interface Opened {
  * straight to a product (`ImportReport.spare`).
  */
 export function openDrawn(items: Item[], boq: DrawingBoq | undefined, plan: Plan, spare: Record<string, DrawnAlts> = {}): Opened {
+  // details drawn beside the plan are not part of the office: they are not placed, and not counted
+  boq = boq && inPlan(boq, plan);
   const out: Opened = { items, boq, moved: 0, turned: 0, resized: 0, left: 0, stuck: 0, tight: 0 };
   if (!plan.rooms.length || !items.length) return out;
   out.items = fitDrawn(items, plan, i => i.src);
   const waysOf = (src: string) => { const a = out.boq?.alts; return a && Object.hasOwn(a, src) ? a[src] : Object.hasOwn(spare, src) ? spare[src] : undefined; };
   const gone = new Set<string>(), done = new Set<string>();
-  for (let pass = 0; pass < 3; pass++) {
-    const s = settle(out.items, plan, sizeOf);
+  let last = false;
+  for (let pass = 0; pass < 5; pass++) {
+    const s = settle(out.items, plan, sizeOf, i => i.src, last);
     out.items = s.items; out.moved += s.moved; out.turned += s.turned; out.left += s.outside.length; out.stuck = s.stuck.length; out.tight = s.tight;
     for (const it of s.outside) if (it.src) gone.add(it.src);
     const swap = new Set<string>();
     for (const i of s.stuck) { const src = s.items[i].src; if (out.boq && src && !done.has(src) && waysOf(src)?.drawn && choiceOf({ boq: out.boq } as Design, src) !== 'drawn') swap.add(src); }
-    if (!swap.size) break;
+    if (!swap.size) {
+      if (!s.stuck.length || last) break;
+      last = true; continue;
+    }
     for (const src of swap) {
       const ways = waysOf(src)!, placed: Item[] = fitDrawn(ways.drawn!, plan, () => src).flatMap(q => { const p = sizeOf(q.sku); return p ? [{ id: uid('f'), sku: q.sku, x: q.x, z: q.z, r: q.r, fin: defaultFinish(p), src }] : []; });
+      done.add(src);
+      // the drawn size is no better where it stands in a wall itself
+      if (settle(placed, plan, sizeOf).stuck.length) continue;
       out.items = [...out.items.filter(i => i.src !== src), ...placed];
       out.boq = { ...out.boq!, alts: { ...out.boq!.alts, [src]: ways }, chosen: { ...out.boq!.chosen, [src]: 'drawn' } };
-      done.add(src); out.resized++;
+      out.resized++;
+    }
+  }
+  // a counter or cabinet drawn wall to wall can be a little longer than the room as it is traced: it is cut to fit
+  if (out.stuck) {
+    for (const by of [0.1, 0.2, 0.3, 0.4]) {
+      const s = settle(out.items, plan, sizeOf); if (!s.stuck.length) { out.stuck = 0; break; }
+      out.stuck = s.stuck.length;
+      const cut = out.items.slice();
+      for (const i of s.stuck) {
+        const it = items.find(q => q.id === out.items[i].id) ?? out.items[i], m = /^(cad-(?:store|counter)-)(\d+)(x\d+(?:-\w+)?)$/.exec(it.sku);
+        if (m && +m[2] >= 1500) cut[i] = { ...out.items[i], sku: `${m[1]}${+m[2] - by * 1000}${m[3]}` };
+      }
+      const t = settle(cut, plan, sizeOf);
+      if (t.stuck.length < s.stuck.length) { out.items = t.items; out.stuck = t.stuck.length; }
     }
   }
   // a drawn piece none of which is left is "removed" in the review panel, where it can be put back
   for (const src of gone) { const b = out.boq; if (b?.alts && Object.hasOwn(b.alts, src) && !out.items.some(i => i.src === src)) out.boq = { ...b, chosen: { ...b.chosen, [src]: 'removed' } }; }
   return out;
+}
+
+/** the bill of quantities without what is drawn clear of every room (a detail, a legend, the flat next door) */
+function inPlan(boq: DrawingBoq, plan: Plan): DrawingBoq {
+  const near = ([x, z]: [number, number]) => plan.rooms.some(r => r.rects.some(q => x > q[0] - 0.6 && x < q[2] + 0.6 && z > q[1] - 0.6 && z < q[3] + 0.6));
+  if (!plan.rooms.length || boq.lines.every(l => !l.at || l.at.every(near))) return boq;
+  const out = new Set<string>(), lines = boq.lines.flatMap(l => {
+    if (!l.at || l.at.length !== l.qty) return [l];
+    const keep = l.at.map(near), qty = keep.filter(Boolean).length; if (qty === l.qty) return [l];
+    l.ids?.forEach((id, i) => { if (!keep[i]) out.add(id); });
+    if (!qty) return [];
+    return [{ ...l, qty, at: l.at.filter((_, i) => keep[i]), ...(l.ids ? { ids: l.ids.filter((_, i) => keep[i]) } : {}), placed: Object.fromEntries(Object.entries(l.placed).map(([k, n]) => [k, Math.max(1, Math.round((n * qty) / l.qty))])) }];
+  });
+  const rest = <T,>(o: Record<string, T> | undefined) => o && Object.fromEntries(Object.entries(o).filter(([k]) => !out.has(k)));
+  return { ...boq, lines, ...(boq.alts ? { alts: rest(boq.alts) } : {}), ...(boq.chosen ? { chosen: rest(boq.chosen) } : {}) };
 }
 
 /** what is furnished for a drawn piece now */

@@ -33,16 +33,16 @@ export type CadClass =
  * `\b` words must stand alone; the rest may sit inside a longer word ("1bsofa", "Sanitrywere").
  */
 const VOCAB: [CadClass, RegExp][] = [
-  ['note', /text|\btxt|\banno|\baano|\bdims?\b|dimension|\btags?\b|\biden\b|symbol|title|border|\bformat\b|defpoints|\bgrids?\b|\bsect\b|section|\belev\b|elevation|\bdtl\b|detail|\bnum\b|number|legend|north|viewport|\bvp\b|leader|\bnotes?\b|\blevel\b|\bmark|hatch|\bpatt|\bsite\b|\broad\b|landscape|\bsheet\b|\bframe\b|revision|\bkey ?plan|schedule|\bcentre ?line|center ?line|\bcl\b|\baxis\b|\bhidden\b|construction ?line|setting ?out/],
-  ['decor', /plant|\btree|\bpalm\b|\bdec\b|decor|\brugs?\b|carpet|\bart\b|artwork|painting|sculpt|\bvase|planter|accessor|\bmat\b|curtain|\bblind/],
+  ['note', /text|\btxt|\banno|\baano|\bdims?\b|dimension|\btags?\b|\biden\b|symbol|title|border|\bformat\b|defpoints|\bgrids?\b|\bsect\b|section|\belev\b|elevation|\bdtl\b|detail|\bnum\b|number|legend|north|viewport|\bvp\b|leader|\bnotes?\b|\blevel\b|\bmark|hatch|\bpatt|\bsite\b|\broad\b|landscape|\bsheet\b|\bframe\b|revision|\bkey ?plan|schedule|\bcentre ?line|center ?line|\bcl\b|\baxis\b|\bhidden\b|construction ?line|setting ?out|demol|dismantl|\bcol(?:umn)?s? (?:cent|grid|line)|grid ?line/],
+  ['decor', /people|\bcars?\b|vehicle|plant|\btree|\bpalm\b|\bdec\b|decor|\brugs?\b|carpet|\bart\b|artwork|painting|sculpt|\bvase|planter|accessor|\bmat\b|curtain|\bblind/],
   ['fixture', /\bpfix\b|sanit|toilet|\bw ?c\b|\bewc\b|\biwc\b|plumb|basin|\bsink|urinal|\bur\b|commode|faucet|\btap\b|shower|\bbath|dispenser|dustbin|\bbin\b|grab ?bar|stop ?cock|\btrap|nahani|\bdrain|\bwash\b|lavator|\bcistern|bidet|\bjet ?spray|hand ?dryer|mirror/],
-  ['equipment', /\beqp\b|equip|\bav\b|applian|\bfire\b|fridge|refriger|microwave|\boven\b|printer|copier|xerox|\bmfd\b|\btv\b|televis|\bscreen\b|projector|\bserver ?rack|\bups\b|vending|coffee ?m|water ?cooler|water ?disp|\bcpu\b|monitor|\blaptop|\bcomputer|\bega\b|hose ?reel|extinguish/],
-  ['services', /\belec|\bele\b|\bpowr\b|\bpower\b|\blight|\blite\b|\bjb\b|switch|socket|\bdata\b|cable|\btray\b|conduit|raceway|hvac|\bduct|\bac\b|cassette|diffus|grill|sprink|\bclng\b|ceil|\brcp\b|\bbeam|bracing|sleeve|\bwaste\b|\bwater\b|\bsmoke\b|detector|\bcctv\b|\bspeaker|\bfan\b|\bdb\b|\bldb\b|\bfcu\b|\bahu\b/],
-  ['finish', /\bflor\b|floor|\btile|granite|marble|\bstone\b|skirting|finish|cladding|\bdado\b|veneer|panel+ing|laminate|\bpaint|\bstrip\b|\bstrs\b|stair|\bstep|\bramp\b|\blift\b|elevator|\bhral\b|handrail|railing|\bslab\b|threshold|\bpaver|wall ?paper/],
+  ['equipment', /\beqpt?\b|equip|\bav\b|applian|\bfire\b|fridge|refriger|microwave|\boven\b|printer|copier|xerox|\bmfd\b|\btv\b|televis|\bscreen\b|projector|\bserver ?rack|\bups\b|vending|coffee ?m|water ?cooler|water ?disp|\bcpu\b|monitor|\blaptop|\bcomputer|\bega\b|hose ?reel|extinguish/],
+  ['services', /\belec|\bele\b|\bpowr\b|\bpower\b|\blight|\blite\b|\bjb\b|switch|socket|\bdata\b|cable|\btray\b|conduit|raceway|hvac|\bduct|\bac\b|cassette|diffus|grill|sprink|\bclng\b|ceil|\brcp\b|\bbeam|bracing|sleeve|\bwaste\b|\bwater\b|\bsmoke\b|detector|\bcctv\b|\bspeaker|\bfan\b|\bdb\b|\bldb\b|\bfcu\b|\bahu\b|\bclg\b|\bfc\b|wiring|\blooping\b|\bcoves?\b|pelmet/],
+  ['finish', /\bflor\b|\bflr\b|floor|\btile|granite|marble|\bstone\b|skirting|finish|cladding|\bdado\b|veneer|panel+ing|laminate|\bpaint|\bstrip\b|\bstrs\b|stair|\bstep|\bramp\b|\blift\b|elevator|\bhral\b|handrail|railing|\bslab\b|threshold|\bpaver|wall ?paper/],
   ['door', /door|\bdr\b|\bshutter/],
   ['seat', /chair|\bchar\b|\bch ?\d|seat|stool|sofa|couch|\bbench|lounger|\bpouf|ottoman|settee/],
-  ['furniture', /furn|\bfur\b|\bdesk|table|\btbl\b|workst|work ?station|\bw ?s\b|storage|cabinet|credenza|locker|pedestal|\bped\b|shel[fv]|\brack\b|cupboard|wardrobe|console|counter|\bmodu\b|\bloose\b|cubicle|\bpod\b|booth|\bbed\b|\bcot\b|reception ?(?:desk|table)|compactor/],
-  ['wall', /wall|\bpart\b|partition|brick|mason|\brcc\b|\bcols?\b|column|pillar|\bglaz|glass|\bgl\b|window|\bwndw\b|\bwin\b|facade|mullion|\bcore\b|\bshaft\b|\bjamb\b|\bplas\b|structure|\bstruc\b|\bdgu\b/],
+  ['furniture', /furn|\bfur\b|\bdesk|table|\btbl\b|workst|work ?station|\bw ?s\b|storage|cabinet|credenza|locker|pedestal|\bped\b|shel[fv]|\brack\b|cupboard|wardrobe|console|counter|\bmodu\b|(?<!part )(?<!partition )\bmodular\b|\bff ?e\b|millwork|casework|joinery|\bloose\b|cubicle|\bpod\b|booth|\bbed\b|\bcot\b|reception ?(?:desk|table)|compactor/],
+  ['wall', /wall|\bpart\b|partition|\bprtn\b|\bptn\b|gypsum|(?<!\bdt )\bgyp\b|\bdry ?wall|block ?work|\bcmu\b|\baac\b|brick|mason|\brcc\b|\bcols?\b|column|\bclmn\b|pillar|\bglaz|\bglz\b|glass|\bglss\b|\bgl\b|window|\bwndw\b|\bwin\b|facade|mullion|\bcore\b|\bshaft\b|\bjamb\b|\bplas\b|structure|\bstruc\b|\bdgu\b/],
 ];
 
 /** words people get wrong often enough to check for a near miss */
@@ -65,16 +65,40 @@ function near(a: string, b: string): boolean {
 const memo = new Map<string, CadClass>();
 /** the name with an xref's bound prefix dropped, in lower case, words and numbers apart */
 export function plainName(name: string): string {
-  return name.replace(/^.*\$\d+\$/, '').toLowerCase().replace(/([a-z])(\d)/g, '$1 $2').replace(/(\d)([a-z])/g, '$1 $2').replace(/[^a-z0-9]+/g, ' ').trim();
+  return name.replace(/^.*\$\d+\$/, '').replace(/^.*\|/, '').toLowerCase().replace(/([a-z])(\d)/g, '$1 $2').replace(/(\d)([a-z])/g, '$1 $2').replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+/** which floor or which sheet it is on says nothing about the thing: "5TH FLOOR WALL", "FURNITURE LAYOUT - DOOR" */
+const PLACE = /\b(?:(?:ground|first|second|third|fourth|fifth|top|typical|upper|lower|terrace|basement|mezzanine|\d+(?: ?(?:st|nd|rd|th))?) (?:floor|flr)(?: plan)?|(?:floor|furniture|layout) plan|(?:furniture|floor|office) layout)\b/g;
+/** words that say which one it is, not what it is: "WALL - FIRE RATED", "PARTITION 75 MM", "DOOR (TOILET)" */
+const WHICH = '(?: (?:fire|rated|fr|hr|toilet|lift|stair(?:case)?|core|shaft|duct|ext(?:ernal|erior)?|int(?:ernal|erior)?|new|old|exist(?:ing)?|full|half|high|low|height|ht|type|thk|thick|mm|\\d+|[a-z]))*$';
+const WALLS = '(?:walls?|partitions?|part|prtn|ptn|glazing|windows?|brick ?work|block ?work|masonry)', DOORS = '(?:doors?|shutters?)', SEATS = '(?:chairs?|stools?|sofas?)';
+const isWall = new RegExp(`\\b${WALLS}${WHICH}`), isDoorName = new RegExp(`\\b${DOORS}${WHICH}`), isSeat = new RegExp(`\\b${SEATS}${WHICH}`);
+/** notes about a wall or a door are not walls and doors */
+const ABOUT = /text|\btxt|\banno|\bdims?\b|dimension|\btags?\b|\biden\b|\belev\b|elevation|\bsect\b|section|\bdtl\b|detail|hatch|\bpatt|demol|dismantl|schedule|legend|symbol|hidden|\bdt\b/;
+const SITS = /furn|table|\bdesk|workst|work ?station|storage|cabinet|cubicle/;
+/**
+ * The last word names the thing and the words before it say which one: a "TOILET PARTITION", a "CURTAIN WALL" and a
+ * "FIRE RATED PARTITION" are walls and a "TOILET DOOR" is a door, though toilet, curtain and fire are words of their own.
+ */
+function headOf(n: string): CadClass | null {
+  if (ABOUT.test(n)) return null;
+  // "MEETING TABLE WITH CHAIRS" and "4 SEATER TABLE" are tables; a "DESK CHAIR" is a chair
+  if (/table|\bdesk|workst|work ?station/.test(n) && /chair|seater/.test(n)) return isSeat.test(n) && !/with|and|\bn\b/.test(n) ? 'seat' : 'furniture';
+  if (isDoorName.test(n) || (/door/.test(n) && isWall.test(n))) return 'door';
+  return isWall.test(n) && !SITS.test(n) ? 'wall' : null;
 }
 
 /** what a layer name or a block name says the thing is; 'unknown' when it says nothing */
 export function classOf(name: string): CadClass {
   const hit = memo.get(name); if (hit) return hit;
-  const n = plainName(name);
+  const whole = plainName(name), n = whole.replace(PLACE, ' ').replace(/ +/g, ' ').trim() || whole;
   let out: CadClass = 'unknown';
   // a name AutoCAD made up ("A$C7CE12493", "*U308") says nothing, whatever letters it happens to hold
-  if (!/^(?:a\$c?[0-9a-f]{5,}|\*[a-z]\d*)$/i.test(name.replace(/^.*\$\d+\$/, ''))) for (const [k, re] of VOCAB) if (re.test(n)) { out = k; break; }
+  if (!/^(?:a\$c?[0-9a-f]{5,}|\*[a-z]\d*)$/i.test(name.replace(/^.*\$\d+\$/, '').replace(/^.*\|/, ''))) {
+    const head = headOf(n);
+    if (head) out = head; else for (const [k, re] of VOCAB) if (re.test(n)) { out = k; break; }
+  }
   if (out === 'unknown') {
     // a misspelt word: "chiar", "funiture", "furnitre"
     search: for (const w of n.split(' ')) { if (w.length < 5) continue; for (const [word, k] of KEY_WORDS) if (near(w, word)) { out = k; break search; } }
@@ -104,6 +128,6 @@ export function wetKind(name: string): 'toilet' | 'pantry' | null {
 }
 
 /** a column of the building, by its layer or block name ("A-COLS", "COL. EZ", "COLUMN CLADDING") */
-export const isColumn = (name: string) => /\bcols?\b|column|pillar/.test(plainName(name));
+export const isColumn = (name: string) => /\bcols?\b|column|\bclmn\b|pillar/.test(plainName(name)) && !/cent(?:re|er)|\bgrid|\blines?\b/.test(plainName(name));
 /** glass in a wall, by its layer or block name: glazing, windows, glass partitions ("A-GLAZ", "A-WNDW", "I-PART MODULAR-DGU") */
-export const isGlass = (name: string) => /\bglaz|glass|\bgl\b|window|\bwndw\b|\bwin\b|\bdgu\b|mullion|curtain ?wall/.test(plainName(name));
+export const isGlass = (name: string) => /\bglaz|\bglz\b|glass|\bglss\b|\bsgu\b|\bgl\b|window|\bwndw\b|\bwin\b|\bdgu\b|mullion|curtain ?wall/.test(plainName(name));

@@ -1,10 +1,11 @@
-import { OPENING_KINDS, uid, type Opening, type OpeningKind, type Plan, type Rect, type Room, type RoomType } from './types.ts';
+import { OPENING_KINDS, uid, type Column, type Opening, type OpeningKind, type Plan, type Rect, type Room, type RoomType } from './types.ts';
 import type { Footprint } from './placement.ts';
 import { deriveWalls, nearestWall, solidRuns } from './walls.ts';
 
 const GRID = 0.05;
 export const snapTo = (v: number, g = GRID) => Math.round(Math.round(v / g) * g * 1000) / 1000;
 
+const SPREAD = 0.5;
 /** Pull nearly-equal coordinates onto one line so that neighbouring rooms share a wall. */
 function cluster(values: number[], tol: number): (v: number) => number {
   const sorted = [...new Set(values)].sort((a, b) => a - b);
@@ -13,9 +14,32 @@ function cluster(values: number[], tol: number): (v: number) => number {
     const g = groups[groups.length - 1];
     if (g && v - g[g.length - 1] <= tol) g.push(v); else groups.push([v]);
   }
+  // a chain of edges each close to the next can run on for metres in a large plan: cut it at its widest gaps, so that
+  // no edge is pulled further than the thickness of a wall. The two faces of a 0.3 m wall still meet in the middle
+  for (let i = 0; i < groups.length; i++) {
+    const g = groups[i]; if (g[g.length - 1] - g[0] <= SPREAD || g.length < 3) continue;
+    let at = 1; for (let k = 2; k < g.length; k++) if (g[k] - g[k - 1] > g[at] - g[at - 1] + 1e-9) at = k;
+    groups.splice(i, 1, g.slice(0, at), g.slice(at)); i--;
+  }
   const map = new Map<number, number>();
   for (const g of groups) { const m = snapTo(g.reduce((a, b) => a + b, 0) / g.length); for (const v of g) map.set(v, m); }
   return v => map.get(v) ?? snapTo(v);
+}
+
+/** a narrow strip of floor that belongs to the rectangle beside it: the few centimetres in front of a recess, along a column line */
+function strip(q: Rect, all: Rect[]): boolean {
+  const w = q[2] - q[0], d = q[3] - q[1], tall = d > w; if (Math.min(w, d) < 0.2 || Math.max(w, d) < 0.6) return false;
+  const [n0, n1, u0, u1] = tall ? [q[0], q[2], q[1], q[3]] : [q[1], q[3], q[0], q[2]]; let best = 0;
+  for (const side of [n0, n1]) {
+    let shared = 0;
+    for (const o of all) {
+      if (o === q || o[2] - o[0] < 0.6 || o[3] - o[1] < 0.6) continue;
+      const [m0, m1, v0, v1] = tall ? [o[0], o[2], o[1], o[3]] : [o[1], o[3], o[0], o[2]];
+      if (Math.abs((side === n0 ? m1 : m0) - side) < 1e-6 || (m0 < side - 1e-6 && m1 > side + 1e-6)) shared += Math.max(0, Math.min(u1, v1) - Math.max(u0, v0));
+    }
+    best = Math.max(best, shared);
+  }
+  return best >= 0.8 * (u1 - u0);
 }
 
 /**
@@ -30,9 +54,9 @@ export function regularize(plan: Plan, tol = 0.18, recentre = true): Plan {
     ...r,
     rects: r.rects
       .map(q => [fx(Math.min(q[0], q[2])), fz(Math.min(q[1], q[3])), fx(Math.max(q[0], q[2])), fz(Math.max(q[1], q[3]))] as Rect)
-      .filter(q => q[2] - q[0] >= 0.6 && q[3] - q[1] >= 0.6),
+      .filter((q, i, all) => (q[2] - q[0] >= 0.6 && q[3] - q[1] >= 0.6) || strip(q, all)),
   })).filter(r => r.rects.length);
-  rooms = fillGaps(resolveOverlaps(rooms));
+  rooms = fillGaps(resolveOverlaps(rooms), 1.5, plan.columns);
   let openings = plan.openings.map(o => ({ ...o })), partitions = (plan.partitions ?? []).map(o => ({ ...o })), columns = (plan.columns ?? []).map(c => ({ ...c }));
   if (recentre && rooms.length) {
     const mx = Math.min(...rooms.flatMap(r => r.rects.map(q => q[0]))), mz = Math.min(...rooms.flatMap(r => r.rects.map(q => q[1])));
@@ -96,7 +120,7 @@ export function resolveOverlaps(rooms: Room[]): Room[] {
  * become a corridor of their own. Space open to the outside (verandas, the notch of an L-shaped
  * building) is not enclosed and is left alone.
  */
-export function fillGaps(rooms: Room[], small = 1.5): Room[] {
+export function fillGaps(rooms: Room[], small = 1.5, columns: Column[] = []): Room[] {
   if (rooms.length < 2) return rooms;
   const xs = [...new Set(rooms.flatMap(r => r.rects.flatMap(q => [q[0], q[2]])))].sort((a, b) => a - b);
   const zs = [...new Set(rooms.flatMap(r => r.rects.flatMap(q => [q[1], q[3]])))].sort((a, b) => a - b);
@@ -116,7 +140,9 @@ export function fillGaps(rooms: Room[], small = 1.5): Room[] {
     while (q.length) { const c = q.pop()!; cells.push(c); for (const [di, dj] of N4) { const a = c[0] + di, b = c[1] + dj; if (a >= 0 && b >= 0 && a < nx && b < nz && own[a][b] < 0 && !outside[a][b] && !seen[a][b]) { seen[a][b] = true; q.push([a, b]); } } }
     const rects = cells.map(([a, b]) => [xs[a], zs[b], xs[a + 1], zs[b + 1]] as Rect);
     const area = rects.reduce((s, r) => s + rectArea(r), 0);
-    if (area < small) {
+    // (the box round a pillar in the middle of an office is part of the office, however large it was drawn)
+    const pillar = area < 8 && columns.some(c => rects.some(q => c.x > q[0] && c.x < q[2] && c.z > q[1] && c.z < q[3]));
+    if (area < small || pillar) {
       const shared = new Map<number, number>();
       for (const [a, b] of cells) for (const [di, dj] of N4) { const u = a + di, v = b + dj; if (u < 0 || v < 0 || u >= nx || v >= nz) continue; const o = own[u][v]; if (o < 0) continue; shared.set(o, (shared.get(o) ?? 0) + (di ? zs[b + 1] - zs[b] : xs[a + 1] - xs[a])); }
       const best = [...shared.entries()].sort((p, q2) => q2[1] - p[1])[0];
@@ -215,11 +241,13 @@ export function samplePlan(): Plan {
 export function keepInRooms<T extends { x: number; z: number }>(items: T[], plan: Plan, reach = 0.6): T[] {
   const rects = plan.rooms.flatMap(r => r.rects);
   if (!rects.length) return items;
+  const dull = new Set(plan.rooms.filter(r => r.type === 'utility').flatMap(r => r.rects));
   return items.map(it => {
     let best: Rect | null = null, bd = Infinity;
     for (const q of rects) {
       const dx = Math.max(q[0] - it.x, 0, it.x - q[2]), dz = Math.max(q[1] - it.z, 0, it.z - q[3]), d = Math.hypot(dx, dz);
-      if (d < bd) { bd = d; best = q; }
+      // between a room and a shaft, the room: nobody puts a cabinet in a shaft
+      if (d < bd - (d && dull.has(q) ? 0.3 : 0) || (d < bd + 0.3 && d <= reach && best && bd && dull.has(best) && !dull.has(q))) { bd = d; best = q; }
     }
     if (!best || bd === 0 || bd > reach) return it;
     const m = 0.03, cl = (v: number, a: number, b: number) => (b - a > m * 2 ? Math.min(b - m, Math.max(a + m, v)) : (a + b) / 2);

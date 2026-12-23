@@ -79,16 +79,26 @@ export interface Shape {
   tall?: boolean;
   /** nobody sits at it and no note names it: the reader took it for a counter (a servery, a pantry or reception unit) or a table */
   role?: 'counter' | 'table';
+  /** a curved counter, read as a straight one: kept at its drawn size, whoever sits at it */
+  bent?: boolean;
+  /** an oval or boat-shaped top: a meeting table, never a workstation */
+  oval?: boolean;
+  /** the way the back of a sofa or an armchair points, when it is drawn */
+  back?: V;
   /** the return of an L-shaped desk: a person sitting at it sits at this desk */
   ret?: Shape;
 }
-export interface Chair { c: V; w: number; d: number; name: string; ex: V; ey: V; front: V; shape?: Shape; wet?: boolean }
+export interface Chair { c: V; w: number; d: number; name: string; ex: V; ey: V; front: V; shape?: Shape; wet?: boolean;
+  /** drawn in place, not a block: it has no front of its own, so it faces the desk it stands at */
+  loose?: boolean }
 
 /** distance from a point to a shape's outline (0 inside), and the direction towards it */
 export function reach(s: Shape, p: V): { dist: number; dir: V } {
   const r = sub(p, s.c);
   if (s.round) { const l = len(r), d = Math.max(0, l - s.w / 2); return { dist: d, dir: unit([-r[0], -r[1]]) }; }
   const u = dot(r, s.a), v = dot(r, s.b), du = Math.max(0, Math.abs(u) - s.w / 2), dv = Math.max(0, Math.abs(v) - s.d / 2);
+  // pushed in under the top: from the edge it is nearest to, which may be an end
+  if (!du && !dv && s.w / 2 - Math.abs(u) < s.d / 2 - Math.abs(v)) return { dist: 0, dir: u >= 0 ? [-s.a[0], -s.a[1]] : s.a };
   // inside, or level with the long side: straight across; otherwise towards the nearest corner or end
   if (du === 0) return { dist: dv, dir: v >= 0 ? [-s.b[0], -s.b[1]] : s.b };
   if (dv === 0) return { dist: du, dir: u >= 0 ? [-s.a[0], -s.a[1]] : s.a };
@@ -202,6 +212,11 @@ export function placeShapes(all: Shape[], seats: Chair[], ctx: PlaceContext): { 
     const from = placed.length;
     const nA = s.A.length, nB = s.B.length, nE = s.E.length, n = nA + nB + nE;
     if (s.tall) return 'tall';
+    if (s.bent) {
+      // a curved reception counter: its front is away from the person behind it, or from the wall
+      const at = n ? s.A.length >= s.B.length : wallGap(s.c, s.b) <= wallGap(s.c, neg(s.b));
+      put(generic('counter', s), s.c, at ? neg(s.b) : s.b, 'counter'); [...s.A, ...s.B, ...s.E].forEach(ch => keep(ch)); report.shapes++; return 'counter';
+    }
     if (s.round) {
       if (!n && s.w > 1.6) { report.skipped++; return 'other'; }
       const p = catalog.find(q => q.round && Math.abs(q.w - s.w) <= 0.15);
@@ -221,17 +236,17 @@ export function placeShapes(all: Shape[], seats: Chair[], ctx: PlaceContext): { 
         const p = catalog.filter(q => q.cat === 'lounge' && q.seats === 1).sort((x, y) => Math.abs(x.w - s.w) - Math.abs(y.w - s.w))[0];
         if (!p || Math.abs(p.w - s.w) > 0.4) { report.skipped++; return 'other'; }
         const dirs: V[] = [s.b, neg(s.b), s.a, neg(s.a)], gaps = dirs.map(v => wallGap(s.c, v)), k = gaps.indexOf(Math.min(...gaps));
-        let front = neg(dirs[k]);
-        if (gaps[k] >= 1.19) {
+        let front = neg(s.back ?? dirs[k]);
+        if (!s.back && gaps[k] >= 1.19) {
           const t = all.filter(o => o !== s && !o.lounge && len(sub(o.c, s.c)) <= 3).sort((x, y) => len(sub(x.c, s.c)) - len(sub(y.c, s.c)))[0];
           if (t) { const v = sub(t.c, s.c); front = [...dirs].sort((x, y) => dot(y, v) - dot(x, v))[0]; }
         }
         put(p.sku, s.c, front, 'sofa'); report.shapes++; return 'sofa';
       } else if ((s.fromBlock || s.sofa) && s.w >= 1.3 && s.w <= 2.7 && s.d >= 0.7 && s.d <= 1.15) {
         const p = catalog.filter(q => q.cat === 'lounge' && (q.seats ?? 0) >= 2).sort((x, y) => Math.abs(x.w - s.w) - Math.abs(y.w - s.w))[0];
-        const back = wallGap(s.c, s.b) <= wallGap(s.c, neg(s.b)) ? s.b : neg(s.b);
+        const back = s.back ?? (wallGap(s.c, s.b) <= wallGap(s.c, neg(s.b)) ? s.b : neg(s.b));
         if (p && Math.abs(p.w - s.w) <= 0.4) { put(p.sku, s.c, neg(back), 'sofa'); report.shapes++; return 'sofa'; }
-        report.skipped++;
+        report.skipped++; return 'sofa';
       } else if (s.role === 'counter') {
         // a servery, pantry or reception unit: at its drawn size, its back to the wall behind it
         const back = wallGap(s.c, s.b) <= wallGap(s.c, neg(s.b)) ? s.b : neg(s.b);
@@ -252,9 +267,10 @@ export function placeShapes(all: Shape[], seats: Chair[], ctx: PlaceContext): { 
     const mine = sideA ? s.A : s.B, theirs = sideA ? s.B : s.A;
     // a cabin table: one person at it, with or without visitors across. In a room that is a cabin, any single-person desk is one,
     // however deep it is drawn; elsewhere it is a desk with one person on one side and people on the other
-    const meeting0 = !s.pair && (nE > 0 || (both && s.d >= 0.9 && (s.d > 1.35 || ctx.isMeeting(s))));
+    const meeting0 = !s.pair && (nE > 0 || (both && !!s.oval) || (both && s.d >= 0.9 && (s.d > 1.35 || ctx.isMeeting(s))));
     const inCabin = !s.pair && !meeting0 && n <= 5 && !!ctx.isCabin?.(s) && s.w >= 1.0 && s.w <= 2.8 && s.d >= 0.5 && s.d <= 1.5 && (n === 1 || (both && Math.min(nA, nB) === 1));
-    const cabinTable = inCabin || (!meeting0 && both && Math.min(nA, nB) === 1 && s.d <= 1.0);
+    // one person a side at a table shorter than a desk is a table for two, not a cabin table
+    const cabinTable = inCabin || (!meeting0 && both && Math.min(nA, nB) === 1 && s.d <= 1.0 && (n > 2 || s.w >= 1.15));
     const cabin = (): BoqKind => {
       // the closest cabin table in the catalogue; a cabin desk can be a good deal longer or shorter than ours
       const p = catalog.filter(q => q.cat === 'desks').sort((x, y) => Math.abs(x.w - s.w) - Math.abs(y.w - s.w))[0];
@@ -272,7 +288,7 @@ export function placeShapes(all: Shape[], seats: Chair[], ctx: PlaceContext): { 
       let best: { p: CatalogItem; k: number; score: number } | null = null;
       // FLEXI is 1200 × 600 mm per user (Burosys's sheet). A row drawn tighter than our modules seat it keeps every drawn
       // seat on a desk at its drawn size, priced on request, so the count of people matches the drawing
-      for (const p of opts) { const per = p.slots!.length, k = Math.min(Math.ceil(n / per), Math.max(Math.floor((s.w + 0.45) / p.w), n >= per ? 1 : 0)); if (k < 1) continue; const score = Math.abs(k * per - n) * 10 + Math.abs(k * p.w - s.w); if (!best || score < best.score) best = { p, k, score }; }
+      for (const p of opts) { const per = p.slots!.length, k = Math.min(Math.ceil(n / per), Math.max(Math.floor((s.w + 0.45) / p.w), n >= per && p.w - s.w <= 0.9 ? 1 : 0)); if (k < 1) continue; const score = Math.abs(k * per - n) * 10 + Math.abs(k * p.w - s.w); if (!best || score < best.score) best = { p, k, score }; }
       if (best && best.k * best.p.slots!.length < n && mixed(best.p, best.k, best.p.slots!.length, s, front, [mine], 'run')) return 'run';
       if (best && best.k * best.p.slots!.length < n) { other.flexi = modules(best.p, best.k, s, front, 'run'); pick = 'drawn'; best = null; report.tight++; }
       else if (best) { other.drawn = [seed(sized('desk', s), s.c, front, 'desk'), ...mine.map(ch => kept(ch, neg(front)))]; pick = 'flexi'; }
@@ -290,7 +306,7 @@ export function placeShapes(all: Shape[], seats: Chair[], ctx: PlaceContext): { 
     if (both && s.d >= 1.0 && !meeting) {
       // two rows facing each other across a shared desk
       const opts = catalog.filter(p => p.cat === 'workstations' && p.slots?.some(q => q[1] > 0) && p.slots.some(q => q[1] < 0) && Math.abs(p.d - s.d) <= 0.35);
-      const p = opts[0], per = p ? p.slots!.length / 2 : 1, k = p ? Math.min(Math.ceil(Math.max(nA, nB) / per), Math.max(Math.floor((s.w + 0.45) / p.w), Math.max(nA, nB) >= per ? 1 : 0)) : 0;
+      const p = opts[0], per = p ? p.slots!.length / 2 : 1, k = p ? Math.min(Math.ceil(Math.max(nA, nB) / per), Math.max(Math.floor((s.w + 0.45) / p.w), Math.max(nA, nB) >= per && p.w - s.w <= 0.9 ? 1 : 0)) : 0;
       const fits = !!p && k >= 1 && k * per >= Math.max(nA, nB);
       if (p && k >= 1 && !fits && mixed(p, k, per, s, front, [s.A, s.B], 'sharing')) return 'sharing';
       if (p && k >= 1 && !fits) { report.tight++; other.flexi = modules(p, k, s, front, 'sharing'); pick = 'drawn'; }
