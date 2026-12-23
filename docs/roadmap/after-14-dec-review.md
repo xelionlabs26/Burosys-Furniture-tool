@@ -7,7 +7,7 @@ The client sent a 16-page list of ideas (written by ChatGPT, which could not ope
 | # | Step | Waiting on | Status |
 |---|---|---|---|
 | 0 | Send the client the catalogue sheet template; ask for the drawing that read badly | Nitish | Template made 21 Dec |
-| 1 | Fix what they saw go wrong on the call | Their drawing, for the reading faults | Started 21 Dec (§1). Reading of any CAD drawing audited and fixed 23 Dec (§1a) |
+| 1 | Fix what they saw go wrong on the call | Their drawing, for the reading faults | Started 21 Dec (§1). Reading of any CAD drawing audited and fixed 23 Dec, then the client's plans checked by eye (§1a) |
 | 2 | Stress test on five sizes of office, then fix what it finds | Nitish's OK for paid reads; real-device tests | Made-up offices done 21 Dec, 4 fixes (§2). Two findings to decide. Real drawings and pictures next |
 | 3 | Catalogue import from the sheet | The filled sheet | Not started |
 | 4 | Change all pieces of one kind at once | — | Built 21 Dec (§4) |
@@ -58,6 +58,18 @@ Chairs placed in those three and the furniture drawings: 10,950 of 12,045 before
 **Still open** (8 of the 416 made-up drawings, five kinds): a rounded wall corner; a lobby that is only the end of a corridor; an aluminium front on an unnamed layer; an open reception with no wall; doorways with no door between three spaces. Each has one or two rooms with the wrong edge; no furniture is lost.
 
 **The limit of this audit:** apart from the client's six files, the drawings are made up. A real drawing from another office can still hold something none of them has. Folding partitions were not tested, and an xref that was not bound is simply not in the file.
+
+**Looked at by eye, 23 Dec.** Nitish sent four of the client's drawings again (11 plans, all held already). The scores said they read well; each plan put beside its reading showed faults the scores cannot see. A score counts chairs, rooms and overlaps: it does not know that a desk is the wrong kind or a cabin has no wall. Fixed, each with a made-up case in `tests/cad-any.test.ts`:
+
+1. Four desks in a cross came out as loose desks and boards; they are one workstation for four now.
+2. Two cabins whose desk and chair are drawn on layer `0` were empty.
+3. A table whose outline is drawn on past its own start was lost.
+4. The two end cabins of a row were open floor: their corner is closed by a pillar whose casing is on a layer called "cladding".
+5. A double door was closed one leaf at a time, sometimes against a wall beside it, and counted as two. In the made-up drawings the door counts are now exact; no doorway was lost in the client's.
+6. The entrance of a drawing with no outer walls was missed, and the room behind it called a cabin; it is the reception.
+7. Large lounge chairs were placed as office chairs, and a console was left out.
+
+**Still wrong in those plans:** an L-shaped pantry counter drawn as loose lines reads as pieces that overlap; a desk drawn on a notes layer and a side table on a dimension layer are left out; two lounge corners with loose stools are left out (no stool in the catalogue); of cabins drawn alike, some get our cabin table and some the drawn size; floor outside the walls of one plan is taken for a store room. One plan is several plans drawn over each other and cannot be read.
 
 **Decisions kept as they are** (ask Nitish before changing): a double-height space keeps its floor; lockers are listed and left blank; a single desk in a room with no name stays at its drawn size; the catalogue has no two-seat sofa and no stool, so those are listed and not placed.
 

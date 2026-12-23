@@ -13,6 +13,9 @@ export const corners = (o: OBB): Pt[] =>
 
 /** separating-axis test for two oriented rectangles */
 export function overlap(a: OBB, b: OBB): boolean {
+  // too far apart to touch, whichever way they are turned: nearly every pair, and by far the cheapest test
+  const dx = a.x - b.x, dz = a.z - b.z, far = Math.hypot(a.hw, a.hd) + Math.hypot(b.hw, b.hd);
+  if (dx * dx + dz * dz > far * far) return false;
   const ca = corners(a), cb = corners(b);
   for (const o of [a, b]) for (const ax of [[o.c, -o.s], [o.s, o.c]]) {
     let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;

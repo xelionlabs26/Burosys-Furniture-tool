@@ -81,9 +81,10 @@ export function nameRooms(plan: Plan, labels: { text: string; x: number; z: numb
 
 /**
  * Rooms the drawing does not name, told from the furniture drawn in them:
- * - many small tables for two to six people, and no workstations, make a café;
+ * - many small tables for two to six people, and no workstations, make a café (three do beside a counter);
  * - rows of desks with people shoulder to shoulder (0.9 m each or less) make a training room;
  * - a small room with one cabin table, or one desk for one person, is a cabin;
+ * - with a door from outside and an open side to the office, that room is the reception;
  * - a room with a table and people round it, and no workstations, is a meeting room (a conference room from ten seats);
  * - a room with sofas or armchairs and no desk is a lounge;
  * - a long, narrow room with nothing in it is a corridor;
@@ -98,13 +99,13 @@ const touches = (r: Plan['rooms'][number], o: Plan['openings'][number]) => r.rec
 
 export function typeByFurniture(plan: Plan, pieces: { kind: string; w?: number; seats: number; at?: [number, number][] }[]): Plan {
   const count = new Map<string, number>();
-  for (const r of plan.rooms) { const m = /^(Cabin|Meeting room|Conference room|Café|Training room|Corridor|Store room|Toilet|Lobby|Open office|Lounge)(?: \d+)?$/.exec(r.name); if (m) count.set(m[1], (count.get(m[1]) ?? 0) + 1); }
+  for (const r of plan.rooms) { const m = /^(Cabin|Meeting room|Conference room|Café|Training room|Corridor|Store room|Toilet|Lobby|Open office|Lounge|Reception)(?: \d+)?$/.exec(r.name); if (m) count.set(m[1], (count.get(m[1]) ?? 0) + 1); }
   const call = (r: Plan['rooms'][number], name: string, type: RoomType) => { const n = (count.get(name) ?? 0) + 1; count.set(name, n); return { ...r, name: n > 1 ? `${name} ${n}` : name, type }; };
   const rooms = plan.rooms.map(r => {
     const wrong = r.type === 'corridor' || r.type === 'reception' || r.type === 'cabin';
     if (!wrong && (r.type !== 'open' || !/^Room \d+$/.test(r.name))) return r;
     const area = r.rects.reduce((a, q) => a + (q[2] - q[0]) * (q[3] - q[1]), 0);
-    let cabins = 0, desks = 0, solo = 0, tables = 0, seats = 0, small = 0, rows = 0, rowSeats = 0, tight = 0, all = 0, stores = 0, sofas = 0, people = 0;
+    let cabins = 0, desks = 0, solo = 0, tables = 0, seats = 0, small = 0, rows = 0, rowSeats = 0, tight = 0, all = 0, stores = 0, sofas = 0, people = 0, counters = 0;
     for (const l of pieces) for (const [x, z] of l.at ?? []) {
       if (!r.rects.some(q => x > q[0] && x < q[2] && z > q[1] && z < q[3])) continue;
       all++;
@@ -113,6 +114,7 @@ export function typeByFurniture(plan: Plan, pieces: { kind: string; w?: number; 
       if (little) small++;
       if (l.kind === 'cabin') cabins++;
       if (l.kind === 'sofa') sofas++;
+      if (l.kind === 'counter') counters++;
       if (l.kind === 'storage' || l.kind === 'tall') stores++;
       else if (l.kind === 'run' || l.kind === 'sharing' || l.kind === 'desk') {
         if (!little) desks++;
@@ -125,7 +127,7 @@ export function typeByFurniture(plan: Plan, pieces: { kind: string; w?: number; 
     }
     if (r.type === 'cabin') return people >= 6 ? call(r, 'Open office', 'open') : r;
     if (wrong) return desks + cabins >= (r.type === 'corridor' ? 3 : 6) ? call(r, 'Open office', 'open') : r;
-    if (small >= 4 && !desks && !cabins && area >= 30) return call(r, 'Café', 'pantry');
+    if ((small >= 4 && area >= 30 || small >= 3 && counters && area >= 15) && !desks && !cabins) return call(r, 'Café', 'pantry');
     if (rows >= 2 && rowSeats >= 8 && rows === desks && tight >= rowSeats * 0.8 && area <= 250) return call(r, 'Training room', 'meeting');
     if (!all) {
       // long and narrow: at least 6 m, no wider than 3.6 m on average, three times as long as wide
@@ -140,6 +142,11 @@ export function typeByFurniture(plan: Plan, pieces: { kind: string; w?: number; 
     }
     // nothing in it but storage or lockers
     if (stores >= 2 && stores === all && area <= 40) return call(r, 'Store room', 'utility');
+    // one desk, a door from outside, and an open way on into the office: the person at the entrance
+    if (solo + cabins === 1 && desks + cabins === 1 && !tables && area <= 60) {
+      const ways = plan.openings.filter(o => o.kind !== 'window' && touches(r, o)).map(o => ({ o, on: plan.rooms.some(q => q !== r && touches(q, o)) }));
+      if (ways.some(w => w.o.kind !== 'open' && !w.on) && ways.some(w => w.o.kind === 'open' && w.on)) return call(r, 'Reception', 'reception');
+    }
     if (solo === 1 && desks === 1 && !cabins && tables <= 1 && area <= 35) return call(r, 'Cabin', 'cabin');
     // one large table with its people, whatever small desk or table stands beside it
     if (seats >= 8 && tables <= 2 && desks + cabins <= 2 && area <= 90) return call(r, seats >= 10 ? 'Conference room' : 'Meeting room', seats >= 10 ? 'conference' : 'meeting');

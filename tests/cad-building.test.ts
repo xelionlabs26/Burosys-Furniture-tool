@@ -162,7 +162,7 @@ test('base drawing D: glass, columns, stairs and counters on a real ground floor
   assert.ok(segs.filter(s => s.kind === 'glass').length >= 10, 'the glass rooms have glass partitions');
   const { report, items } = furniture, count = (sku: string) => items.filter(i => i.sku === sku).length;
   assert.equal(report.chairsPlaced, report.chairsDrawn); assert.ok(report.chairsDrawn >= 250 && report.chairsDrawn <= 270, `${report.chairsDrawn} chairs: the lockers are not chairs`);
-  assert.equal(count('zara-1'), 3); assert.equal(count('fhs-800'), 0, 'lockers are left out, not furnished');
+  assert.equal(count('zara-1'), 9); assert.equal(count('fhs-800'), 0, 'lockers are left out, not furnished');
   assert.equal(report.boq.filter(l => l.kind === 'tall').reduce((t, l) => t + l.qty, 0), 51);
   assert.ok(items.filter(i => i.sku.startsWith('cad-counter-')).length >= 20);
   assert.ok(report.skipped <= 10, // four of them are the turnstiles at the entrance
