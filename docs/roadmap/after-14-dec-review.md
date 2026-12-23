@@ -8,7 +8,7 @@ The client sent a 16-page list of ideas (written by ChatGPT, which could not ope
 |---|---|---|---|
 | 0 | Send the client the catalogue sheet template; ask for the drawing that read badly | Nitish | Template made 21 Dec |
 | 1 | Fix what they saw go wrong on the call | Their drawing, for the reading faults | Started 21 Dec (§1). Reading of any CAD drawing audited and fixed 23 Dec, then the client's plans checked by eye (§1a) |
-| 2 | Stress test on five sizes of office, then fix what it finds | Nitish's OK for paid reads; real-device tests | Made-up offices done 21 Dec, 4 fixes (§2). Both findings built: mixed rows 22 Dec, lighter 3D models 23 Dec (not live yet). Real drawings and pictures next |
+| 2 | Stress test on five sizes of office, then fix what it finds | Nitish's OK for paid reads; real-device tests | Made-up offices done 21 Dec, 4 fixes (§2). Both findings built: mixed rows 22 Dec, lighter 3D models 23 Dec (live). Real drawings and pictures next |
 | 3 | Catalogue import from the sheet | The filled sheet | Not started |
 | 4 | Change all pieces of one kind at once | — | Built 21 Dec (§4) |
 | 5 | Fewer steps on screen | — | Approved, built and live 23 Dec (§5) |
@@ -106,7 +106,7 @@ Found and fixed:
 Found, for Nitish to decide:
 
 - **Workstations priced on request.** FLEXI sharing comes two a side. A cluster of five a side (10 people on a 6 m desk) cannot be made from it, so it was kept at the drawn size with every seat, priced on request: on the 500-seat office that was 450 workstations, and the quotation total (₹89 lakh) left them all out. **Decided and built 22 Dec (Nitish):** such a cluster gets two FLEXI and one end table at the drawn size for the fifth person a side. The 500-seat office now totals ₹1,36,17,500 with 47 pieces on request (45 of them end tables), and the 60-desk office ₹19,49,100 (it was ₹13,25,100); the other three offices are unchanged. The table above still shows the totals of 21 Dec. A 1-a-side add-on or 6- and 10-seat modules in the catalogue (asked of Burosys already) would price the end pieces too.
-- **Heavy 3D models: built 23 Dec, not live yet.** A FLEXI sharing desk was 113,000 triangles, a cabin table 112,000, an ECHO chair 27,000, each copy drawn by itself and every shadow drawn again in every frame. Now the planner makes three lighter copies of each model in the browser and shows the lightest that cannot be told apart at its size on screen, draws all copies of a piece together, leaves out what is outside the view, and draws shadows again only when something moves. New products need nothing.
+- **Heavy 3D models: built and live 23 Dec.** A FLEXI sharing desk was 113,000 triangles, a cabin table 112,000, an ECHO chair 27,000, each copy drawn by itself and every shadow drawn again in every frame. Now the planner makes three lighter copies of each model in the browser and shows the lightest that cannot be told apart at its size on screen, draws all copies of a piece together, leaves out what is outside the view, and draws shadows again only when something moves. New products need nothing.
 
   | 500-seat office, one frame while turning the view | Before | Now |
   |---|---|---|
