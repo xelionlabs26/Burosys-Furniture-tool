@@ -241,7 +241,7 @@ export function buildShell(plan: Plan, walls: WallSeg[], floors: Record<string, 
         if (v.k < 0) { v.k = v.from = k; v.h = dt >= 1 ? heights[k] : 0; }   // first frame: walls rise from the floor
         else if (k !== v.k) { v.from = shown(v); v.k = k; }
         const target = heights[v.k];
-        if (v.h !== target) { v.h += (target - v.h) * ease; if (Math.abs(target - v.h) < 0.012) { v.h = target; v.from = v.k; } else moving = true; }
+        if (v.h !== target) { v.h += (target - v.h) * ease; if (Math.abs(target - v.h) < 0.012) { v.h = target; v.from = v.k; } moving = true; }
         const d = shown(v);
         v.groups.forEach((g, i) => { g.visible = i === d; });
         v.groups[d].scale.y = Math.max(0.001, v.h / heights[d]);
@@ -250,7 +250,7 @@ export function buildShell(plan: Plan, walls: WallSeg[], floors: Record<string, 
         // columns stand at full height in the cut-away view, and go down only when the walls are all down
         const target = mode === 'down' ? STUB : colTop;
         if (column.h < 0) column.h = dt >= 1 ? target : 0;
-        if (column.h !== target) { column.h += (target - column.h) * ease; if (Math.abs(target - column.h) < 0.012) column.h = target; else moving = true; }
+        if (column.h !== target) { column.h += (target - column.h) * ease; if (Math.abs(target - column.h) < 0.012) column.h = target; moving = true; }
         column.body.scale.y = Math.max(0.001, column.h); column.skirt.visible = column.h > 0.5;
         column.cap.visible = column.h < colTop - 0.01; column.cap.position.y = column.h;
       }
