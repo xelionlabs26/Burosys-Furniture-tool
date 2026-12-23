@@ -13,6 +13,10 @@ export interface CadEntity {
   /** POLY: bulge per vertex (arc segments); closed flag */
   bulge?: number[];
   closed?: boolean;
+  /** POLY: drawn this thick (a wall drawn as one wide polyline), in the entity's own units */
+  width?: number;
+  /** POLY: the edge of a filled area, not a line that is drawn: only a wall drawn as a fill is read from it */
+  hatch?: boolean;
   /** CIRCLE, ARC, ELLIPSE: centre; TEXT and INSERT: position */
   at?: Pt;
   r?: number;
@@ -66,7 +70,62 @@ export function cleanText(s: string): string {
     .split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n');
 }
 
-function entityOf(type: string, p: Pair[], follow: Pair[][]): CadEntity | null {
+const finite = (pts: Pt[]) => pts.every(q => Number.isFinite(q[0]) && Number.isFinite(q[1]));
+
+/** a multiline (walls drawn with MLINE): the outline between its two outer lines, closed at the ends */
+function mline(p: Pair[], layer: string): CadEntity[] {
+  const at: { p: Pt; m: Pt; off: number[] }[] = []; let scale = 1, just = 0, flags = 0, left = 0, first = false;
+  for (const [c, s] of p) {
+    if (c >= 1000) break;
+    const v = parseFloat(s), last = at[at.length - 1];
+    if (c === 40) scale = Math.abs(v) || 1; else if (c === 70) just = v; else if (c === 71) flags = v;
+    else if (c === 11) at.push({ p: [v, 0], m: [0, 0], off: [] }); else if (!last) continue;
+    else if (c === 21) last.p[1] = v; else if (c === 13) last.m[0] = v; else if (c === 23) last.m[1] = v;
+    // each line of the multiline gives how many numbers follow; the first is how far it runs from the vertex
+    else if (c === 74) { left = v; first = true; } else if (c === 41 && left > 0) { if (first) last.off.push(v); first = false; left--; }
+  }
+  if (at.length < 2) return [];
+  const side = (f: (off: number[]) => number): Pt[] => at.map(a => { const o = f(a.off); return [a.p[0] + a.m[0] * o, a.p[1] + a.m[1] * o]; });
+  let lo = (o: number[]) => Math.min(...o), hi = (o: number[]) => Math.max(...o);
+  const spread = Math.max(...at.map(a => (a.off.length > 1 ? hi(a.off) - lo(a.off) : 0)));
+  // the offsets are written with the scale in them; a program that leaves it out, or the offsets themselves, still says how wide it is
+  if (!spread) { const a = just === 0 ? -1 : just === 2 ? 0 : -0.5; lo = () => a * scale; hi = () => (a + 1) * scale; }
+  else if (spread < scale * 0.02 && spread <= 2) { const l = lo, h = hi; lo = o => l(o) * scale; hi = o => h(o) * scale; }
+  const a = side(lo), b = side(hi);
+  const rings = flags & 2 ? [a, b] : [[...a, ...b.reverse()]];
+  return rings.filter(finite).map(pts => ({ type: 'POLY' as const, layer, pts, closed: true }));
+}
+
+/** the edges of a filled area */
+function hatchEdges(p: Pair[], layer: string, flip: boolean): CadEntity[] {
+  const out: CadEntity[] = []; let i = p.findIndex(([c]) => c === 91); if (i < 0) return out;
+  const n = Math.min(500, parseInt(p[i][1], 10) || 0), val = (c: number): number => { while (i < p.length && p[i][0] !== c) i++; const v = parseFloat(p[i]?.[1] ?? ''); i++; return v; };
+  i++;
+  for (let k = 0; k < n && i < p.length; k++) {
+    const flags = val(92); if (!Number.isFinite(flags)) break;
+    const pts: Pt[] = [], bulge: number[] = [];
+    if (flags & 2) {
+      const curves = val(72), shut = val(73), m = val(93); if (!(m > 1 && m < 20000)) break;
+      for (let j = 0; j < m; j++) { const x = val(10), y = val(20); pts.push([x, y]); bulge.push(curves && p[i]?.[0] === 42 ? val(42) : 0); }
+      if (finite(pts)) out.push({ type: 'POLY', layer, pts, bulge: bulge.some(b => b) ? bulge : undefined, closed: shut !== 0, flip, hatch: true });
+    } else {
+      const m = val(93); if (!(m > 0 && m < 20000)) break;
+      let ok = true;
+      for (let j = 0; j < m && ok; j++) {
+        const kind = val(72);
+        if (kind === 1) { const a: Pt = [val(10), val(20)], b: Pt = [val(11), val(21)]; pts.push(a, b); }
+        else if (kind === 2) {
+          const x = val(10), y = val(20), r = val(40), s = val(50), e = val(51), ccw = val(73), sg = ccw ? 1 : -1;
+          for (let q = 0; q <= 8; q++) { const g = ((sg * (s + ((e - s) * q) / 8)) * Math.PI) / 180; pts.push([x + Math.cos(g) * r, y + Math.sin(g) * r]); }
+        } else ok = false;
+      }
+      if (ok && pts.length > 2 && finite(pts)) out.push({ type: 'POLY', layer, pts, closed: true, flip, hatch: true });
+    }
+  }
+  return out;
+}
+
+function entityOf(type: string, p: Pair[], follow: Pair[][]): CadEntity | CadEntity[] | null {
   let layer = '0', paper = false, ez = 1;
   const num = new Map<number, number[]>(), str = new Map<number, string[]>();
   for (const [c, v] of p) {
@@ -86,13 +145,16 @@ function entityOf(type: string, p: Pair[], follow: Pair[][]): CadEntity | null {
       // bulges belong to the vertex before them, so walk the pairs in order
       const pts: Pt[] = [], bulge: number[] = [];
       for (const [c, v] of p) { if (c === 10) { pts.push([parseFloat(v), 0]); bulge.push(0); } else if (c === 20 && pts.length) pts[pts.length - 1][1] = parseFloat(v); else if (c === 42 && pts.length) bulge[bulge.length - 1] = parseFloat(v); }
-      return pts.length > 1 ? { type: 'POLY', layer, pts, bulge: bulge.some(b => b) ? bulge : undefined, closed: (f(70) & 1) === 1, flip } : null;
+      // one width for the whole of it, or the same width written at every vertex
+      const ws = num.has(43) ? [f(43)] : all(40), width = ws.length && ws.every(w => w > 0 && Math.abs(w - ws[0]) < 1e-6 * ws[0]) && (num.has(43) || ws.length >= pts.length - 1) ? ws[0] : 0;
+      return pts.length > 1 ? { type: 'POLY', layer, pts, bulge: bulge.some(b => b) ? bulge : undefined, closed: (f(70) & 1) === 1, flip, ...(width ? { width } : {}) } : null;
     }
     case 'POLYLINE': {
       if (f(70) & (16 | 64)) return null; // meshes
       const pts: Pt[] = [], bulge: number[] = [];
       for (const v of follow) { let x = 0, y = 0, b = 0; for (const [c, s] of v) { if (c === 10) x = parseFloat(s); else if (c === 20) y = parseFloat(s); else if (c === 42) b = parseFloat(s); } pts.push([x, y]); bulge.push(b); }
-      return pts.length > 1 ? { type: 'POLY', layer, pts, bulge: bulge.some(b => b) ? bulge : undefined, closed: (f(70) & 1) === 1, flip } : null;
+      const width = f(40) > 0 && f(40) === f(41) ? f(40) : 0;
+      return pts.length > 1 ? { type: 'POLY', layer, pts, bulge: bulge.some(b => b) ? bulge : undefined, closed: (f(70) & 1) === 1, flip, ...(width ? { width } : {}) } : null;
     }
     case 'CIRCLE': return { type: 'CIRCLE', layer, at: [f(10), f(20)], r: f(40), flip };
     case 'ARC': return { type: 'ARC', layer, at: [f(10), f(20)], r: f(40), a0: f(50), a1: f(51, 360), flip };
@@ -105,6 +167,8 @@ function entityOf(type: string, p: Pair[], follow: Pair[][]): CadEntity | null {
       const a: Pt = [f(10), f(20)], b: Pt = [f(11), f(21)], c: Pt = [f(12), f(22)], d: Pt = [f(13), f(23)];
       return { type: 'POLY', layer, pts: type === '3DFACE' ? [a, b, c, d] : [a, b, d, c], closed: true };
     }
+    case 'MLINE': return mline(p, layer);
+    case 'HATCH': return hatchEdges(p, layer, flip);
     case 'INSERT': {
       const attribs: Record<string, string> = {};
       for (const a of follow) { let tag = '', val = ''; for (const [c, s] of a) { if (c === 2) tag = s; else if (c === 1) val = s; } if (tag) attribs[tag.toUpperCase()] = val; }
@@ -138,7 +202,7 @@ function readEntities(pairs: Pair[], from: number, to: number, stop?: string): {
       while (i < to && pairs[i][0] === 0 && (pairs[i][1] === 'VERTEX' || pairs[i][1] === 'ATTRIB')) follow.push(chunk().body);
       if (i < to && pairs[i][0] === 0 && pairs[i][1] === 'SEQEND') chunk();
     }
-    const e = entityOf(type, body, follow); if (e) ents.push(e);
+    const e = entityOf(type, body, follow); if (Array.isArray(e)) ents.push(...e); else if (e) ents.push(e);
   }
   return { ents, end: i };
 }

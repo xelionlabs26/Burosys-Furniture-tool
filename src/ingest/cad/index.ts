@@ -1,7 +1,9 @@
 import { parseDxf, type CadModel, type Pt } from './dxf.ts';
 import type { Column, DrawnAlts, Opening, Plan, Rect, Room } from '../../model/types.ts';
 import { altsIn, type Placed } from '../place.ts';
-import { apply, blockBox, boxOf, declaredUnit, flatten, type Box, type Flat } from './geom.ts';
+import { apply, blockBox, boxOf, declaredUnit, flatten, IDENT, thickOutline, type Box, type Flat, type Leaf, type Xf } from './geom.ts';
+import { perhapsWalls, wallLike } from './wallLines.ts';
+import { rootOf, scaleOf, slantOf, swingRadius } from './frame.ts';
 import { roomsFromCad, type DoorHint } from './rooms.ts';
 import { findFurniture, type CatalogItem, type ImportReport } from './furniture.ts';
 import { findPlans, type PlanArea } from './plans.ts';
@@ -14,15 +16,18 @@ export type { PlanArea } from './plans.ts';
 export interface CadDrawing {
   model: CadModel;
   flat: Flat;
-  /** metres per drawing unit, and where that came from */
+  /** metres per drawing unit, and where that came from; `drawn`: from the size of its doors and chairs */
   unit: number;
-  unitFrom: 'insunits' | 'lunits' | 'guess';
+  unitFrom: 'insunits' | 'lunits' | 'drawn' | 'guess';
   /** the floor plans found in the file, the one with most line work first */
   plans: PlanArea[];
+  /** how the drawing was moved and turned before it was read (see `rootOf`) */
+  root: Xf;
   /** what each leaf and each block reference is (see `classify`); worked out once */
   cls?: Classes;
 }
 export type { Classes } from './classify.ts';
+export { wallLike } from './wallLines.ts';
 
 /**
  * Whether the drawing's scale can be relied on. It says its units; or, when it does not, the guess (millimetres,
@@ -38,6 +43,7 @@ export const scaleSure = (cad: Pick<CadDrawing, 'unitFrom'>, chairs: number, doo
  */
 export function classify(cad: CadDrawing): Classes {
   if (cad.cls) return cad.cls;
+  const swings = doorShaped(cad.flat, cad.unit);
   const { leaves, refs } = cad.flat, u = cad.unit;
   const box = refs.map(() => ({ x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }));
   for (const l of leaves) if (l.ref >= 0) { const b = box[l.ref]; for (const p of l.pts) { if (p[0] < b.x0) b.x0 = p[0]; if (p[0] > b.x1) b.x1 = p[0]; if (p[1] < b.y0) b.y0 = p[1]; if (p[1] > b.y1) b.y1 = p[1]; } }
@@ -48,7 +54,8 @@ export function classify(cad: CadDrawing): Classes {
       // "Glazed 1200" on the door layer is a door, "glass top" on a furniture layer is furniture
       const onLayer = classOf(r.layer); return c === 'wall' && onLayer !== 'unknown' ? onLayer : c;
     }
-    return 'unknown';
+    // "D1", or a name AutoCAD made up, says nothing; a leaf and its swing say door
+    return swings.has(i) ? 'door' : 'unknown';
   });
   // a block whose name says nothing is what most of its lines are drawn as: a WC drawn on the sanitary
   // layer and placed on the furniture layer is a WC
@@ -56,7 +63,7 @@ export function classify(cad: CadDrawing): Classes {
   for (const l of leaves) if (l.ref >= 0) { lines[l.ref]++; if (named[l.ref] === 'unknown' && l.layer !== refs[l.ref].layer) own[l.ref].set(l.layer, (own[l.ref].get(l.layer) ?? 0) + 1); }
   const refLayer = refs.map((r, i) => {
     const by = new Map<CadClass, [number, string]>();
-    for (const [layer, n] of own[i]) { const c = classOf(layer); if (c === 'unknown') continue; const e = by.get(c) ?? by.set(c, [0, layer]).get(c)!; e[0] += n; }
+    for (const [layer, n] of own[i]) { const c = classOf(layer); if (c === 'unknown' || (c === 'note' && classOf(r.layer) !== 'unknown')) continue; const e = by.get(c) ?? by.set(c, [0, layer]).get(c)!; e[0] += n; }
     const top = [...by].sort((a, b) => b[1][0] - a[1][0])[0];
     return top && top[1][0] >= lines[i] * 0.6 ? top[1][1] : r.layer;
   });
@@ -71,8 +78,13 @@ const NOT_WALLS = /furn|fur[-_ ]|chair|seat|desk|table|workst|sofa|plant|tree|te
 
 /** `src` is a DXF, as text or as the bytes of the file (text or binary DXF) */
 export function openCad(src: string | Uint8Array): CadDrawing {
-  const model = parseDxf(src), flat = flatten(model);
-  flat.leaves = flat.leaves.filter(l => !HATCH.test(l.layer) && l.pts.every(p => Number.isFinite(p[0]) && Number.isFinite(p[1])));
+  const model = parseDxf(src); let flat = flatten(model);
+  const clean = () => {
+    flat.leaves = flat.leaves.filter(l => !HATCH.test(l.layer) && l.pts.every(p => Number.isFinite(p[0]) && Number.isFinite(p[1])));
+    // a filled area counts only as a wall drawn as a fill; a floor pattern or a table top drawn with one is not line work
+    flat.leaves = flat.leaves.filter(l => !l.src.hatch || (classOf(l.layer) === 'wall' && l.ref < 0));
+  };
+  clean();
   const declared = declaredUnit(model);
   let unit = declared?.m ?? 1, unitFrom: CadDrawing['unitFrom'] = declared?.from ?? 'guess';
   if (!declared && flat.leaves.length) {
@@ -80,11 +92,28 @@ export function openCad(src: string | Uint8Array): CadDrawing {
     const xs = flat.leaves.map(l => l.pts[0][0]).sort((a, b) => a - b), q = (p: number) => xs[Math.min(xs.length - 1, Math.round(p * (xs.length - 1)))], bw = q(0.98) - q(0.02);
     unit = bw > 2000 ? 0.001 : bw > 200 ? 0.01 : 1;
   }
-  const cad: CadDrawing = { model, flat, unit, unitFrom, plans: [] }, cls = classify(cad);
+  // doors and chairs say it better than the header, which is often the template's
+  const seen = scaleOf(flat, declared?.m ?? null);
+  if (seen) { if (seen.m !== declared?.m) unitFrom = 'drawn'; unit = seen.m; }
+  // a plan drawn at an angle is turned square, a plan kilometres from the origin is brought near it, and a floor
+  // placed as one block is opened up
+  let root = IDENT;
+  {
+    const again = flatten(model, IDENT, 10 / unit), lines = again.leaves.filter(l => !l.src.hatch && !HATCH.test(l.layer)); root = rootOf(again, slantOf(lines), unit);
+    if (root !== IDENT) flat = flatten(model, root, 10 / unit); else flat = again;
+    clean();
+  }
+  const cad: CadDrawing = { model, flat, unit, unitFrom, root, plans: [] }, cls = classify(cad);
   // A plan is where the building is: its walls, doors, furniture and fittings. Sheet frames, title
   // blocks, legends and construction lines join sheets together and are left out when the drawing
   // names enough of its layers for us to tell
-  const content = flat.leaves.filter((_, i) => CONTENT.has(cls.leaf[i])), named = content.length >= 200 && cls.leaf.filter(c => c === 'wall').length >= 50;
+  const content = flat.leaves.filter((_, i) => CONTENT.has(cls.leaf[i])), walled = flat.leaves.filter((_, i) => cls.leaf[i] === 'wall'),
+    named = (content.length >= 200 && walled.length >= 50) || (content.length >= 20 && walled.reduce((s, l) => s + pathLen(l.pts), 0) * unit >= 40);
+  if (named) {
+    // walls drawn on layer 0 are part of the building too
+    const extra = wallLike(flat.leaves.filter((l, i) => cls.leaf[i] === 'unknown' && !NOT_WALLS.test(l.layer)).map(l => l.pts), walled.map(l => l.pts), unit);
+    for (const pts of extra) content.push({ pts, closed: false, layer: '0', src: { type: 'LINE', layer: '0', pts }, ref: -1 });
+  }
   let plans = findPlans(named ? content : flat.leaves, 0.5 / unit, 5 / unit);
   if (named && !plans.length) plans = findPlans(flat.leaves, 0.5 / unit, 5 / unit);
   // how much furniture each plan holds: the furnished layout of a set of sheets is the one to open
@@ -102,12 +131,14 @@ export function openCad(src: string | Uint8Array): CadDrawing {
 /**
  * The plans to offer the customer, six at most, in reading order (top row first, left to right).
  * When the file holds furnished layouts they are the ones offered: its other sheets of the same floor
- * (electrical, ceiling, air-conditioning) are not plans to furnish. A bare plan of another size stays.
+ * (electrical, ceiling, air-conditioning) are not plans to furnish. A bare plan of another size stays,
+ * unless it is a small one beside them: a door detail or an elevation.
  */
 export function plansToOffer(plans: PlanArea[]): PlanArea[] {
   const most = Math.max(0, ...plans.map(p => p.furniture ?? 0)), furnished = plans.filter(p => (p.furniture ?? 0) >= Math.max(40, most * 0.15));
   const same = (a: PlanArea, b: PlanArea) => Math.abs((a.x1 - a.x0) - (b.x1 - b.x0)) <= 0.1 * (b.x1 - b.x0) && Math.abs((a.y1 - a.y0) - (b.y1 - b.y0)) <= 0.1 * (b.y1 - b.y0);
-  const pool = furnished.length ? [...furnished, ...plans.filter(p => !furnished.includes(p) && !furnished.some(f => same(p, f)))] : plans;
+  const size = (a: PlanArea) => (a.x1 - a.x0) * (a.y1 - a.y0);
+  const pool = furnished.length ? [...furnished, ...plans.filter(p => !furnished.includes(p) && !furnished.some(f => same(p, f)) && size(p) >= Math.min(...furnished.map(size)) * 0.3)] : plans;
   return pool.slice(0, 6).sort((a, b) => { const ay = (a.y0 + a.y1) / 2, by = (b.y0 + b.y1) / 2; return Math.abs(ay - by) > Math.min(a.y1 - a.y0, b.y1 - b.y0) / 2 ? by - ay : a.x0 - b.x0; });
 }
 
@@ -157,6 +188,65 @@ export function readPlanContents(cad: CadDrawing, area: Box, catalog: CatalogIte
   return { furniture: { items, report, alts: altsIn(report.alts, conv), spare: altsIn(report.spare, conv) }, labels };
 }
 
+/**
+ * The screen between two desks that stand back to back is often drawn on a partition layer. It is told
+ * from a wall by the desks: they stand hard against it on both sides, all along it. Beside a real wall, 8 cm
+ * in from its near face is still the wall.
+ */
+const areaOf = (p: Pt[]) => Math.abs(p.reduce((s, q, i) => { const n = p[(i + 1) % p.length]; return s + q[0] * n[1] - n[0] * q[1]; }, 0)) / 2;
+function deskScreens(cad: CadDrawing, cls: Classes): (a: Pt, b: Pt) => boolean {
+  const u = cad.unit, desks: Box[] = [], byRef = new Map<number, Box>(), cells = new Map<string, Box[]>(), size = 2 / u;
+  cad.flat.leaves.forEach((l, n) => {
+    if (cls.leaf[n] !== 'furniture') return; const b = boxOf(l.pts);
+    // drawn in place: an outline that closes, filling most of its box (a stray line that wanders past a wall is no desk)
+    if (l.ref < 0) { const e = l.pts[l.pts.length - 1]; if ((l.closed || Math.hypot(e[0] - l.pts[0][0], e[1] - l.pts[0][1]) * u < 0.05) && areaOf(l.pts) > 0.6 * (b.x1 - b.x0) * (b.y1 - b.y0)) desks.push(b); } else { const e = byRef.get(l.ref); if (!e) byRef.set(l.ref, b); else { e.x0 = Math.min(e.x0, b.x0); e.y0 = Math.min(e.y0, b.y0); e.x1 = Math.max(e.x1, b.x1); e.y1 = Math.max(e.y1, b.y1); } }
+  });
+  for (const b of [...desks, ...byRef.values()]) {
+    const w = (b.x1 - b.x0) * u, d = (b.y1 - b.y0) * u; if (Math.min(w, d) < 0.4 || Math.max(w, d) > 8 || Math.min(w, d) > 2.2) continue;
+    for (let i = Math.floor(b.x0 / size); i <= Math.floor(b.x1 / size); i++) for (let j = Math.floor(b.y0 / size); j <= Math.floor(b.y1 / size); j++) { const k = `${i},${j}`; (cells.get(k) ?? cells.set(k, []).get(k)!).push(b); }
+  }
+  const on = (x: number, y: number) => (cells.get(`${Math.floor(x / size)},${Math.floor(y / size)}`) ?? []).some(b => x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1);
+  return (a, b) => {
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]); if (len * u < 0.5 || len * u > 8) return false;
+    const nx = -(b[1] - a[1]) / len * 0.08 / u, ny = (b[0] - a[0]) / len * 0.08 / u, n = 12; let left = 0, right = 0;
+    for (let s = 0; s < n; s++) { const f = (s + 0.5) / n, x = a[0] + (b[0] - a[0]) * f, y = a[1] + (b[1] - a[1]) * f; if (on(x + nx, y + ny)) left++; if (on(x - nx, y - ny)) right++; }
+    return left >= n * 0.85 && right >= n * 0.85;
+  };
+}
+
+/** blocks drawn as a door, whatever they are called: one or two quarter circles, each with a leaf, and little else */
+function doorShaped(flat: Flat, u: number): Set<number> {
+  const of = new Map<number, Leaf[]>(), out = new Set<number>();
+  for (const l of flat.leaves) if (l.ref >= 0) (of.get(l.ref) ?? of.set(l.ref, []).get(l.ref)!).push(l);
+  for (const [i, ls] of of) {
+    if (ls.length > 60 || !ls.some(l => l.src.type === 'ARC' || l.src.bulge)) continue;
+    const arcs = ls.map(l => ({ l, r: swingRadius(l) * u })).filter(a => a.r >= 0.5 && a.r <= 1.4); if (!arcs.length || arcs.length > 4) continue;
+    const r = Math.max(...arcs.map(a => a.r)), b = boxOf(ls.flatMap(l => l.pts)), hinges: Pt[] = [];
+    for (const a of arcs) { const c = centreOf(a.l.pts[0], a.l.pts[a.l.pts.length >> 1], a.l.pts[a.l.pts.length - 1]); if (c && !hinges.some(h => Math.hypot(h[0] - c[0], h[1] - c[1]) * u < 0.12)) hinges.push(c); }
+    if (hinges.length > 2 || Math.hypot(b.x1 - b.x0, b.y1 - b.y0) * u > r * (hinges.length === 2 ? 3 : 2.1)) continue;
+    if (arcs.some(a => leafEnd(a.l, ls, u))) out.add(i);
+  }
+  return out;
+}
+
+/** the leaf of a swing: the end of the arc that a line from its hinge runs to; null when no leaf is drawn */
+function leafEnd(arc: Leaf, lines: Leaf[], u: number): { end: Pt; lines: Leaf[] } | null {
+  const p0 = arc.pts[0], p1 = arc.pts[arc.pts.length - 1], c = centreOf(p0, arc.pts[arc.pts.length >> 1], p1); if (!c) return null;
+  const r = Math.hypot(p0[0] - c[0], p0[1] - c[1]), got: { end: Pt; lines: Leaf[] }[] = [];
+  for (const end of [p0, p1]) {
+    const ux = (end[0] - c[0]) / r, uy = (end[1] - c[1]) / r, on: Leaf[] = [];
+    for (const l of lines) {
+      if (l === arc || l.src.type === 'ARC' || l.src.type === 'CIRCLE' || l.pts.length > 12) continue;
+      // all of it in the strip from the hinge to the end of the arc, a leaf's thickness wide, and most of that long
+      let t0 = Infinity, t1 = -Infinity, off = 0;
+      for (const p of l.pts) { const dx = p[0] - c[0], dy = p[1] - c[1], t = dx * ux + dy * uy; t0 = Math.min(t0, t); t1 = Math.max(t1, t); off = Math.max(off, Math.abs(-dx * uy + dy * ux)); }
+      if (off * u <= 0.09 && t0 * u >= -0.12 && t1 <= r + 0.12 / u && t1 - t0 >= 0.8 * r) on.push(l);
+    }
+    if (on.length) got.push({ end, lines: on });
+  }
+  return got.length === 1 ? got[0] : null;
+}
+
 const DOOR = /door|^d-?\d{3,4}$|^dr-?\d/i;
 /** layers that say stairs */
 const STAIRS = /strs|stair|\bsteps?\b/i;
@@ -170,52 +260,6 @@ function centreOf(a: Pt, b: Pt, c: Pt): Pt | null {
 const pathLen = (p: Pt[]) => { let s = 0; for (let i = 1; i < p.length; i++) s += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); return s; };
 
 /**
- * Of the lines on layers whose names say nothing, those that are walls: drawn with a thickness (a
- * second line runs beside it, 5 to 30 cm away) and joined, end to end, to a wall we know. A desk on
- * layer 0, a sheet frame or a diagonal across the drawing is none of that.
- */
-export function wallLike(maybe: Pt[][], walls: Pt[][], u: number): Pt[][] {
-  if (!maybe.length || !walls.length) return [];
-  const cell = 0.05 / u, key = (x: number, y: number) => Math.floor(x / cell) * 2097152 + Math.floor(y / cell);
-  const draw = (set: Map<number, number>, a: Pt, b: Pt, id: number) => { const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / (cell * 0.5))); for (let s = 0; s <= n; s++) set.set(key(a[0] + ((b[0] - a[0]) * s) / n, a[1] + ((b[1] - a[1]) * s) / n), id); };
-  const solid = new Map<number, number>(), loose = new Map<number, number>();
-  for (const w of walls) for (let i = 0; i < w.length - 1; i++) draw(solid, w[i], w[i + 1], -1);
-  const segs: { a: Pt; b: Pt; path: number }[] = [];
-  maybe.forEach((p, k) => { for (let i = 0; i < p.length - 1; i++) if (Math.hypot(p[i + 1][0] - p[i][0], p[i + 1][1] - p[i][1]) * u >= 0.3) segs.push({ a: p[i], b: p[i + 1], path: k }); });
-  segs.forEach((s, i) => draw(loose, s.a, s.b, i));
-  // a partner line beside it, on one side, at two of three points along it
-  const paired = segs.map((s, i) => {
-    const l = Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]), nx = -(s.b[1] - s.a[1]) / l, ny = (s.b[0] - s.a[0]) / l;
-    for (const sgn of [1, -1]) {
-      let hits = 0;
-      for (const f of [0.25, 0.5, 0.75]) {
-        const x = s.a[0] + (s.b[0] - s.a[0]) * f, y = s.a[1] + (s.b[1] - s.a[1]) * f;
-        for (let d = 2; d <= 6; d++) {
-          const k = key(x + nx * d * cell * sgn, y + ny * d * cell * sgn), o = loose.get(k);
-          // the partner runs the same way: a line crossing at right angles is not one
-          const beside = o !== undefined && o !== i && Math.abs((segs[o].b[0] - segs[o].a[0]) * nx + (segs[o].b[1] - segs[o].a[1]) * ny) < 0.2 * Math.hypot(segs[o].b[0] - segs[o].a[0], segs[o].b[1] - segs[o].a[1]);
-          if (solid.has(k) || beside) { hits++; break; }
-        }
-      }
-      if (hits >= 2) return true;
-    }
-    return false;
-  });
-  // joined to a known wall, directly or through other such lines
-  const touches = (p: Pt, set: Map<number, number>, self: number): number[] => { const out: number[] = []; for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++) { const v = set.get(key(p[0] + dx * cell, p[1] + dy * cell)); if (v !== undefined && v !== self) out.push(v); } return out; };
-  const ok = new Uint8Array(segs.length), queue: number[] = [];
-  segs.forEach((s, i) => { if (paired[i] && (touches(s.a, solid, i).length || touches(s.b, solid, i).length)) { ok[i] = 1; queue.push(i); } });
-  // the other way round: a line that ends on an accepted one
-  const ends = new Map<number, number[]>();
-  segs.forEach((s, i) => { if (!paired[i]) return; for (const p of [s.a, s.b]) for (const o of touches(p, loose, i)) (ends.get(o) ?? ends.set(o, []).get(o)!).push(i); });
-  while (queue.length) {
-    const i = queue.pop()!, s = segs[i];
-    for (const o of [...touches(s.a, loose, i), ...touches(s.b, loose, i), ...(ends.get(i) ?? [])]) if (paired[o] && !ok[o]) { ok[o] = 1; queue.push(o); }
-  }
-  return segs.filter((_, i) => ok[i]).map(s => [s.a, s.b]);
-}
-
-/**
  * Rooms and doors read from the CAD line work itself (no AI), as an unregularised plan in plan
  * coordinates; null when the drawing's walls do not enclose rooms well enough to trust.
  */
@@ -223,27 +267,52 @@ export function readRooms(cad: CadDrawing, area: Box, toPlan: (x: number, y: num
   const u = cad.unit, m = Math.max(area.x1 - area.x0, area.y1 - area.y0) * 0.01;
   const near = (p: Pt) => p[0] >= area.x0 - m && p[0] <= area.x1 + m && p[1] >= area.y0 - m && p[1] <= area.y1 + m;
   const cls = classify(cad), { leaves } = cad.flat;
-  const doorRef = cad.flat.refs.map((r, i) => cls.ref[i] === 'door' || DOOR.test(r.name));
-  const walls: Pt[][] = [], maybe: Pt[][] = [], loose: Box[] = [], arcs = new Map<number, { c: Pt; p0: Pt; p1: Pt; r: number }[]>();
+  const doorRef = cad.flat.refs.map((r, i) => cls.ref[i] === 'door' || (DOOR.test(r.name) && classOf(r.name) !== 'note' && cls.ref[i] !== 'note'));
+  const walls: Pt[][] = [], maybe: Pt[][] = [], loose: Box[] = [], arcs = new Map<number, { c: Pt; p0: Pt; p1: Pt; r: number; leaf?: Pt }[]>();
+  // the lines a leaf can be: short straight ones, by where they start and end
+  const short = new Map<string, Leaf[]>(), spot = (p: Pt) => `${Math.floor(p[0] * u)},${Math.floor(p[1] * u)}`;
+  for (const l of leaves) { if (l.src.type === 'ARC' || l.src.type === 'CIRCLE' || l.pts.length > 12 || !near(l.pts[0])) continue; const n = pathLen(l.pts) * u; if (n < 0.4 || n > 4) continue; for (const k of new Set(l.pts.map(spot))) (short.get(k) ?? short.set(k, []).get(k)!).push(l); }
+  const round = (c: Pt) => { const out = new Set<Leaf>(), i = Math.floor(c[0] * u), j = Math.floor(c[1] * u); for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) for (const l of short.get(`${i + a},${j + b}`) ?? []) out.add(l); return [...out]; };
+  /** lines that are the leaf of a door standing open, whatever layer they are on: never a wall */
+  const open = new Set<Leaf>();
+  const lines: { l: Leaf; line?: Pt[]; wall: boolean }[] = [];
   for (let n = 0; n < leaves.length; n++) {
-    const l = leaves[n], c = cls.leaf[n];
+    const l = leaves[n], own = cls.leaf[n];
     if (!near(l.pts[0])) continue;
     const isDoor = l.ref >= 0 && doorRef[l.ref];
-    if (l.src.type === 'ARC' && (isDoor || c === 'door' || (l.ref < 0 && !NEVER_WALL.has(c)))) {
+    if (l.src.type === 'ARC' && (isDoor || own === 'door' || (l.ref < 0 && !NEVER_WALL.has(own)))) {
       // a door swing: a quarter circle the width of a door
       const p0 = l.pts[0], p1 = l.pts[l.pts.length - 1], c = centreOf(p0, l.pts[l.pts.length >> 1], p1);
       const r = c ? Math.hypot(p0[0] - c[0], p0[1] - c[1]) * u : 0, chord = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) * u, sweep = r ? 2 * Math.asin(Math.min(1, chord / (2 * r))) : 0;
-      if (c && r >= 0.5 && r <= 1.4 && sweep > 0.85 && sweep < 1.8) { const k = isDoor ? l.ref : -1 - arcs.size; (arcs.get(k) ?? arcs.set(k, []).get(k)!).push({ c, p0, p1, r }); continue; }
+      if (c && r >= 0.5 && r <= 1.4 && sweep > 0.85 && sweep < 1.8) {
+        const leaf = leafEnd(l, round(c), u); leaf?.lines.forEach(x => open.add(x));
+        // an arc on a layer that does not say door is one only when a leaf is drawn with it: it may be a wire, or a curved wall
+        if (isDoor || own === 'door' || leaf) { const k = isDoor ? l.ref : -1 - arcs.size; (arcs.get(k) ?? arcs.set(k, []).get(k)!).push({ c, p0, p1, r, ...(leaf ? { leaf: leaf.end } : {}) }); continue; }
+      }
     }
     // only what the drawing says is wall makes a room: furniture, fittings, finishes and notes never do
-    if (c === 'door' && l.ref < 0) loose.push(boxOf(l.pts));
-    if (isDoor || NEVER_WALL.has(c)) continue;
-    if (c === 'wall') walls.push(l.pts); else if (!NOT_WALLS.test(l.layer)) maybe.push(l.pts);
+    if (own === 'door' && l.ref < 0) loose.push(boxOf(l.pts));
+    // a glass partition placed as one block with its door: the partition is on its own layer
+    if (isDoor && l.layer !== cad.flat.refs[l.ref].layer && classOf(l.layer) === 'wall' && pathLen(l.pts) * u >= 1.5) { lines.push({ l, wall: true }); continue; }
+    if (isDoor || NEVER_WALL.has(own)) continue;
+    // a wall drawn as one thick line has two sides like any other
+    const thick = l.src.width ? thickOutline(l) : null, across = thick ? Math.hypot(thick[0][0] - thick[thick.length - 2][0], thick[0][1] - thick[thick.length - 2][1]) * u : 0;
+    const line = thick && across >= 0.04 && across <= 1 ? thick : l.pts;
+    // a long line on the column layer may be the grid the columns stand on: it is a wall only when it is drawn like one
+    const grid = own === 'wall' && l.ref < 0 && !l.closed && l.pts.length === 2 && isColumn(l.layer) && pathLen(l.pts) * u > 1.6;
+    if (own === 'wall' && !grid) lines.push({ l, line, wall: true }); else if (!NOT_WALLS.test(l.layer)) lines.push({ l, line, wall: false });
+  }
+  const screen = deskScreens(cad, cls);
+  for (const { l, line, wall } of lines) {
+    if (open.has(l)) continue;
+    const p = line ?? l.pts, to = wall ? walls : maybe; let run: Pt[] = [p[0]];
+    for (let i = 0; i < p.length - 1; i++) { if (screen(p[i], p[i + 1])) { if (run.length > 1) to.push(run); run = [p[i + 1]]; } else run.push(p[i + 1]); }
+    if (run.length > 1) to.push(run);
   }
   // lines on a layer whose name says nothing: all of them when the drawing names no walls at all,
   // otherwise only those drawn like a wall and joined to one
   const known = walls.reduce((s, w) => s + pathLen(w), 0) * u;
-  walls.push(...(known < 20 ? maybe : wallLike(maybe, walls, u)));
+  walls.push(...(known < 20 ? perhapsWalls(maybe, u) : wallLike(maybe, walls, u)));
   if (shell) {
     // a fit-out drawing with no building round it: a boundary round everything drawn stands in for the outer walls
     const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }, g = 0.12 / u;
@@ -283,7 +352,8 @@ export function readRooms(cad: CadDrawing, area: Box, toPlan: (x: number, y: num
     const swings = doors.filter(d => d.arc).map(d => d.arc!.c);
     for (const b of groups.values()) {
       const w = (b.x1 - b.x0) * u, h = (b.y1 - b.y0) * u;
-      if (Math.max(w, h) < 0.55 || Math.max(w, h) > 2.6 || Math.min(w, h) > 1.4) continue;
+      // (a rolling shutter or a glass front shown shut is one thin line across a wide entrance)
+      if (Math.max(w, h) < 0.55 || Math.max(w, h) > (Math.min(w, h) <= 0.25 ? 5 : 2.6) || Math.min(w, h) > 1.4) continue;
       if (swings.some(c => c[0] >= b.x0 - g * 2 && c[0] <= b.x1 + g * 2 && c[1] >= b.y0 - g * 2 && c[1] <= b.y1 + g * 2)) continue;
       doors.push({ box: [[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]], arc: null, glass: false });
     }
@@ -361,7 +431,13 @@ export function readRooms(cad: CadDrawing, area: Box, toPlan: (x: number, y: num
     rooms.forEach((r, i) => {
       if (!cand[i]) return;
       // a flight: eight or more lines side by side, a step apart (0.2 to 0.4 m), all the same distance
-      const flight = treads[i].some(list => {
+      // (two flights side by side may be out of step with each other: the lines over one stretch are looked at on their own too)
+      const lists = treads[i].flatMap(list => {
+        const by: typeof list[] = [];
+        for (const t of list) { const g = by.find(q => Math.abs(q[0].a0 - t.a0) < 0.15 && Math.abs(q[0].a1 - t.a1) < 0.15); if (g) g.push(t); else by.push([t]); }
+        return by.length > 1 ? [list, ...by.filter(g => g.length >= 8)] : [list];
+      });
+      const flight = lists.some(list => {
         // two flights side by side put two lines on each level: a level is every line at one distance
         const levels: { c: number; spans: [number, number][] }[] = [];
         for (const t of [...list].sort((a, b) => a.c - b.c)) { const last = levels[levels.length - 1]; if (last && t.c - last.c < 0.05) last.spans.push([t.a0, t.a1]); else levels.push({ c: t.c, spans: [[t.a0, t.a1]] }); }
@@ -372,7 +448,7 @@ export function readRooms(cad: CadDrawing, area: Box, toPlan: (x: number, y: num
         }
         return false;
       });
-      if (flight && size(r) >= 4) { call(r, 'Stairs', 'utility'); return; }
+      if (flight && size(r) >= 2) { call(r, 'Stairs', 'utility'); return; }
       // a cross: two lines from corner to corner of a small room
       if (size(r) > 15) return;
       const x0 = Math.min(...r.rects.map(q => q[0])), x1 = Math.max(...r.rects.map(q => q[2])), z0 = Math.min(...r.rects.map(q => q[1])), z1 = Math.max(...r.rects.map(q => q[3])), across = Math.hypot(x1 - x0, z1 - z0);
@@ -440,7 +516,32 @@ export function readGlass(cad: CadDrawing, area: Box, toPlan: (x: number, y: num
       out.push(dx > dz ? { hz: true, c: (z0 + z1) / 2, a0: Math.min(x0, x1), a1: Math.max(x0, x1) } : { hz: false, c: (x0 + x1) / 2, a0: Math.min(z0, z1), a1: Math.max(z0, z1) });
     }
   });
-  return out;
+  return [...out, ...plainWindows(cad, area, toPlan, m)];
+}
+
+/**
+ * Windows on a layer whose name says nothing ("0", "DW"): two or more lines side by side across a break in a wall,
+ * from the end of the wall on one side to the end of the wall on the other.
+ */
+function plainWindows(cad: CadDrawing, area: Box, toPlan: (x: number, y: number) => [number, number], m: number): GlassLine[] {
+  const cls = classify(cad), lines: GlassLine[] = [], ends: GlassLine[] = [];
+  cad.flat.leaves.forEach((l, n) => {
+    const c = cls.leaf[n]; if (c !== 'wall' && c !== 'unknown') return;
+    const p = l.pts[0]; if (p[0] < area.x0 - m || p[0] > area.x1 + m || p[1] < area.y0 - m || p[1] > area.y1 + m) return;
+    const pts = l.closed ? [...l.pts, l.pts[0]] : l.pts; if (pts.length > 60) return;
+    for (let k = 0; k < pts.length - 1; k++) {
+      const [x0, z0] = toPlan(pts[k][0], pts[k][1]), [x1, z1] = toPlan(pts[k + 1][0], pts[k + 1][1]), dx = Math.abs(x1 - x0), dz = Math.abs(z1 - z0), long = Math.max(dx, dz);
+      if (Math.min(dx, dz) > 0.02) continue;
+      const line: GlassLine = dx > dz ? { hz: true, c: (z0 + z1) / 2, a0: Math.min(x0, x1), a1: Math.max(x0, x1) } : { hz: false, c: (x0 + x1) / 2, a0: Math.min(z0, z1), a1: Math.max(z0, z1) };
+      if (c === 'unknown' && long >= 0.5 && long <= 6) lines.push({ ...line, plain: true });
+      else if (c === 'wall' && long >= 0.07 && long <= 0.5) ends.push(line);
+    }
+  });
+  if (lines.length > 6000) return [];
+  // the end of a wall: a short line straight across it, which the window line runs up to
+  const stops = (l: GlassLine, at: number) => ends.some(e => e.hz !== l.hz && Math.abs(e.c - at) <= 0.04 && e.a0 <= l.c + 0.02 && e.a1 >= l.c - 0.02);
+  const held = lines.filter(l => stops(l, l.a0) && stops(l, l.a1));
+  return held.filter(l => held.some(o => o !== l && o.hz === l.hz && Math.abs(o.a0 - l.a0) <= 0.04 && Math.abs(o.a1 - l.a1) <= 0.04 && Math.abs(o.c - l.c) >= 0.02 && Math.abs(o.c - l.c) <= 0.35));
 }
 
 /**

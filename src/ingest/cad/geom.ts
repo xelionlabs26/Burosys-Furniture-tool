@@ -113,18 +113,31 @@ export interface BlockRef {
 export interface TextRef { text: string; at: Pt; layer: string; height: number }
 /** a block placed inside block reference `ref`: the outermost one that holds line work of its own */
 export interface SubRef { name: string; layer: string; xf: Xf; ref: number }
-export interface Flat { leaves: Leaf[]; refs: BlockRef[]; texts: TextRef[]; subs?: SubRef[] }
+export interface Flat {
+  leaves: Leaf[]; refs: BlockRef[]; texts: TextRef[]; subs?: SubRef[];
+  /** each block placed on the plan itself, whatever it holds, and the middle of what it draws (see `blockCounts`) */
+  tops?: { name: string; mid: Pt }[];
+}
 
 const visible = (m: CadModel, layer: string) => { const l = m.layers.get(layer); return !l || !(l.frozen || l.off); };
 
 /**
  * Open every block reference and return all line work in world coordinates.
  * A block that only holds other blocks is a group: its members become references of their own.
+ * So do the members of a block the size of a floor (`floor`: its least length, in drawing units): a
+ * whole plan is often placed in the drawing as one block. `root` moves and turns the whole drawing.
  */
-export function flatten(model: CadModel, maxDepth = 6): Flat {
-  const leaves: Leaf[] = [], refs: BlockRef[] = [], texts: TextRef[] = [], subs: SubRef[] = [];
-  const isGroup = (b: CadBlock) => b.entities.length > 0 && b.entities.every(e => e.type === 'INSERT' || e.type === 'TEXT');
-  const walk = (ents: CadEntity[], xf: Xf, parentLayer: string | null, ref: number, depth: number, path: string[], sub = -1) => {
+export function flatten(model: CadModel, root: Xf = IDENT, floor = Infinity, maxDepth = 6): Flat {
+  const leaves: Leaf[] = [], refs: BlockRef[] = [], texts: TextRef[] = [], subs: SubRef[] = [], tops: NonNullable<Flat['tops']> = [], boxes = new Map<string, Box | null>();
+  const isGroup = (b: CadBlock) => b.entities.length > 0 && b.entities.every(e => e.type === 'INSERT' || e.type === 'TEXT' || e.hatch) && b.entities.some(e => !e.hatch);
+  /** a block that draws a whole floor: larger than any piece of furniture both ways, with blocks of its own or many lines */
+  const isFloor = (b: CadBlock, w: Xf) => {
+    if (floor === Infinity) return false;
+    const x = blockBox(model, b.name, boxes); if (!x) return false;
+    const k = Math.sqrt(Math.abs(det(w))), l = (x.x1 - x.x0) * k, d = (x.y1 - x.y0) * k;
+    return Math.max(l, d) >= floor && Math.min(l, d) >= floor * 0.4 && (b.entities.length >= 12 || b.entities.some(e => e.type === 'INSERT'));
+  };
+  const walk = (ents: CadEntity[], xf: Xf, parentLayer: string | null, ref: number, depth: number, path: string[], sub = -1, top = true) => {
     for (const e of ents) {
       // inside a block, layer 0 means "the layer of the block reference"
       const layer = e.layer === '0' && parentLayer ? parentLayer : e.layer;
@@ -134,9 +147,12 @@ export function flatten(model: CadModel, maxDepth = 6): Flat {
         for (const m of insertXfs(e, b.base)) {
           const w = mul(xf, m);
           let id = ref, part = sub;
-          if (!isGroup(b) && ref < 0) { id = refs.length; refs.push({ name: b.name, layer, xf: w, attribs: e.attribs, path }); }
+          const open = ref < 0 && isFloor(b, w);
+          if (top && !open && !b.xref) { const x = blockBox(model, b.name, boxes); tops.push({ name: b.name, mid: apply(w, x ? [(x.x0 + x.x1) / 2, (x.y0 + x.y1) / 2] : b.base) }); }
+          if (open) { /* its members are references of their own */ }
+          else if (!isGroup(b) && ref < 0) { id = refs.length; refs.push({ name: b.name, layer, xf: w, attribs: e.attribs, path }); }
           else if (!isGroup(b) && sub < 0) { part = subs.length; subs.push({ name: b.name, layer, xf: w, ref }); }
-          walk(b.entities, w, layer, id, depth + 1, [...path, b.name], part);
+          walk(b.entities, w, layer, id, depth + 1, open ? path : [...path, b.name], part, top && open);
         }
       } else if (e.type === 'TEXT') {
         if (ref < 0 || depth === 0) texts.push({ text: e.text!, at: apply(xf, e.at!), layer, height: (e.r ?? 0) * Math.sqrt(Math.abs(det(xf))) });
@@ -146,8 +162,25 @@ export function flatten(model: CadModel, maxDepth = 6): Flat {
       }
     }
   };
-  walk(model.entities, IDENT, null, -1, 0, []);
-  return { leaves, refs, texts, subs };
+  walk(model.entities, root, null, -1, 0, []);
+  return { leaves, refs, texts, subs, tops };
+}
+
+/**
+ * The two sides and the ends of a line drawn thick (a wall drawn as one wide polyline), in world coordinates; null for a
+ * line with no width. The width is the entity's own, so it grows with the block it is placed in.
+ */
+export function thickOutline(l: Leaf): Pt[] | null {
+  const w = l.src.width; if (!w || l.src.type !== 'POLY' || l.pts.length < 2) return null;
+  const v = l.src.pts!, own = Math.hypot(v[1][0] - v[0][0], v[1][1] - v[0][1]), k = own > 1e-9 && !l.src.bulge ? Math.hypot(l.pts[1][0] - l.pts[0][0], l.pts[1][1] - l.pts[0][1]) / own : 1;
+  const h = (w * k) / 2, pts = l.pts.filter((p, i) => !i || Math.hypot(p[0] - l.pts[i - 1][0], p[1] - l.pts[i - 1][1]) > 1e-6), n = pts.length; if (n < 2) return null;
+  const nor = (i: number): Pt => { const a = pts[i], b = pts[i + 1], d = Math.hypot(b[0] - a[0], b[1] - a[1]); return [-(b[1] - a[1]) / d, (b[0] - a[0]) / d]; };
+  const side = (s: number): Pt[] => pts.map((p, i) => {
+    const a = i ? nor(i - 1) : nor(0), b = i < n - 1 ? nor(i) : a, m: Pt = [a[0] + b[0], a[1] + b[1]], q = m[0] * b[0] + m[1] * b[1];
+    // at a corner the side runs to where the two edges meet
+    const f = q > 0.3 ? (h * s) / q : (h * s) / 2; return [p[0] + m[0] * f, p[1] + m[1] * f] as Pt;
+  });
+  const a = side(1), b = side(-1).reverse(); return [...a, ...b, a[0]];
 }
 
 export interface Box { x0: number; y0: number; x1: number; y1: number }
@@ -160,7 +193,7 @@ export function blockBox(model: CadModel, name: string, memo = new Map<string, B
   memo.set(name, null);
   const pts: Pt[] = [];
   for (const e of b.entities) {
-    if (e.type === 'TEXT') continue;
+    if (e.type === 'TEXT' || e.hatch) continue;
     if (e.type === 'INSERT') {
       const sub = model.blocks.get(e.name!), sb = sub && blockBox(model, e.name!, memo, depth + 1); if (!sub || !sb) continue;
       for (const m of insertXfs(e, sub.base)) for (const c of [[sb.x0, sb.y0], [sb.x1, sb.y0], [sb.x1, sb.y1], [sb.x0, sb.y1]] as Pt[]) pts.push(apply(m, c));

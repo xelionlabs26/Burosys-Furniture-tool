@@ -273,7 +273,7 @@ test('base drawing B: cabins, conference room, toilets and pantry are separate r
   const types = (t: string) => plan!.rooms.filter(r => r.type === t).length;
   assert.equal(types('cabin'), 6); assert.equal(types('conference'), 1); assert.equal(types('pantry'), 1); assert.equal(types('reception'), 1);
   assert.ok(types('utility') >= 10, 'toilets, shafts and stores');
-  assert.equal(items.filter(i => i.sku === 'loop-cabin').length, 8);
+  assert.equal(items.filter(i => i.sku === 'loop-cabin').length, 6, 'one for each cabin');
   assert.equal(report.left!.plants, 25);
 });
 
@@ -283,5 +283,6 @@ test('base drawing C: no outer walls drawn, read inside a boundary', { skip: bas
   assert.ok(plan!.rooms.length >= 10, `${plan!.rooms.length} rooms`);
   assert.equal(plan!.rooms.filter(r => /^Toilet/.test(r.name)).length, 1);
   assert.equal(plan!.rooms.filter(r => r.type === 'cabin').length, 3); assert.equal(plan!.rooms.filter(r => r.type === 'conference').length, 1);
-  assert.equal(report.chairsDrawn, 41); assert.equal(report.left!.rugs, 1);
+  assert.equal(report.chairsDrawn, 40, 'the pantry sink is not a chair'); assert.equal(report.left?.rugs ?? 0, 0, 'the pantry counter under the sink is no rug');
+  assert.equal(report.boq.filter(l => l.kind === 'counter').length >= 1, true);
 });
