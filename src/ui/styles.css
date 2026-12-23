@@ -551,3 +551,10 @@ body:has(.nextbar) .toast { bottom: 92px; }
   .links .link, .link:not(.cardnote .link, .furnishpick .link, .planline .link) { min-height: 40px; }
 }
 .rmwall { margin-top: 10px; }
+
+/* the AI brief test page (/?brief, never on the live site) */
+.brieftest { max-width: 860px; margin: 0 auto; padding: 32px 20px 64px; height: 100%; overflow: auto; }
+.brieftest h1 { font-size: 26px; margin: 0 0 8px; } .brieftest h2 { font-size: 18px; margin: 28px 0 8px; } .brieftest p { margin: 10px 0; line-height: 1.5; }
+.brieftest textarea { width: 100%; font: inherit; font-size: 16px; padding: 12px; border: 1px solid #ccc; border-radius: 10px; box-sizing: border-box; }
+.brieftest .row2 { margin-top: 10px; } .brieftest table { width: 100%; border-collapse: collapse; } .brieftest th, .brieftest td { text-align: left; vertical-align: top; padding: 7px 10px 7px 0; border-bottom: 1px solid #e4e4e4; overflow-wrap: anywhere; }
+.brieftest pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }

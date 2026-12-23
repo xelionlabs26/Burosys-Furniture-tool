@@ -31,3 +31,17 @@ test('the plan reader: a task is rooms or furniture, nothing else', async () => 
   for (const task of ['rooms', 'furniture', undefined]) { r = reply(); await plan(req({ task }), r as never); assert.equal(r.code, 501, String(task)); }
   if (had !== undefined) process.env.ANTHROPIC_API_KEY = had;
 });
+
+test('the AI brief test answers on previews and in development, never on the live site', async () => {
+  const keep = { ...process.env }, ask = async (env: Record<string, string>, body: unknown = { task: 'brief', text: '20 desks' }) => {
+    for (const k of ['VERCEL', 'VERCEL_ENV', 'NODE_ENV', 'ANTHROPIC_API_KEY']) delete process.env[k];
+    Object.assign(process.env, env); const r = reply(); await plan(req(body), r as never); return r.code;
+  };
+  assert.equal(await ask({ VERCEL: '1', VERCEL_ENV: 'production', NODE_ENV: 'production', ANTHROPIC_API_KEY: 'x' }), 400, 'live');
+  assert.equal(await ask({ VERCEL: '1' }), 400, 'a server that does not say what it is counts as live');
+  assert.equal(await ask({ NODE_ENV: 'production' }), 400);
+  assert.equal(await ask({ VERCEL: '1', VERCEL_ENV: 'preview' }), 501, 'preview: past the check, stopped by the missing key');
+  assert.equal(await ask({}), 501, 'development');
+  for (const text of [undefined, '', 5, 'x'.repeat(2001)]) assert.equal(await ask({ VERCEL_ENV: 'preview', ANTHROPIC_API_KEY: 'x' }, { task: 'brief', text }), 400, 'not a brief');
+  process.env = keep;
+});

@@ -100,9 +100,11 @@ function productModels(): Plugin {
   };
 }
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   plugins: [react(), devApi(), productModels()],
+  // the AI brief test page (/?brief) is in development and preview builds only: the live site's build leaves it out
+  define: { __BRIEF_TEST__: JSON.stringify(command === 'serve' || process.env.VERCEL_ENV === 'preview') },
   // keepNames: the DWG reader (@node-projects/acad-ts) finds its DXF classes by class name, so a build
   // that shortens class names cannot open any DWG. Before changing this, open a DWG in `npm run preview`.
   build: { target: 'es2022', chunkSizeWarningLimit: 1200, rolldownOptions: { output: { keepNames: true } } },
-});
+}));

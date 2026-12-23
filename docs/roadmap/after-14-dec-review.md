@@ -220,7 +220,10 @@ Three small things the prototype did not show: a drawing in which no door was fo
 ## 7 to 9
 
 - **Tiers:** the plan is in [`later-features.md`](later-features.md#item-13-price-tiers-and-elevate-the-experience). It uses step 4's code and the Tier column of step 3. Names agreed on the call: Essential, Performance, Signature.
-- **AI brief** ("5,000 sq ft, 60 workstations, 2 meeting rooms, 4 cabins, 35 lakh"): the AI only turns the words into a list; step 6 places it. A one-day test with an honest report. It needs the client to relax two rules first: no AI in the chat (7 Dec) and never ask about budget.
+- **AI brief** ("5,000 sq ft, 60 workstations, 2 meeting rooms, 4 cabins, 35 lakh"): the AI only turns the words into a list; step 6 places it. A one-day test with an honest report. To offer it to customers, the client must relax two rules first: no AI in the chat (7 Dec) and never ask about budget.
+  - **Test page built 23 Dec** (`/?brief` on a Vercel preview, never on the live site). The AI only returns a list; our own code draws a plain office, furnishes it, prices it and says what falls short. **Still to do: the paid run of the 20 test briefs.** The key is only in Vercel and previews ask for a Vercel sign-in, so Nitish runs it.
+  - Our half, checked with the right lists for the 20 briefs: every office passes the Layout check. "5,000 sq ft, 60 workstations, 2 meeting rooms, 4 cabins" gets all of it, for ₹23,09,800 before GST.
+  - **What the range lacks**, whatever the AI does: the only meeting table seats 8 and needs a room of 6.0 × 4.0 m (about 260 sq ft), so a 4-person room gets a table for 8 and a 12-person board room falls short; a pantry stays empty (no café tables); workstations come in twos and fours. Worth asking Burosys for with the catalogue sheet (step 3).
 - **VR:** a one-day test on the client's headset in January. A showroom tool, not for customers. It was out of scope on 6 Dec; confirm it is back.
 - **Voice:** only after steps 6 and 8.
 

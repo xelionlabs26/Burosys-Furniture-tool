@@ -8,6 +8,10 @@ import { Start } from './Start.tsx';
 const PlanEditor = lazy(() => import('./PlanEditor.tsx').then(m => ({ default: m.PlanEditor })));
 const Studio = lazy(() => import('./Studio.tsx').then(m => ({ default: m.Studio })));
 
+declare const __BRIEF_TEST__: boolean;
+/** the AI brief test, at /?brief; not in the live site's build */
+const BriefTest = __BRIEF_TEST__ ? lazy(() => import('./BriefTest.tsx').then(m => ({ default: m.BriefTest }))) : null;
+
 function Toast() {
   const toast = useStore(s => s.toast);
   const [show, setShow] = useState(false);
@@ -97,6 +101,8 @@ class Guard extends Component<{ children: ReactNode }, { error: Error | null }> 
 
 export function App() {
   const stage = useStore(s => s.stage);
+  const [brief, setBrief] = useState(() => !!BriefTest && new URLSearchParams(location.search).has('brief'));
+  if (BriefTest && brief) return <Guard><Suspense fallback={null}><BriefTest close={() => { history.replaceState(null, '', location.pathname); setBrief(false); }} /></Suspense><Toast /></Guard>;
   return (
     <Guard>
       {stage === 'start' && <Start />}
