@@ -8,7 +8,7 @@ import { drawnAt, openCad, plansToOffer, readGlass, readPlanContents, readRoomsO
 import { nameRooms, typeByFurniture } from '../src/ingest/cad/labels.ts';
 import { obb, overlap } from '../src/model/obb.ts';
 import { blockedBy, type Footprint } from '../src/model/placement.ts';
-import { regularize } from '../src/model/planTools.ts';
+import { tidyCad } from '../src/model/planTools.ts';
 import { DEEP, settle } from '../src/model/settle.ts';
 import type { DrawingBoq, Item, Plan, Rect } from '../src/model/types.ts';
 import { deriveWalls, roomAt } from '../src/model/walls.ts';
@@ -141,7 +141,7 @@ test('the reader keeps the drawn size of a piece it matched to a product, so a s
   const spare = furniture.spare!.d0;
   assert.deepEqual(spare.drawn!.map(q => q.sku).sort(), ['cad-desk-1500x700', 'echo', 'echo', 'echo']); assert.deepEqual(spare.near!.map(q => q.sku).sort(), ['echo', 'echo', 'echo', 'loop-cabin']);
   // our cabin table with its side unit is 1.8 m by 1.82 m: it cannot stand in this room, so the desk opens as drawn
-  const plan = regularize(readRoomsOrShell(cad, a, toPlan, drawnAt(furniture))!.plan, 0.18, false);
+  const plan = tidyCad(readRoomsOrShell(cad, a, toPlan, drawnAt(furniture))!.plan);
   const items: Item[] = furniture.items.map((it, i) => ({ id: `f${i}`, fin: {}, ...it }));
   const o = openDrawn(items, { file: 'cabin.dxf', lines: furniture.report.boq, blocks: [] }, plan, furniture.spare);
   assert.equal(o.resized, 1); assert.deepEqual(o.items.map(i => i.sku).sort(), ['cad-desk-1500x700', 'echo', 'echo', 'echo']);
@@ -160,7 +160,7 @@ test('real drawings: every piece opens inside a room and clear of the walls, and
     assert.ok(got, `${f}: rooms are read from the drawing`);
     const chairs = furniture.report.boq.reduce((n, l) => n + (l.kind === 'chair' ? l.qty : 0), 0);
     assert.ok(scaleSure(cad, chairs, 0), `${f}: its scale can be relied on`);
-    const plan = withGlass(typeByFurniture(nameRooms(regularize(got.plan, 0.18, false), labels), furniture.report.boq), readGlass(cad, a, toPlan));
+    const plan = withGlass(typeByFurniture(nameRooms(tidyCad(got.plan), labels), furniture.report.boq), readGlass(cad, a, toPlan));
     const items: Item[] = furniture.items.map((it, i) => ({ id: `f${i}`, fin: {}, ...it }));
     const boq: DrawingBoq = { file: f, lines: furniture.report.boq, blocks: furniture.report.blocks, alts: furniture.alts, chosen: { ...furniture.report.chosen } };
     const o = openDrawn(items, boq, plan, furniture.spare);

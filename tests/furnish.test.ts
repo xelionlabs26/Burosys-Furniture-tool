@@ -6,7 +6,7 @@ import { PRODUCT, PRODUCTS } from '../src/catalog/products.ts';
 import { STYLES } from '../src/catalog/styles.ts';
 import { drawnAt, openCad, readPlanContents, readRoomsOrShell, type CatalogItem } from '../src/ingest/cad/index.ts';
 import { nameRooms } from '../src/ingest/cad/labels.ts';
-import { regularize } from '../src/model/planTools.ts';
+import { tidyCad } from '../src/model/planTools.ts';
 import { checkDesign } from '../src/model/rules.ts';
 import type { Design } from '../src/model/types.ts';
 import { deriveWalls, roomAt } from '../src/model/walls.ts';
@@ -21,7 +21,7 @@ function office(id: string): { empty: Design; drawn: Design } {
   const s = SPECS.find(x => x.id === id)!, { src } = build(s), cad = openCad(src), a = cad.plans[0];
   const toPlan = (x: number, y: number): [number, number] => [(x - a.x0) * cad.unit, (a.y1 - y) * cad.unit];
   const { furniture, labels } = readPlanContents(cad, a, catalog, toPlan);
-  const plan = nameRooms(regularize(readRoomsOrShell(cad, a, toPlan, drawnAt(furniture))!.plan, 0.18, false), labels);
+  const plan = nameRooms(tidyCad(readRoomsOrShell(cad, a, toPlan, drawnAt(furniture))!.plan), labels);
   const empty: Design = { plan, items: [], floors: {}, wallFinish: 'paint-white', light: 'morning' };
   return { empty, drawn: { ...empty, items: furniture.items.map((f, i) => ({ id: `d${i}`, fin: {}, ...f })) } };
 }

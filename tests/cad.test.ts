@@ -9,7 +9,7 @@ import { blockCounts } from '../src/ingest/cad/furniture.ts';
 import { boqByRoom, boqCsv, boqNote, boqTotals } from '../src/quote/boq.ts';
 import { openCad, readPlanContents, readRooms, type CadDrawing, type CatalogItem } from '../src/ingest/cad/index.ts';
 import { obb, overlap, wallBox } from '../src/model/obb.ts';
-import { clearOfWalls, keepInRooms, regularize } from '../src/model/planTools.ts';
+import { clearOfWalls, keepInRooms, tidyCad } from '../src/model/planTools.ts';
 import { deriveWalls, solidRuns } from '../src/model/walls.ts';
 import { nameRooms, parseLabel } from '../src/ingest/cad/labels.ts';
 import { arc, binary, circle, dxf, insert, line, poly, rect, text } from './helpers/dxf.ts';
@@ -362,7 +362,7 @@ test('room labels give names, types and head counts', () => {
 test('rooms are named after the labels inside them', () => {
   const { cad, a, toPlan, labels } = office([text('A-ANNO-TEXT', 6, 9, "WORKSTATION (7 PEOPLE)\\P39'-4\" x 39'-4\""), text('A-ANNO-TEXT', 3, 3, 'RECEPTION'), text('A-ANNO-TEXT', 16, 8, 'MEETING ROOM'), text('A-INT-FURN-TEXT', 16, 2, 'LOW HT CABINET')]);
   assert.ok(!labels.some(l => /cabinet/i.test(l.text)), 'furniture notes are not room labels');
-  const plan = nameRooms(regularize(readRooms(cad, a, toPlan)!, 0.18, false), labels);
+  const plan = nameRooms(tidyCad(readRooms(cad, a, toPlan)!), labels);
   const byName = Object.fromEntries(plan.rooms.map(r => [r.name, r.type]));
   // the label with a head count names an open floor that carries several labels
   assert.deepEqual(byName, { Workstation: 'open', 'Meeting Room': 'meeting' });
@@ -537,7 +537,7 @@ test('real layouts: plans are found, and nearly all furniture lands inside a roo
       const r = furniture.report;
       assert.ok(r.chairsPlaced <= r.chairsDrawn);
       const raw = readRooms(cad, a, toPlan, furniture.items); if (!raw) continue;
-      const plan = regularize(raw, 0.18, false), items = keepInRooms(furniture.items, plan);
+      const plan = tidyCad(raw), items = keepInRooms(furniture.items, plan);
       const inside = items.filter(i => plan.rooms.some(room => room.rects.some(q => i.x > q[0] && i.x < q[2] && i.z > q[1] && i.z < q[3]))).length;
       assert.ok(inside >= items.length * 0.95, `${name} plan ${n}: ${inside} of ${items.length} pieces are inside rooms`);
     }
@@ -572,7 +572,7 @@ test('the client reference layout reads as expected', { skip: drawings.includes(
   const plan = readRooms(cad, main, toPlan, items)!;
   assert.ok(plan.rooms.length >= 14 && plan.openings.length >= 20);
   // drawn tight to the walls' inner faces, the pieces end up standing clear of the 3D walls (as Start.tsx places them)
-  const tidy = regularize(plan, 0.18, false), size = (sku: string) => PRODUCT[sku] ?? cadProduct(sku);
+  const tidy = tidyCad(plan), size = (sku: string) => PRODUCT[sku] ?? cadProduct(sku);
   const into = (list: typeof items) => list.filter(it => { const p = size(it.sku); return p && !p.tuck && deriveWalls(tidy).some(s => solidRuns(s).some(([a0, a1]) => overlap(obb(it.x, it.z, it.r, p.w, p.d, 0.01), wallBox(s, a0, a1)))); });
   const before = keepInRooms(items, tidy), after = clearOfWalls(before, tidy, size);
   assert.ok(into(before).length > 10, `${into(before).length} pieces reach into walls as drawn`);

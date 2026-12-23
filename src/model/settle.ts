@@ -114,7 +114,10 @@ export function settle<T extends Piece>(list: T[], plan: Plan, sizeOf: (sku: str
     }
     const it = items[i], home = roomAt(rooms, it.x, it.z), mine = chairsOf(i);
     if (!home) { stuck.push(i); continue; }
-    const bad = (x: number, z: number, r: number) => inWall(it, x, z, r) || (!exact(i) && clash(i, x, z, r, placed));
+    // a piece at its drawn size keeps the pieces it is drawn across (an L of two rectangles); moved or turned, it does not land on another
+    // (the other pieces at their drawn size stay where they are, whether or not their turn has come)
+    const apart = exact(i) ? leads.filter(j => j !== i && (exact(j) || placed.includes(j)) && !clash(i, it.x, it.z, it.r, [j])) : placed;
+    const bad = (x: number, z: number, r: number) => inWall(it, x, z, r) || ((!exact(i) || x !== it.x || z !== it.z || r !== it.r) && clash(i, x, z, r, apart));
     if (!bad(it.x, it.z, it.r)) { placed.push(i); continue; }
     // its chairs come with it, and none that stands clear now may end up in a wall
     const fine = mine.filter(k => !inWall(items[k], items[k].x, items[k].z, items[k].r));

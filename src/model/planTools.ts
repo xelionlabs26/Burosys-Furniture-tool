@@ -26,6 +26,44 @@ function cluster(values: number[], tol: number): (v: number) => number {
   return v => map.get(v) ?? snapTo(v);
 }
 
+/**
+ * The same for rooms traced from a CAD drawing. There a room's edge is exact: it is the inside face of its wall. So an
+ * edge is moved only by what stands at it, never by a room far away across the plan (the plain `cluster` could move an
+ * edge a quarter of a metre that way, and a counter drawn against that wall was then pushed into the counter beside it).
+ *  - Two rooms that face each other across a wall (up to `WALL_MAX` thick) both come to the middle of that wall, where
+ *    the wall between them is built. Furniture drawn against either face then stands clear of it.
+ *  - An edge no room faces is an outer wall, or a thick one: it steps out by half the wall we build there, so that the
+ *    wall's inside face is the drawn one.
+ *  - Edges on one side that are a grid step or two apart, beside each other, are brought into line.
+ */
+const WALL_MAX = 0.35, IN_LINE = 0.1, STEP_OUT = 0.1;
+function alignNear(rooms: Room[], near = 0.6): Room[] {
+  const out = rooms.map(r => ({ ...r, rects: r.rects.map(q => [Math.min(q[0], q[2]), Math.min(q[1], q[3]), Math.max(q[0], q[2]), Math.max(q[1], q[3])] as Rect) }));
+  for (const k of [0, 1] as const) {
+    // the edges across axis k: where each stands, how far it runs along the other axis, and which side its room is on
+    const E: { c: number; a0: number; a1: number; q: Rect; at: number; side: 1 | -1 }[] = [];
+    for (const r of out) for (const q of r.rects) for (const at of [k, k + 2]) E.push({ c: q[at], a0: q[1 - k], a1: q[3 - k], q, at, side: at === k ? 1 : -1 });
+    const pairs: [number, number, number][] = [];
+    for (let i = 0; i < E.length; i++) for (let j = i + 1; j < E.length; j++) {
+      const a = E[i], b = E[j], d = Math.abs(a.c - b.c), along = Math.min(a.a1, b.a1) - Math.max(a.a0, b.a0);
+      if (d > WALL_MAX + 1e-9) continue;
+      // across a wall: the far edge of one room and the near edge of the next, with the wall between them
+      const facing = a.side !== b.side && along > 0.2 && (a.side < 0 ? a.c <= b.c + 1e-9 : b.c <= a.c + 1e-9);
+      if (facing || (d <= IN_LINE + 1e-9 && along >= -near)) pairs.push([d, i, j]);
+    }
+    pairs.sort((p, q) => p[0] - q[0]);
+    const up = E.map((_, i) => i), lo = E.map(e => e.c), hi = E.map(e => e.c), faced = E.map(() => false);
+    const find = (i: number): number => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
+    for (const [, i, j] of pairs) {
+      const a = find(i), b = find(j);
+      if (a !== b) { const l = Math.min(lo[a], lo[b]), h = Math.max(hi[a], hi[b]); if (h - l > WALL_MAX + 1e-9) continue; up[b] = a; lo[a] = l; hi[a] = h; faced[a] ||= faced[b]; }
+      if (E[i].side !== E[j].side) faced[find(i)] = true;
+    }
+    E.forEach((e, i) => { const g = find(i); e.q[e.at] = snapTo((lo[g] + hi[g]) / 2 - (faced[g] ? 0 : e.side * STEP_OUT)); });
+  }
+  return out;
+}
+
 /** a narrow strip of floor that belongs to the rectangle beside it: the few centimetres in front of a recess, along a column line */
 function strip(q: Rect, all: Rect[]): boolean {
   const w = q[2] - q[0], d = q[3] - q[1], tall = d > w; if (Math.min(w, d) < 0.2 || Math.max(w, d) < 0.6) return false;
@@ -42,21 +80,24 @@ function strip(q: Rect, all: Rect[]): boolean {
   return best >= 0.8 * (u1 - u0);
 }
 
+/** Rooms traced from a CAD drawing, tidied: their edges are exact, so each is moved only by what stands at it (`alignNear`). */
+export const tidyCad = (plan: Plan): Plan => regularize(plan, 0.18, false, true);
+
 /**
  * Clean up a detected or hand-drawn plan: align edges that are within `tol` of each other,
  * snap to a 5 cm grid, drop degenerate rectangles and move the plan so it starts at (0, 0).
  */
-export function regularize(plan: Plan, tol = 0.18, recentre = true): Plan {
-  const xs: number[] = [], zs: number[] = [];
+export function regularize(plan: Plan, tol = 0.18, recentre = true, exact = false): Plan {
+  const xs: number[] = [], zs: number[] = [], from = exact ? alignNear(plan.rooms) : plan.rooms;
   for (const r of plan.rooms) for (const q of r.rects) { xs.push(q[0], q[2]); zs.push(q[1], q[3]); }
-  const fx = cluster(xs, tol), fz = cluster(zs, tol);
-  let rooms: Room[] = plan.rooms.map(r => ({
+  const fx = exact ? (v: number) => v : cluster(xs, tol), fz = exact ? fx : cluster(zs, tol);
+  let rooms: Room[] = from.map(r => ({
     ...r,
     rects: r.rects
       .map(q => [fx(Math.min(q[0], q[2])), fz(Math.min(q[1], q[3])), fx(Math.max(q[0], q[2])), fz(Math.max(q[1], q[3]))] as Rect)
       .filter((q, i, all) => (q[2] - q[0] >= 0.6 && q[3] - q[1] >= 0.6) || strip(q, all)),
   })).filter(r => r.rects.length);
-  rooms = fillGaps(resolveOverlaps(rooms), 1.5, plan.columns);
+  rooms = fillGaps(resolveOverlaps(rooms), 1.5, plan.columns, exact);
   let openings = plan.openings.map(o => ({ ...o })), partitions = (plan.partitions ?? []).map(o => ({ ...o })), columns = (plan.columns ?? []).map(c => ({ ...c }));
   if (recentre && rooms.length) {
     const mx = Math.min(...rooms.flatMap(r => r.rects.map(q => q[0]))), mz = Math.min(...rooms.flatMap(r => r.rects.map(q => q[1])));
@@ -118,9 +159,9 @@ export function resolveOverlaps(rooms: Room[]): Room[] {
  * Floor enclosed by rooms but not inside any of them (a missed corridor, or the sliver between two
  * badly read rooms). Small pieces join the neighbour they share the longest edge with; larger ones
  * become a corridor of their own. Space open to the outside (verandas, the notch of an L-shaped
- * building) is not enclosed and is left alone.
+ * building) is not enclosed and is left alone. With `walls`, a gap as thin as a wall is left as well.
  */
-export function fillGaps(rooms: Room[], small = 1.5, columns: Column[] = []): Room[] {
+export function fillGaps(rooms: Room[], small = 1.5, columns: Column[] = [], walls = false): Room[] {
   if (rooms.length < 2) return rooms;
   const xs = [...new Set(rooms.flatMap(r => r.rects.flatMap(q => [q[0], q[2]])))].sort((a, b) => a - b);
   const zs = [...new Set(rooms.flatMap(r => r.rects.flatMap(q => [q[1], q[3]])))].sort((a, b) => a - b);
@@ -142,6 +183,8 @@ export function fillGaps(rooms: Room[], small = 1.5, columns: Column[] = []): Ro
     const area = rects.reduce((s, r) => s + rectArea(r), 0);
     // (the box round a pillar in the middle of an office is part of the office, however large it was drawn)
     const pillar = area < 8 && columns.some(c => rects.some(q => c.x > q[0] && c.x < q[2] && c.z > q[1] && c.z < q[3]));
+    // in a drawing read to scale, a gap under 0.6 m wide all along is a thick wall between the rooms, not floor
+    if (walls && !pillar && mergeCells(rects).every(q => Math.min(q[2] - q[0], q[3] - q[1]) < 0.6)) continue;
     if (area < small || pillar) {
       const shared = new Map<number, number>();
       for (const [a, b] of cells) for (const [di, dj] of N4) { const u = a + di, v = b + dj; if (u < 0 || v < 0 || u >= nx || v >= nz) continue; const o = own[u][v]; if (o < 0) continue; shared.set(o, (shared.get(o) ?? 0) + (di ? zs[b + 1] - zs[b] : xs[a + 1] - xs[a])); }

@@ -7,7 +7,7 @@ The client sent a 16-page list of ideas (written by ChatGPT, which could not ope
 | # | Step | Waiting on | Status |
 |---|---|---|---|
 | 0 | Send the client the catalogue sheet template; ask for the drawing that read badly | Nitish | Template made 21 Dec |
-| 1 | Fix what they saw go wrong on the call | Their drawing, for the reading faults | Started 21 Dec (§1). Reading of any CAD drawing audited and fixed 23 Dec, then the client's plans checked by eye (§1a) |
+| 1 | Fix what they saw go wrong on the call | Their drawing, for the reading faults | Started 21 Dec (§1). Reading of any CAD drawing audited and fixed 23 Dec, then the client's plans checked by eye; the reading faults left in them fixed 23 Dec, a few still open (§1a) |
 | 2 | Stress test on five sizes of office, then fix what it finds | Nitish's OK for paid reads; real-device tests | Made-up offices done 21 Dec, 4 fixes (§2). Both findings built: mixed rows 22 Dec, lighter 3D models 23 Dec (live). Real drawings and pictures next |
 | 3 | Catalogue import from the sheet | The filled sheet | Not started |
 | 4 | Change all pieces of one kind at once | — | Built 21 Dec (§4) |
@@ -69,7 +69,16 @@ Chairs placed in those three and the furniture drawings: 10,950 of 12,045 before
 6. The entrance of a drawing with no outer walls was missed, and the room behind it called a cabin; it is the reception.
 7. Large lounge chairs were placed as office chairs, and a console was left out.
 
-**Still wrong in those plans:** an L-shaped pantry counter drawn as loose lines reads as pieces that overlap; a desk drawn on a notes layer and a side table on a dimension layer are left out; two lounge corners with loose stools are left out (no stool in the catalogue); of cabins drawn alike, some get our cabin table and some the drawn size; floor outside the walls of one plan is taken for a store room. One plan is several plans drawn over each other and cannot be read.
+**Reading faults fixed 23 Dec** (the client's 15 plans read again, each put beside its reading and looked at; 249 tests):
+
+1. *Counters and desks pushed into each other.* The cause was in how room edges were tidied: an edge was pulled into line with every edge near its position anywhere on the plan, so a room 15 m away could move a wall by up to 0.25 m, and an outer wall reached 0.1 m into the room. A counter drawn flush to that wall was then moved into the one beside it (the L-shaped pantry counter). Rooms from a CAD file are now tidied by the wall they stand at (`tidyCad`): two rooms across a wall meet in its middle, and an edge with no room beyond it steps out by half the wall built on it. Across the 15 plans: fewer pieces moved on opening (10 to 6, 13 to 10, 3 to 1), fewer overlapping, none in a wall.
+2. *Cabins drawn alike read differently.* A wall cabinet drawn longer than its room was turned across the desk, so that cabin got the drawn size. It is now cut to the room first and stays along its wall. More cabins get our cabin table (3 to 5 in one plan, 3 to 4 in three).
+3. *A T-shaped meeting table* whose stem is drawn as three lines against the bar was two unrelated pieces with chairs left loose. It is a table with its six people.
+4. *A three-seat sofa drawn as three box seats* was three office chairs. Three or four such seats shoulder to shoulder, at no desk, are one sofa.
+5. *Doors*: more are found, because rooms now meet at their walls (33 to 35, 7 to 11, 35 to 38).
+6. *Small things*: the recess in front of a lift is a "Service area", not a store room; a thick wall is not a thin corridor; a closet's name written in its doorway does not rename the corridor outside.
+
+**Still wrong in those plans:** a desk drawn on a notes layer and a side table on a dimension layer are left out; two lounge corners with loose stools are left out (no stool in the catalogue); a counter drawn 0.25 m into a pillar's casing is moved into the one beside it; a pantry table's six chairs are in place but count as loose chairs in the bill of quantities; a long shaft drawn with one cross reads as three spaces, one named a corridor; a few cabins drawn alike still differ (one or two desks a plan at the drawn size). "Floor outside the walls taken for a store room" was looked for and not found again. One plan is several plans drawn over each other and cannot be read.
 
 **Decisions kept as they are** (ask Nitish before changing): a double-height space keeps its floor; lockers are listed and left blank; a single desk in a room with no name stays at its drawn size; the catalogue has no two-seat sofa and no stool, so those are listed and not placed.
 

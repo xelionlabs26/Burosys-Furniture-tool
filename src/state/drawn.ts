@@ -72,8 +72,27 @@ export function openDrawn(items: Item[], boq: DrawingBoq | undefined, plan: Plan
   out.items = fitDrawn(items, plan, i => i.src);
   const waysOf = (src: string) => { const a = out.boq?.alts; return a && Object.hasOwn(a, src) ? a[src] : Object.hasOwn(spare, src) ? spare[src] : undefined; };
   const gone = new Set<string>(), done = new Set<string>();
-  let last = false;
-  for (let pass = 0; pass < 5; pass++) {
+  /**
+   * A counter or cabinet drawn wall to wall can be longer than the room as it is traced (it may run on into the
+   * thickness of a wall): it is cut to fit, by a third at most, and stays along its wall. It is never turned to fit.
+   */
+  const cutToFit = (): boolean => {
+    let better = false;
+    for (const by of [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]) {
+      const s = settle(out.items, plan, sizeOf, i => i.src); if (!s.stuck.length) { out.stuck = 0; break; }
+      out.stuck = s.stuck.length;
+      const cut = out.items.slice();
+      for (const i of s.stuck) {
+        const it = items.find(q => q.id === out.items[i].id) ?? out.items[i], m = /^(cad-(?:store|counter)-)(\d+)(x\d+(?:-\w+)?)$/.exec(it.sku);
+        if (m && +m[2] >= 1500 && by * 1000 <= +m[2] / 3) cut[i] = { ...out.items[i], sku: `${m[1]}${+m[2] - by * 1000}${m[3]}` };
+      }
+      const t = settle(cut, plan, sizeOf, i => i.src);
+      if (t.stuck.length < s.stuck.length) { out.items = t.items; out.stuck = t.stuck.length; better = true; }
+    }
+    return better;
+  };
+  let last = false, cut = false;
+  for (let pass = 0; pass < 6; pass++) {
     const s = settle(out.items, plan, sizeOf, i => i.src, last);
     out.items = s.items; out.moved += s.moved; out.turned += s.turned; out.left += s.outside.length; out.stuck = s.stuck.length; out.tight = s.tight;
     for (const it of s.outside) if (it.src) gone.add(it.src);
@@ -81,6 +100,8 @@ export function openDrawn(items: Item[], boq: DrawingBoq | undefined, plan: Plan
     for (const i of s.stuck) { const src = s.items[i].src; if (out.boq && src && !done.has(src) && waysOf(src)?.drawn && choiceOf({ boq: out.boq } as Design, src) !== 'drawn') swap.add(src); }
     if (!swap.size) {
       if (!s.stuck.length || last) break;
+      // before the last resort (turning a piece, parting a row): a cabinet that is only too long is cut
+      if (!cut) { cut = true; if (cutToFit()) continue; }
       last = true; continue;
     }
     for (const src of swap) {
@@ -93,20 +114,7 @@ export function openDrawn(items: Item[], boq: DrawingBoq | undefined, plan: Plan
       out.resized++;
     }
   }
-  // a counter or cabinet drawn wall to wall can be a little longer than the room as it is traced: it is cut to fit
-  if (out.stuck) {
-    for (const by of [0.1, 0.2, 0.3, 0.4]) {
-      const s = settle(out.items, plan, sizeOf); if (!s.stuck.length) { out.stuck = 0; break; }
-      out.stuck = s.stuck.length;
-      const cut = out.items.slice();
-      for (const i of s.stuck) {
-        const it = items.find(q => q.id === out.items[i].id) ?? out.items[i], m = /^(cad-(?:store|counter)-)(\d+)(x\d+(?:-\w+)?)$/.exec(it.sku);
-        if (m && +m[2] >= 1500) cut[i] = { ...out.items[i], sku: `${m[1]}${+m[2] - by * 1000}${m[3]}` };
-      }
-      const t = settle(cut, plan, sizeOf);
-      if (t.stuck.length < s.stuck.length) { out.items = t.items; out.stuck = t.stuck.length; }
-    }
-  }
+  if (out.stuck) cutToFit();
   // a drawn piece none of which is left is "removed" in the review panel, where it can be put back
   for (const src of gone) { const b = out.boq; if (b?.alts && Object.hasOwn(b.alts, src) && !out.items.some(i => i.src === src)) out.boq = { ...b, chosen: { ...b.chosen, [src]: 'removed' } }; }
   return out;

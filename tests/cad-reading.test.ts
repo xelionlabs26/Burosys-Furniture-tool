@@ -7,7 +7,7 @@ import { dwgToDxf } from '../src/ingest/cad/dwg.ts';
 import { outlineOf } from '../src/ingest/cad/furniture.ts';
 import { classify, drawnAt, openCad, plansToOffer, readPlanContents, readRooms, readRoomsOrShell, type CadDrawing, type CatalogItem } from '../src/ingest/cad/index.ts';
 import { nameRooms, typeByFurniture } from '../src/ingest/cad/labels.ts';
-import { regularize } from '../src/model/planTools.ts';
+import { tidyCad } from '../src/model/planTools.ts';
 import { arc, circle, dxf, insert, line, poly, rect, text } from './helpers/dxf.ts';
 
 /*
@@ -250,7 +250,7 @@ const base = (f: string) => existsSync(new URL(f, SAMPLES));
 const readBase = async (f: string) => {
   const cad = openCad(await dwgToDxf(new Uint8Array(readFileSync(new URL(f, SAMPLES))))); cad.plans = plansToOffer(cad.plans);
   const { a, toPlan } = planOf(cad), { furniture, labels } = readPlanContents(cad, a, catalog, toPlan), got = readRoomsOrShell(cad, a, toPlan, drawnAt(furniture));
-  return { cad, furniture, got, plan: got ? typeByFurniture(nameRooms(regularize(got.plan, 0.18, false), labels), furniture.report.boq) : null };
+  return { cad, furniture, got, plan: got ? typeByFurniture(nameRooms(tidyCad(got.plan), labels), furniture.report.boq) : null };
 };
 
 test('base drawing A: a large floor reads as rooms, with its toilets, pantries and workstations', { skip: base('base-a.dwg') ? false : 'base drawings not present' }, async () => {

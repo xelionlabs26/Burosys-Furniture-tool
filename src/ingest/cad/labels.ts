@@ -70,7 +70,11 @@ export function nameRooms(plan: Plan, labels: { text: string; x: number; z: numb
     // an open floor often carries several labels: the one with a head count names it. Otherwise a room
     // named on the drawing wins over a passing note, and the label nearest the room's middle wins a tie
     const cx = r.rects.reduce((a, q) => a + ((q[0] + q[2]) / 2) * (q[2] - q[0]) * (q[3] - q[1]), 0) / area, cz = r.rects.reduce((a, q) => a + ((q[1] + q[3]) / 2) * (q[2] - q[0]) * (q[3] - q[1]), 0) / area;
-    const best = inside.sort((a, b) => (b.p!.seats ?? 0) - (a.p!.seats ?? 0) || worth(b.p!) - worth(a.p!) || Math.hypot(a.x - cx, a.z - cz) - Math.hypot(b.x - cx, b.z - cz))[0].p!;
+    // a label whose first letter just reaches into the room, or that stands in a doorway of it, belongs to the small room beside it:
+    // it names this one only when nothing else does
+    const within = (x: number, z: number) => r.rects.some(q => Math.min(q[2] - q[0], q[3] - q[1]) >= 0.5 && x > q[0] && x < q[2] && z > q[1] && z < q[3]);
+    const weight = (l: typeof inside[number]) => worth(l.p!) > 0 && ![[0.15, 0], [-0.15, 0], [0, 0.15], [0, -0.15]].every(([dx, dz]) => within(l.x + dx, l.z + dz)) ? 0.5 : worth(l.p!);
+    const best = inside.sort((a, b) => (b.p!.seats ?? 0) - (a.p!.seats ?? 0) || weight(b) - weight(a) || Math.hypot(a.x - cx, a.z - cz) - Math.hypot(b.x - cx, b.z - cz))[0].p!;
     const n = (used.get(best.name) ?? 0) + 1; used.set(best.name, n);
     // "office" across a large floor is no cabin
     const type = best.type === 'cabin' && area > 70 ? 'open' : best.type ?? r.type;
@@ -136,7 +140,8 @@ export function typeByFurniture(plan: Plan, pieces: { kind: string; w?: number; 
       // what its doors open onto
       const doors = plan.openings.filter(o => o.kind !== 'window' && touches(r, o)), others = doors.map(o => plan.rooms.find(q => q !== r && touches(q, o)));
       if (doors.length && area <= 12 && others.every(q => q && /^Toilet|wash|toilet/i.test(q.name))) return call(r, 'Toilet', 'utility');
-      if (doors.length === 1 && doors[0].kind !== 'open' && area <= 8) return call(r, 'Store room', 'utility');
+      // (a closet too small to store in, such as the recess in front of a lift, is a riser or a duct)
+      if (doors.length === 1 && doors[0].kind !== 'open' && area <= 9) return call(r, area < 1.5 ? 'Service area' : 'Store room', 'utility');
       if (doors.length >= 2 && area <= 10 && doors.some(o => o.kind !== 'open')) return call(r, 'Lobby', 'corridor');
       return r;
     }

@@ -4,7 +4,7 @@ import { nameRooms, typeByFurniture } from '../ingest/cad/labels.ts';
 import { withGlass } from '../ingest/cad/glass.ts';
 import { DetectError, detectFurniture, detectPlan, readPlanFile, refineDetection, type PlanChoice, type PlanImage } from '../ingest/files.ts';
 import { furnitureFromAnswer } from '../ingest/imageFurniture.ts';
-import { detectedToPlan, regularize } from '../model/planTools.ts';
+import { detectedToPlan, tidyCad } from '../model/planTools.ts';
 import { openDrawn, type Opened } from '../state/drawn.ts';
 import { uid, type DrawingBoq, type Item, type Plan } from '../model/types.ts';
 import { opensIn3D } from '../state/next.ts';
@@ -91,7 +91,7 @@ export function Start() {
       if (img.cadPlan) {
         // a CAD file whose walls close: rooms, doors and scale come straight from the drawing
         // the glass goes in last, onto the walls as they stand after the rooms were squared up
-        const plan = withGlass(typeByFurniture(nameRooms(regularize(img.cadPlan, 0.18, false), img.labels ?? []), img.furniture?.report.boq ?? []), img.cadGlass ?? []);
+        const plan = withGlass(typeByFurniture(nameRooms(tidyCad(img.cadPlan), img.labels ?? []), img.furniture?.report.boq ?? []), img.cadGlass ?? []);
         const doors = plan.openings.filter(o => o.kind === 'door' || o.kind === 'glassdoor').length;
         const shell = img.cadShell ? 'Your drawing shows no outer walls, so we drew a boundary round it: check the outer walls.' : '';
         // nothing opens standing in a wall: moved, turned, shown at its drawn size, or left out when it is drawn outside the rooms

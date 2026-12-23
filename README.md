@@ -83,7 +83,7 @@ Models are turned, stood on the floor, centred and scaled to the product's footp
 
 1. The AI reader (`api/parse-plan.ts`) returns rooms as rectangles, doors, windows, open-plan boundaries and any room sizes printed on the drawing.
 2. `src/ingest/refine.ts` then corrects that reading against the drawing itself: it finds the thick wall strokes in the image and moves every room edge onto the centre of the nearest wall, and it takes the scale from the printed room sizes when there are any.
-3. `regularize` in `src/model/planTools.ts` aligns edges, removes overlaps between rooms, and turns enclosed floor that no room claimed into a corridor (or adds it to a neighbour when it is only a sliver).
+3. `regularize` in `src/model/planTools.ts` aligns edges, removes overlaps between rooms, and turns enclosed floor that no room claimed into a corridor (or adds it to a neighbour when it is only a sliver). Rooms read from a CAD file go through `tidyCad` instead, which moves an edge only by the wall it stands at.
 4. The customer sees the result over their drawing in the 2D editor and corrects what is left.
 
 At the same time a second call (`task: 'furniture'`) reads the desks, tables, storage and sofas, each as an outline with the number of people along each side. `src/ingest/imageFurniture.ts` turns that into the same shapes the CAD import finds, and `placeShapes` (`src/ingest/place.ts`) picks the closest Burosys products, so a picture plan opens furnished like a DXF. If the furniture call fails or takes over 90 s from the start, the plan opens with its rooms and a note says the furniture could not be read. `node tools/eval-furniture.mjs` measures how well the furniture is read, against the CAD import of the same layout (paid calls with `--go`).

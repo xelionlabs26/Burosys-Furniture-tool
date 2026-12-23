@@ -84,6 +84,20 @@ export function findFurniture(model: CadModel, flat: Flat, area: Box, u: number,
   };
   type Frame = ReturnType<typeof frame>;
   const chairSized = (w: number, d: number) => Math.min(w, d) >= 0.35 && Math.max(w, d) <= 1.0;
+  /** drawn as a box: straight lines along three sides or more of its outline, as a sofa's seat is and a chair's is not */
+  const boxed = (ls: Leaf[], ch: Chair) => {
+    const side = [0, 0, 0, 0];
+    for (const l of ls) {
+      if (curved(l)) continue;
+      const p = l.pts.map(M);
+      for (let k = 0; k + 1 < p.length; k++) {
+        const a = sub(p[k], ch.c), b = sub(p[k + 1], ch.c), ax = dot(a, ch.ex), ay = dot(a, ch.ey), bx = dot(b, ch.ex), by = dot(b, ch.ey);
+        if (Math.abs(ay - by) < 0.02 && Math.abs(Math.abs(ay) - ch.d / 2) < 0.04 && Math.abs(ax - bx) >= 0.7 * ch.w) side[ay > 0 ? 0 : 1] = 1;
+        if (Math.abs(ax - bx) < 0.02 && Math.abs(Math.abs(ax) - ch.w / 2) < 0.04 && Math.abs(ay - by) >= 0.7 * ch.d) side[ax > 0 ? 2 : 3] = 1;
+      }
+    }
+    return side[0] + side[1] + side[2] + side[3] >= 3;
+  };
   /** a block named as a table, desk or cabinet: never a chair, however small or curved */
   const TABLE_NAME = /table|\btbl\b|\bdesk|workst|work ?station|counter|console|cabinet|pedestal|storage/;
   /** a chair by its name or its layer, or by how it is drawn: chairs are drawn with curves, pedestals and tags are not */
@@ -243,6 +257,7 @@ export function findFurniture(model: CadModel, flat: Flat, area: Box, u: number,
       shapes.push(s);
     } else if (chairSized(w, d)) {
       const ch: Chair = { c: M(f.cw), w, d, name: r.name, ex, ey, front: ey };
+      if (boxed(of.get(i) ?? [], ch)) ch.boxy = true;
       if (c === 'seat' || saysSeat(r.name, r.layer) || (of.get(i) ?? []).some(curved)) chairs.push(ch);
       else if (crossed(of.get(i) ?? [], f)) tall.push(w >= d ? { c: M(f.cw), w, d, a: ex, b: ey, fromBlock: r.name, A: [], B: [], E: [], tall: true } : { c: M(f.cw), w: d, d: w, a: ey, b: [-ex[0], -ex[1]], fromBlock: r.name, A: [], B: [], E: [], tall: true });
       else weak.push(ch);
@@ -276,6 +291,15 @@ export function findFurniture(model: CadModel, flat: Flat, area: Box, u: number,
     loose.push(bitOf(l, M));
   });
   {
+    // three sides of a table drawn as one line, standing with its open end on the edge of another piece (the stem of a
+    // T-shaped table, a desk drawn off its credenza): the other piece's edge is its fourth side
+    const onEdge = (p: V, o: Bit) => o.pts.some((q, k) => { const r = o.pts[(k + 1) % o.pts.length], e = sub(r, q), n = len(e); if (n < 0.05) return false; const t = dot(sub(p, q), e) / (n * n); return t >= -0.02 && t <= 1.02 && len(sub(p, [q[0] + e[0] * t, q[1] + e[1] * t])) <= 0.03; });
+    for (const b of loose) {
+      if (b.shut || b.curved || b.pts.length !== 4) continue;
+      const e0 = sub(b.pts[1], b.pts[0]), e1 = sub(b.pts[2], b.pts[1]), e2 = sub(b.pts[3], b.pts[2]), l0 = len(e0), l1 = len(e1);
+      if (l0 < 0.4 || l1 < 0.4 || Math.max(l0, l1) > 6 || Math.abs(dot(e0, e1)) > 0.02 * l0 * l1 || Math.abs(len(e2) - l0) > 0.02 || dot(e0, e2) > -0.99 * l0 * l0) continue;
+      if (loose.some(o => o !== b && o.shut && !o.curved && !o.circle && onEdge(b.pts[0], o) && onEdge(b.pts[3], o))) b.shut = true;
+    }
     // (outlines that close by themselves first: the front edge of a sofa is not the side of its cushions)
     const made = loopsOf(loose), taken = new Set(made.flatMap(b => b.of));
     made.push(...lineRects(loose.filter(b => !b.shut && !b.of.some(l => taken.has(l)))));
@@ -453,6 +477,25 @@ export function findFurniture(model: CadModel, flat: Flat, area: Box, u: number,
     }
   }
 
+  // seats drawn as plain boxes, three or four shoulder to shoulder and at no desk, are one sofa (a modular one, drawn seat by seat)
+  {
+    const off = topsIn(rects.filter(s => !s.lounge && !s.sofa)), boxes = seats.filter(ch => ch.boxy && !ch.loose && off(ch.c).off >= 0.9), used = new Set<Chair>();
+    for (const s0 of boxes) for (const [ax, w0, d0] of [[s0.ex, s0.w, s0.d], [s0.ey, s0.d, s0.w]] as [V, number, number][]) {
+      if (used.has(s0)) break;
+      const along = (ch: Chair) => dot(sub(ch.c, s0.c), ax), same = (ch: Chair) => { const [w, d] = Math.abs(dot(ch.ex, ax)) > 0.99 ? [ch.w, ch.d] : Math.abs(dot(ch.ey, ax)) > 0.99 ? [ch.d, ch.w] : [0, 0]; return Math.abs(w - w0) <= 0.05 && Math.abs(d - d0) <= 0.05; };
+      const line = boxes.filter(ch => !used.has(ch) && same(ch) && Math.abs(dot(sub(ch.c, s0.c), [-ax[1], ax[0]])) <= 0.08).sort((p, q) => along(p) - along(q));
+      let at = line.indexOf(s0), lo = at, hi = at;
+      while (lo > 0 && along(line[lo]) - along(line[lo - 1]) - w0 <= 0.12) lo--;
+      while (hi < line.length - 1 && along(line[hi + 1]) - along(line[hi]) - w0 <= 0.12) hi++;
+      const run = line.slice(lo, hi + 1), w = along(run[run.length - 1]) - along(run[0]) + w0;
+      if (run.length < 3 || run.length > 4 || w > 2.7 || d0 < 0.5) continue;
+      const m = (along(run[0]) + along(run[run.length - 1])) / 2;
+      rects.push({ c: [s0.c[0] + ax[0] * m, s0.c[1] + ax[1] * m], w, d: d0, a: ax, b: [-ax[1], ax[0]], A: [], B: [], E: [], sofa: true });
+      for (const ch of run) used.add(ch);
+    }
+    if (used.size) seats = seats.filter(ch => !used.has(ch));
+  }
+
   /* 4. desks drawn as two rows back to back become one shape */
   const merged: Shape[] = [], gone = new Set<Shape>();
   for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) {
@@ -565,7 +608,7 @@ export function findFurniture(model: CadModel, flat: Flat, area: Box, u: number,
   for (const l of labels) {
     if (!STORE.test(l.text) || NOT_FLOOR.test(l.text)) continue;
     let best: Shape | null = null, bd = 1.0;
-    for (const s of all) { if (s.round || s.tall || s.note || s.A.length + s.B.length + s.E.length || s.d > 0.75 || s.w < 0.6) continue; const d = reach(s, l.at).dist; if (d < bd) { bd = d; best = s; } }
+    for (const s of all) { if (s.round || s.tall || s.note || s.lounge || s.sofa || s.A.length + s.B.length + s.E.length || s.d > 0.75 || s.w < 0.6) continue; const d = reach(s, l.at).dist; if (d < bd) { bd = d; best = s; } }
     if (best) best.note = l.text;
   }
 

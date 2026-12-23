@@ -32,7 +32,7 @@ const result = await page.evaluate(async ({ go, runs, file }) => {
   if (!img.cadPlan || !img.furniture) return { error: 'The reference layout did not open with rooms and furniture.' };
   // the picture the customer sees under the plan: every line, no text
   const picture = img.bg.url, b64 = picture.slice(picture.indexOf(',') + 1);
-  const plan = regularize(img.cadPlan, 0.18, false), widthM = img.bg.wPx * img.bg.mPerPx;
+  const plan = tidyCad(img.cadPlan), widthM = img.bg.wPx * img.bg.mPerPx;
   const sum = r => { const k = {}; for (const l of r.boq) if (l.kind !== 'chair') k[l.kind] = (k[l.kind] ?? 0) + l.qty; return k; };
   const truth = { chairs: img.furniture.report.chairsPlaced, kinds: sum(img.furniture.report) };
   if (!go) return { picture, truth };

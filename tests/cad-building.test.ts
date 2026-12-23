@@ -6,7 +6,7 @@ import { dwgToDxf } from '../src/ingest/cad/dwg.ts';
 import { withGlass } from '../src/ingest/cad/glass.ts';
 import { drawnAt, openCad, plansToOffer, readGlass, readPlanContents, readRooms, readRoomsOrShell, type CadDrawing, type CatalogItem } from '../src/ingest/cad/index.ts';
 import { nameRooms, typeByFurniture } from '../src/ingest/cad/labels.ts';
-import { regularize } from '../src/model/planTools.ts';
+import { tidyCad } from '../src/model/planTools.ts';
 import type { Plan, Room } from '../src/model/types.ts';
 import { deriveWalls } from '../src/model/walls.ts';
 import { BOQ_KINDS, boqNote, boqPlaced, boqTotals } from '../src/quote/boq.ts';
@@ -153,7 +153,7 @@ const SAMPLES = new URL('../samples/', import.meta.url);
 test('base drawing D: glass, columns, stairs and counters on a real ground floor; its lockers are not chairs', { skip: existsSync(new URL('base-d.dwg', SAMPLES)) ? false : 'base drawings not present' }, async () => {
   const cad = openCad(await dwgToDxf(new Uint8Array(readFileSync(new URL('base-d.dwg', SAMPLES))))); cad.plans = plansToOffer(cad.plans);
   const { a, toPlan } = planOf(cad), { furniture, labels } = readPlanContents(cad, a, catalog, toPlan), got = readRoomsOrShell(cad, a, toPlan, drawnAt(furniture))!;
-  const plan = withGlass(typeByFurniture(nameRooms(regularize(got.plan, 0.18, false), labels), furniture.report.boq), readGlass(cad, a, toPlan));
+  const plan = withGlass(typeByFurniture(nameRooms(tidyCad(got.plan), labels), furniture.report.boq), readGlass(cad, a, toPlan));
   const names = (re: RegExp) => plan.rooms.filter(r => re.test(r.name)).length;
   assert.equal(names(/^Stairs/), 2); assert.equal(names(/^Shaft/), 2); assert.equal(names(/^Café/), 1); assert.equal(names(/^Training room/), 1); assert.equal(names(/^Store room/) >= 2, true);
   assert.ok(plan.columns!.length >= 60, `${plan.columns!.length} columns`);

@@ -92,7 +92,9 @@ export interface Shape {
 }
 export interface Chair { c: V; w: number; d: number; name: string; ex: V; ey: V; front: V; shape?: Shape; wet?: boolean;
   /** drawn in place, not a block: it has no front of its own, so it faces the desk it stands at */
-  loose?: boolean }
+  loose?: boolean;
+  /** a block drawn as a box, with straight lines along its sides */
+  boxy?: boolean }
 
 /** distance from a point to a shape's outline (0 inside), and the direction towards it */
 export function reach(s: Shape, p: V): { dist: number; dir: V } {
@@ -249,7 +251,7 @@ export function placeShapes(all: Shape[], seats: Chair[], ctx: PlaceContext): { 
           if (t) { const v = sub(t.c, s.c); front = [...dirs].sort((x, y) => dot(y, v) - dot(x, v))[0]; }
         }
         put(p.sku, s.c, front, 'sofa'); report.shapes++; return 'sofa';
-      } else if ((s.fromBlock || s.sofa) && s.w >= 1.3 && s.w <= 2.7 && s.d >= 0.7 && s.d <= 1.15) {
+      } else if ((s.fromBlock || s.sofa) && s.w >= 1.3 && s.w <= 2.7 && s.d >= (s.sofa ? 0.5 : 0.7) && s.d <= 1.15) {
         const p = catalog.filter(q => q.cat === 'lounge' && (q.seats ?? 0) >= 2).sort((x, y) => Math.abs(x.w - s.w) - Math.abs(y.w - s.w))[0];
         const back = s.back ?? (wallGap(s.c, s.b) <= wallGap(s.c, neg(s.b)) ? s.b : neg(s.b));
         if (p && Math.abs(p.w - s.w) <= 0.4) { put(p.sku, s.c, neg(back), 'sofa'); report.shapes++; return 'sofa'; }
