@@ -11,7 +11,7 @@ The client sent a 16-page list of ideas (written by ChatGPT, which could not ope
 | 2 | Stress test on five sizes of office, then fix what it finds | Nitish's OK for paid reads; real-device tests | Made-up offices done 21 Dec, 4 fixes (§2). Two findings to decide. Real drawings and pictures next |
 | 3 | Catalogue import from the sheet | The filled sheet | Not started |
 | 4 | Change all pieces of one kind at once | — | Built 21 Dec (§4) |
-| 5 | Fewer steps on screen | Nitish's look at the branch, then "merge" | Approved and built 23 Dec, not live yet (§5) |
+| 5 | Fewer steps on screen | — | Approved, built and live 23 Dec (§5) |
 | 6 | "Furnish this office for me" in a design style | — | Built 21 Dec (§6) |
 | 7 | Tiers and "upgrade the whole office" (roadmap item 13) | The client's tier tags | Not started |
 | 8 | One-day tests: an AI brief, VR on a headset | The client's decisions | Not started |
