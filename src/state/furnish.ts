@@ -34,6 +34,8 @@ export interface Furnished {
   room?: number;
   /** what was placed, by product */
   bySku: Record<string, number>;
+  /** the pieces placed, and the rooms they stand in, by id */
+  ids: string[]; roomIds: string[];
 }
 
 type WorldOf = (d: Design, rules: boolean) => World;
@@ -259,11 +261,13 @@ function lounge(pl: Placer, room: Room, doors: Pt[], kit: Kit): void {
 
 /**
  * Every empty room of the design furnished in style `styleId`, as one new design. `cap` stops the open-office rows
- * at a team size (seats at workstations and cabin tables). Pure: the design passed in is not changed.
+ * at a team size (seats at workstations and cabin tables). `again` are rooms to furnish though a piece stands in them:
+ * the new furniture goes round it. Pure: the design passed in is not changed.
  */
-export function furnishOffice(d0: Design, styleId: string, world: WorldOf, opts: { cap?: number; catalog?: Product[] } = {}): Furnished {
+export function furnishOffice(d0: Design, styleId: string, world: WorldOf, opts: { cap?: number; catalog?: Product[]; again?: string[] } = {}): Furnished {
   const style = Object.hasOwn(STYLE, styleId) ? STYLE[styleId] : Object.values(STYLE)[0], lay = layoutOf(style.id), kit = pick(opts.catalog ?? PRODUCTS);
-  const empty = emptyRooms(d0);
+  const free = new Set(emptyRooms(d0).map(r => r.id)), again = new Set(opts.again ?? []);
+  const empty = d0.plan.rooms.filter(r => free.has(r.id) || (again.has(r.id) && FURNISHED.has(r.type)));
   let d = d0, seats = 0; const rooms: string[] = [], all: Item[] = [];
   const run = (room: Room, fn: (pl: Placer) => number | void) => {
     const pl = new Placer(d, world, style, d.plan.rooms.indexOf(room)), n = fn(pl) ?? 0;
@@ -299,7 +303,31 @@ export function furnishOffice(d0: Design, styleId: string, world: WorldOf, opts:
   seats = 0;
   for (const it of all) if (desks.has(it.id)) for (const [lx, lz] of PRODUCT[it.sku].slots ?? []) { const [cx, cz] = toWorld(it.x, it.z, it.r, lx, lz); if (all.some(c => PRODUCT[c.sku]?.tuck && dist([c.x, c.z], [cx, cz]) < 0.05)) seats++; }
   const named = [...new Set(rooms)].filter(n => all.some(i => roomAt(d.plan.rooms, i.x, i.z)?.name === n));
-  return { design: { ...d, profile: { ...d.profile, style: style.id } }, rooms: named, seats, ...(Number.isFinite(cap) ? { room: roomFor } : {}), bySku };
+  const roomIds = [...new Set(all.map(i => roomAt(d.plan.rooms, i.x, i.z)?.id).filter((q): q is string => !!q))];
+  return { design: { ...d, profile: { ...d.profile, style: style.id } }, rooms: named, seats, ...(Number.isFinite(cap) ? { room: roomFor } : {}), bySku, ids: all.map(i => i.id), roomIds };
+}
+
+/**
+ * The design without what "Furnish this office for me" placed (`Design.furnished`), ready to be furnished again. Pieces
+ * the customer added stay where they are. A chair standing at a desk that goes, goes with it, whoever put it there.
+ */
+export function takeBack(d: Design): Design {
+  if (!d.furnished) return d;
+  const mine = new Set(d.furnished.ids), { furnished: _was, ...rest } = d, seats: Pt[] = [];
+  for (const it of d.items) if (mine.has(it.id)) for (const [lx, lz] of PRODUCT[it.sku]?.slots ?? []) seats.push(toWorld(it.x, it.z, it.r, lx, lz));
+  return { ...rest, items: d.items.filter(i => !mine.has(i.id) && !(PRODUCT[i.sku]?.tuck && seats.some(s => dist(s, [i.x, i.z]) < 0.3))) };
+}
+
+/**
+ * The office furnished in a style, with the note of what was placed kept in `Design.furnished`. When it was furnished
+ * before, that furniture is taken back first and the same rooms are done again. Null when there is nothing to furnish.
+ */
+export function furnishAgain(d0: Design, styleId: string, world: WorldOf, catalog?: Product[]): Design | null {
+  const before = d0.furnished, size = d0.profile?.size, team = teamCap(size);
+  const r = furnishOffice(takeBack(d0), styleId, world, { again: before?.rooms, catalog, ...(team ? { cap: team.max } : {}) });
+  if (!r.ids.length) return null;
+  const nextOff = d0.nextOff?.filter(s => s !== 'after' && s !== 'empty');
+  return { ...r.design, nextOff: nextOff?.length ? nextOff : undefined, furnished: { style: styleId, ids: r.ids, rooms: r.roomIds, seats: r.seats, ...(team ? { size, room: r.room } : {}) } };
 }
 
 /** how each design style lays out the open office */

@@ -2,7 +2,7 @@
 
 A web tool for Burosys customers: upload an office floor plan, see it as a 3D model, furnish it with Burosys pieces, and download an indicative quotation.
 
-1. **Plan** — upload a JPG, PNG, PDF, DXF or DWG. An AI reader proposes rooms, walls, doors and the scale; the customer checks and corrects it in a 2D editor. A DXF or DWG is read directly instead: its rooms, doors and furniture come straight from the drawing, and the furniture is matched to Burosys products and already placed. They can also trace over the drawing by hand or draw from scratch.
+1. **Plan** — upload a JPG, PNG, PDF, DXF or DWG. An AI reader proposes rooms, walls, doors and the scale; the customer checks and corrects it in a 2D editor. A CAD drawing that reads cleanly skips that and opens in 3D. A DXF or DWG is read directly instead: its rooms, doors and furniture come straight from the drawing, and the furniture is matched to Burosys products and already placed. They can also trace over the drawing by hand or draw from scratch.
 2. **Furnish** — the plan becomes a 3D model with cut-away walls. Pick a piece, click to place it, drag to move, snap to walls and to neighbouring pieces, choose finishes, add chairs to a desk or table in one click.
 3. **Quote** — an itemised list with GST, downloaded as a PDF quotation with the layout in 3D and 2D. The customer gives a name, company, city and phone number; these and the design are saved with Burosys, and a QR code on the PDF opens the design again.
 
@@ -58,6 +58,7 @@ Both endpoints have a small per-instance rate limit. Before pointing real traffi
 | `src/state/furnish.ts` | "Furnish this office for me": every empty room furnished in a design style by our own planning rules, checked by the Layout check |
 | `src/model/settle.ts` | Drawn furniture that stands in a wall, outside the rooms or deep in another piece: moved, turned, or handed back to be shown at its drawn size (`openDrawn` in `src/state/drawn.ts`) |
 | `src/quote/boq.ts`, `src/ui/BoqDialog.tsx` | The bill of quantities of a CAD layout: table, totals and CSV download |
+| `src/state/next.ts` | The one next step offered on the 3D view, and whether a CAD drawing opens straight in 3D |
 | `src/ui/` | Start screen, 2D plan editor, 3D studio, quotation dialog |
 | `src/quote/` | Quotation maths and PDF; `plan2d.ts` draws the 2D layout, `qr.ts` the QR code, `lead.ts` checks the customer's details, `saved.ts` saves and reopens a design |
 | `api/` | Plan reader (Claude, `parse-plan.ts`) and saved quotations (`quotes.ts`: designs and leads in a private Vercel Blob store) |
@@ -96,7 +97,7 @@ Step 2 is skipped for DXF files, whose line work is thin and whose scale is alre
 - DWG is read in the browser by `@node-projects/acad-ts` (MIT), loaded only when a DWG is opened, and handed to our DXF reader as DXF text (`src/ingest/cad/dwg.ts`). A DWG is recognised by its content, so a wrongly named file still opens. A DWG that cannot be read gets a plain message asking for a DXF or PDF. Text and binary DXF are both read.
 - A DXF is read in the browser (`src/ingest/cad/`). Each layer and block is first sorted by its name (wall, door, furniture, decor, fittings, services, notes). Rooms and doors come from its wall lines only, when they close into rooms; otherwise a walls-only picture goes to the AI reader. Its real units set the scale.
 - Furniture in a DXF is matched to the catalogue by size and seats. Where the drawing seats people closer than our workstation sizes allow, fewer seats are placed and the difference is reported. Shapes with no close product are shown at the drawn size and priced on request.
-- A DXF with furniture also gives a **bill of quantities** ("Bill of quantities from your drawing" in the 2D editor and under the quotation button): each type drawn, its size, how many, the seats at each, and the Burosys product placed, plus a block count as AutoCAD's BCOUNT gives it. It can be downloaded as CSV. It is a count of the drawing as opened; the quotation counts what is on the plan now.
+- A DXF with furniture also gives a **bill of quantities** ("Bill of quantities from your drawing" in the 2D editor, and at the top of the BOQ tab in 3D): each type drawn, its size, how many, the seats at each, and the Burosys product placed, plus a block count as AutoCAD's BCOUNT gives it. It can be downloaded as CSV. It is a count of the drawing as opened; the quotation counts what is on the plan now.
 - A file with several plans: the customer picks one. Furniture is not shown in the 2D editor yet (the drawing underneath shows it).
 - A design is kept in the browser (local storage) while the customer works. A copy is saved on the server only when a quotation is downloaded; the link to it is in the QR code on the PDF. Opening the link gives a copy to work on: later changes stay in that browser until the next quotation. There are no accounts yet, and anyone who has a link can open that design (it holds the layout and room names, never the customer's details).
 - Finish choices do not change the price.

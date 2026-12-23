@@ -4,16 +4,18 @@ import { STYLE, applyStyle, finishAt } from '../catalog/styles.ts';
 import { blockedBy, freeSpotNear, inColumn, type World } from '../model/placement.ts';
 import { explain, newRuleBreaks } from '../model/rules.ts';
 import { samplePlan } from '../model/planTools.ts';
-import { ROOM_TYPES, uid, type Design, type DrawingBoq, type DrawnChoice, type GlassFilm, type Item, type Plan, type Profile, type WallKind, type WallMode } from '../model/types.ts';
+import { ROOM_TYPES, uid, type Design, type DrawingBoq, type DrawnChoice, type GlassFilm, type Item, type NextStep, type Plan, type Profile, type WallKind, type WallMode } from '../model/types.ts';
 import { deriveWalls, orphanPartitions, roomAt, withWallKind, withoutWall, type WallSeg } from '../model/walls.ts';
 import { TOUCH } from '../device.ts';
 import { cleanDesign, cleanProfile } from './clean.ts';
 import { swapAll, swapDrawn } from './drawn.ts';
-import { furnishOffice, teamCap } from './furnish.ts';
+import { furnishAgain } from './furnish.ts';
 import { swapEvery, swapPiece } from './swap.ts';
 
 export interface Background { url: string; wPx: number; hPx: number; mPerPx: number; name: string; scaleKnown: boolean }
 export type Stage = 'start' | 'plan' | 'studio';
+/** what was read from a CAD file that opened straight in 3D: the note on the view. `check`: pieces with no clear place where they are drawn */
+export interface Read { rooms: number; doors: number; pieces: number; check: number }
 
 const KEY = 'burosys.planner.v1';
 /** the visitor's answers about their team: kept apart from the design, so they outlive "start over" */
@@ -31,6 +33,8 @@ interface State {
   design: Design;
   bg: Background | null;
   planNote: string | null;
+  /** the note about the CAD file just opened, until it is closed or the floor plan is looked at */
+  read: Read | null;
   sel: string | null;
   selRoom: string | null;
   /** the selected wall (a `WallSeg.id`) */
@@ -51,8 +55,11 @@ interface State {
 
   setStage(s: Stage): void;
   say(text: string): void;
-  /** `items`: furniture read from the customer's CAD layout, already on the plan */
-  startPlan(plan: Plan, bg: Background | null, note: string | null, items?: Item[], boq?: DrawingBoq): void;
+  /** `items`: furniture read from the customer's CAD layout, already on the plan. With `read` it opens in 3D, else in the 2D editor */
+  startPlan(plan: Plan, bg: Background | null, note: string | null, items?: Item[], boq?: DrawingBoq, read?: Read): void;
+  closeRead(): void;
+  /** "Not now" on the bar that offers the next step (never an undo step) */
+  closeNext(step: NextStep): void;
   scaleItems(f: number): void;
   loadSample(): void;
   /** note what the visitor told us about their team (never an undo step) */
@@ -94,8 +101,11 @@ interface State {
   swapItem(id: string, sku: string): void;
   /** every copy of `sku`, in the whole office or one room, as product `to`, in one undo step */
   swapAllOf(sku: string, to: string, roomId?: string | null): void;
-  /** "Furnish this office for me": every empty room furnished in a design style, the style's colours on the whole office; one undo step */
-  furnishIn(styleId: string): void;
+  /**
+   * "Furnish this office for me": every empty room furnished in a design style, the style's colours on the whole office; one
+   * undo step. Done again, it takes back what it placed before and nothing else. False when no room could be furnished.
+   */
+  furnishIn(styleId: string): boolean;
   removeItem(id: string): void;
   duplicateItem(id: string): void;
   addChairs(id: string, chairSku?: string): void;
@@ -129,8 +139,8 @@ const NONE = { sel: null, selRoom: null, selWall: null, placing: null } as const
 export const useStore = create<State>((set, get) => {
   const save = () => { try { const { design, stage } = get(); if (stage === 'studio') localStorage.setItem(KEY, JSON.stringify({ design })); } catch { /* storage full or blocked */ } };
   const saveProfile = () => { try { const p = get().design.profile; if (p) localStorage.setItem(PROFILE_KEY, JSON.stringify(p)); } catch { /* storage full or blocked */ } };
-  /** an earlier state of the design, with the answers about the team as they are now: undo never takes an answer back */
-  const earlier = (json: string): Design => { const d = JSON.parse(json) as Design, now = get().design.profile; return now ? { ...d, profile: { ...now, style: d.profile?.style } } : d; };
+  /** an earlier state of the design, with the answers about the team, and the steps closed, as they are now: undo never takes an answer back */
+  const earlier = (json: string): Design => { const d = JSON.parse(json) as Design, now = get().design.profile; return { ...d, nextOff: get().design.nextOff, ...(now ? { profile: { ...now, style: d.profile?.style } } : {}) }; };
   /** apply a change to the design; `history` records an undo step first */
   const edit = (fn: (d: Design) => Design, history = true) => {
     set(s => ({ design: fn(s.design), past: history ? [...s.past.slice(-79), JSON.stringify(s.design)] : s.past, future: history ? [] : s.future }));
@@ -143,14 +153,20 @@ export const useStore = create<State>((set, get) => {
   return {
     stage: saved ? saved.stage : 'start',
     design: saved ? saved.design : { ...emptyDesign(), profile: loadProfile() },
-    bg: null, planNote: null, sel: null, selRoom: null, selWall: null, placing: null, wallMode: 'cut', snap: true, rules: true, cables: false, spot: null, chairSku: 'echo', toast: null, past: [], future: [],
+    bg: null, planNote: null, read: null, sel: null, selRoom: null, selWall: null, placing: null, wallMode: 'cut', snap: true, rules: true, cables: false, spot: null, chairSku: 'echo', toast: null, past: [], future: [],
 
-    setStage: stage => { set({ stage, ...NONE }); save(); },
+    // looking at the floor plan is what the note about the drawing asks for, so the note is done with
+    setStage: stage => { set({ stage, read: null, ...NONE }); save(); },
     say: text => set(s => ({ toast: { text, n: (s.toast?.n ?? 0) + 1 } })),
-    startPlan: (plan, bg, note, items = [], boq) => set({ design: withProfile({ ...emptyDesign(), plan, items, floors: defaultsFor(plan, {}), ...(boq ? { boq } : {}) }, get().design.profile), bg, planNote: note, stage: 'plan', past: [], future: [], ...NONE }),
+    startPlan: (plan, bg, note, items = [], boq, read) => {
+      set({ design: withProfile({ ...emptyDesign(), plan, items, floors: defaultsFor(plan, {}), ...(boq ? { boq } : {}) }, get().design.profile), bg, planNote: note, read: read ?? null, stage: 'plan', past: [], future: [], ...NONE });
+      if (read) get().enterStudio();
+    },
+    closeRead: () => set({ read: null }),
+    closeNext: step => edit(d => ({ ...d, nextOff: [...new Set([...(d.nextOff ?? []), step])] }), false),
     scaleItems: f => set(s => ({ design: { ...s.design, items: s.design.items.map(i => ({ ...i, x: i.x * f, z: i.z * f })),
       ...(s.design.boq ? { boq: { ...s.design.boq, lines: s.design.boq.lines.map(l => l.at ? { ...l, at: l.at.map(([x, z]) => [x * f, z * f] as [number, number]) } : l) } } : {}) } })),
-    loadSample: () => { const plan = samplePlan(); set({ design: withProfile({ ...emptyDesign(), plan, floors: defaultsFor(plan, {}) }, get().design.profile), bg: null, planNote: null, stage: 'studio', past: [], future: [], ...NONE }); save(); },
+    loadSample: () => { const plan = samplePlan(); set({ design: withProfile({ ...emptyDesign(), plan, floors: defaultsFor(plan, {}) }, get().design.profile), bg: null, planNote: null, read: null, stage: 'studio', past: [], future: [], ...NONE }); save(); },
     setProfile: patch => { edit(d => ({ ...d, profile: { ...d.profile, ...patch } }), false); saveProfile(); },
     chooseStyle: id => {
       const s = STYLE[id]; if (!s) return;
@@ -160,7 +176,7 @@ export const useStore = create<State>((set, get) => {
     },
     openSaved: given => {
       const d = revive(given); if (!d) return false;
-      set({ design: { ...emptyDesign(), ...d, floors: defaultsFor(d.plan, d.floors ?? {}, d.profile?.style), profile: { ...get().design.profile, ...d.profile, style: d.profile?.style } }, bg: null, planNote: null, stage: 'studio', past: [], future: [], ...NONE }); save();
+      set({ design: { ...emptyDesign(), ...d, floors: defaultsFor(d.plan, d.floors ?? {}, d.profile?.style), profile: { ...get().design.profile, ...d.profile, style: d.profile?.style } }, bg: null, planNote: null, read: null, stage: 'studio', past: [], future: [], ...NONE }); save();
       return true;
     },
     setPlan: (plan, history = true) => edit(d => ({ ...d, plan, floors: defaultsFor(plan, d.floors) }), history),
@@ -176,7 +192,7 @@ export const useStore = create<State>((set, get) => {
     },
     reset: () => {
       try { localStorage.removeItem(KEY); } catch { /* ignore */ }
-      set({ stage: 'start', design: { ...emptyDesign(), profile: get().design.profile }, bg: null, planNote: null, ...NONE, past: [], future: [] });
+      set({ stage: 'start', design: { ...emptyDesign(), profile: get().design.profile }, bg: null, planNote: null, read: null, ...NONE, past: [], future: [] });
       // a tab left open keeps running the version it loaded; starting over is the moment to pick up the current one
       if (typeof location !== 'undefined') location.reload();
     },
@@ -229,15 +245,11 @@ export const useStore = create<State>((set, get) => {
       get().say(`Changed ${r.changed} to ${p.name}${r.chairs ? ` with ${r.chairs} chair${r.chairs > 1 ? 's' : ''}` : ''}.${n ? ` ${n} did not fit and ${n > 1 ? 'stay' : 'stays'} as ${from.name}.` : ''}`);
     },
     furnishIn: id => {
-      if (!Object.hasOwn(STYLE, id)) return;
-      const s = STYLE[id], d0 = get().design;
-      const team = teamCap(d0.profile?.size), r = furnishOffice(d0, id, worldOf, team ? { cap: team.max } : {});
-      const added = r.design.items.length - d0.items.length;
-      if (!added) { get().say('There is no empty room we can furnish. Clear a room first, or add pieces from the list.'); return; }
-      edit(() => applyStyle(r.design, id)); saveProfile();
-      const n = r.rooms.length, room = r.room ?? r.seats;
-      const fit = !team ? '' : room < team.min ? ` Only ${room} fit; your team is ${team.min}–${team.max}.` : room > r.seats ? ` We stopped at ${r.seats} for your team of ${team.min}–${team.max}; there is room for ${room}.` : '';
-      get().say(`Furnished ${n} room${n === 1 ? '' : 's'} in ${s.name}, with desks for ${r.seats} ${r.seats === 1 ? 'person' : 'people'}.${fit} Undo takes it back.`);
+      if (!Object.hasOwn(STYLE, id)) return false;
+      const d = furnishAgain(get().design, id, worldOf);
+      if (!d) { get().say('There is no empty room we can furnish. Clear a room first, or add pieces from the list.'); return false; }
+      edit(() => applyStyle(d, id)); saveProfile(); set({ sel: null });
+      return true;
     },
     addItem: (sku, x, z, r) => {
       const id = uid('f'), d0 = get().design;
@@ -288,7 +300,7 @@ export const useStore = create<State>((set, get) => {
     setFinish: (id, role, finish, all) => edit(d => { const src = d.items.find(i => i.id === id); return { ...d, items: d.items.map(i => (i.id === id || (all && src && i.sku === src.sku)) ? { ...i, fin: { ...i.fin, [role]: finish } } : i) }; }),
     setFloor: (roomId, finish, all) => edit(d => ({ ...d, floors: all ? Object.fromEntries(d.plan.rooms.map(r => [r.id, finish])) : { ...d.floors, [roomId]: finish } })),
     setWallFinish: wallFinish => edit(d => ({ ...d, wallFinish })),
-    clearItems: () => { edit(d => ({ ...d, items: [] })); set({ sel: null }); },
+    clearItems: () => { edit(d => ({ ...d, items: [], furnished: undefined })); set({ sel: null }); },
     undo: () => { const { past, design, future } = get(); if (!past.length) return; set({ design: earlier(past[past.length - 1]), past: past.slice(0, -1), future: [JSON.stringify(design), ...future], sel: null }); save(); },
     redo: () => { const { past, design, future } = get(); if (!future.length) return; set({ design: earlier(future[0]), future: future.slice(1), past: [...past, JSON.stringify(design)], sel: null }); save(); },
   };

@@ -120,9 +120,7 @@ a { color: inherit; }
 .dock-actions { display: flex; gap: 6px; flex: none; }
 .dock-actions .btn.sm { padding: 0 9px; gap: 6px; }
 .brandline { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-.kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.kpis div, .kpis button { background: rgba(255, 255, 255, .7); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; box-shadow: inset 0 0 0 1px var(--line); }
-.kpis b { font-size: 16px; font-weight: 600; letter-spacing: -.01em; } .kpis span { font-size: 11.5px; color: var(--ink3); }
+.planline { font-size: 13px; color: var(--ink3); } .planline b { color: var(--ink); font-weight: 600; } .planline i { font-style: normal; margin: 0 6px; } .planline .link { font-size: 13px; color: var(--ink3); }
 .tabs { display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid var(--line); }
 .tabs button { height: 38px; font-weight: 500; color: var(--ink3); border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .tabs button.on { color: var(--ink); border-color: var(--ink); }
@@ -199,8 +197,6 @@ a { color: inherit; }
 .rolehead { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink3); } .rolehead em { font-style: normal; color: var(--ink2); }
 .item-card .sw { width: 26px; height: 26px; }
 /* the pieces in the plan: point at a line and every copy lights up in 3D */
-.kpis button { text-align: left; transition: box-shadow var(--t), background var(--t); }
-.kpis button:hover, .kpis button.on { background: #fff; box-shadow: inset 0 0 0 1.5px var(--ink); }
 .usedhint { min-height: 2.9em; flex: none; } .usedhint b { color: var(--spot); font-weight: 600; }
 .usedlist { display: grid; gap: 6px; flex: none; }
 .used { border-radius: 12px; background: rgba(255, 255, 255, .75); box-shadow: inset 0 0 0 1px var(--line); transition: box-shadow var(--t), background var(--t); }
@@ -282,20 +278,37 @@ a { color: inherit; }
 .range { align-self: stretch; display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
 .range figure { flex: none; width: 132px; margin: 0; padding: 6px 8px 9px; border-radius: 12px; background: #fff; box-shadow: inset 0 0 0 1px var(--line); display: grid; gap: 2px; }
 .range img { width: 100%; aspect-ratio: 4 / 3; object-fit: contain; } .range b { display: block; font-size: 12px; font-weight: 600; line-height: 1.3; } .range span { font-size: 12px; color: var(--ink3); }
-.teamcard { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center; padding: 10px 8px 10px 12px; border-radius: 12px; background: #fff; box-shadow: inset 0 0 0 1px var(--line); }
-.furnishcard { flex: none; padding: 10px 8px 10px 12px; border-radius: 12px; background: #fff; box-shadow: inset 0 0 0 1px var(--line); }
-.furnishcard .fc-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 8px; align-items: center; }
-.furnishcard .fc-head b { display: block; font-size: 13px; } .furnishcard .fc-head span { display: block; font-size: 12px; color: var(--ink3); line-height: 1.35; }
-.furnishcard .fc-head .x { width: 26px; height: 26px; }
-.fc-styles { display: grid; gap: 6px; margin-top: 10px; }
+.fc-styles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .fc-style { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 10px; align-items: center; padding: 6px; border-radius: 10px; text-align: left; background: var(--soft); }
 .fc-style:hover:not(:disabled), .fc-style:focus-visible { box-shadow: inset 0 0 0 1.5px var(--ink); }
 .fc-style.on { box-shadow: inset 0 0 0 1.5px var(--ink2); }
 .fc-style:disabled { opacity: .6; cursor: progress; }
 .fc-style img { width: 64px; height: 44px; object-fit: cover; border-radius: 7px; background: var(--line); }
 .fc-style b { display: block; font-size: 13px; } .fc-style small { display: block; font-size: 12px; color: var(--ink3); line-height: 1.3; }
-.fc-styles .hint { margin: 4px 2px 0; }
-.teamcard b { display: block; font-size: 13px; } .teamcard span { font-size: 12px; color: var(--ink3); line-height: 1.35; display: block; } .teamcard .x { width: 26px; height: 26px; }
+.pmenu { position: relative; }
+.pmenu-list { position: absolute; right: 0; top: calc(100% + 6px); z-index: 7; width: 232px; padding: 6px; border-radius: 12px; background: #fff; box-shadow: 0 0 0 1px var(--line), 0 12px 34px rgba(0, 0, 0, .18); animation: fade .14s ease-out; }
+.pmenu-list button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 0 10px; border-radius: 8px; font-size: 13.5px; text-align: left; } .pmenu-list button:hover, .pmenu-list button:focus-visible { background: var(--soft); }
+.fd-links { display: flex; flex-wrap: wrap; gap: 8px; } .fd-links .btn { flex: 1 1 auto; }
+.switches .check { align-items: flex-start; padding: 6px 0; } .switches .check input { margin-top: 1px; flex: none; } .switches .check small { display: block; margin-top: 2px; font-size: 12px; line-height: 1.4; color: var(--ink3); }
+
+/* ── on the view: the note about the drawing, the next step, the design styles ── */
+.readnote { position: absolute; left: 16px; top: 16px; z-index: 2; max-width: min(400px, calc(100% - 424px)); padding: 12px 10px 12px 14px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; animation: slide-up .4s cubic-bezier(.2, .8, .2, 1) .2s backwards; }
+.readnote > svg { color: var(--ok); margin-top: 1px; } .readnote p { font-size: 13px; color: var(--ink2); margin: 2px 0 4px; } .readnote .x { width: 28px; height: 28px; }
+/* beside the toolbar where there is room, above it on a smaller screen */
+.nextbar { position: absolute; left: 524px; right: 392px; bottom: 16px; z-index: 2; min-height: 62px; display: flex; align-items: center; gap: 10px; padding: 9px 10px 9px 18px; border-radius: 14px; background: #111; color: #fff; box-shadow: 0 12px 34px rgba(0, 0, 0, .22); animation: slide-up .4s cubic-bezier(.2, .8, .2, 1) .2s backwards; }
+.nb-text { flex: 1; min-width: 0; } .nb-text b { display: block; font-size: 13.5px; font-weight: 600; line-height: 1.3; text-wrap: balance; } .nb-text span { display: block; font-size: 12.5px; color: rgba(255, 255, 255, .72); line-height: 1.35; }
+.nb-go { flex: none; height: 40px; padding: 0 16px; border-radius: 10px; background: #fff; color: #111; font-weight: 600; white-space: nowrap; } .nb-go i, .nb-short { display: none; } .nb-go:hover { background: #ececec; }
+.nb-off { flex: none; height: 40px; padding: 0 10px; border-radius: 10px; color: rgba(255, 255, 255, .8); white-space: nowrap; } .nb-off svg { display: none; } .nb-off:hover, .nb-x:hover { background: rgba(255, 255, 255, .12); color: #fff; }
+.nb-x { flex: none; width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; color: rgba(255, 255, 255, .8); }
+.fp-wrap { display: contents; }
+.furnishpick { position: absolute; left: 524px; right: 392px; bottom: 16px; z-index: 6; max-width: 620px; max-height: calc(100% - 32px); overflow: auto; padding: 14px 16px 16px; display: grid; gap: 12px; background: #fff; backdrop-filter: none; outline: none; animation: slide-up .3s cubic-bezier(.2, .8, .2, 1); }
+.furnishpick header { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; } .furnishpick header b { font-size: 15px; } .furnishpick header p { font-size: 13px; color: var(--ink2); }
+/* a message is not said over the bar */
+body:has(.nextbar) .toast { bottom: 92px; }
+@media (max-width: 1399px) {
+  .nextbar, .furnishpick { left: 16px; bottom: 86px; max-width: 600px; } .furnishpick { max-height: calc(100% - 102px); }
+  body:has(.nextbar) .toast { bottom: 162px; }
+}
 .team { width: min(720px, 100%); max-height: calc(100dvh - 32px); display: flex; flex-direction: column; background: var(--paper); overflow: hidden; animation: rise .26s cubic-bezier(.2, .8, .2, 1); }
 .team header { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; padding: 18px 20px 14px; border-bottom: 1px solid var(--line); } .team h2 { font-size: 20px; letter-spacing: -.02em; } .team header p { font-size: 13px; color: var(--ink3); }
 .team footer { display: flex; justify-content: flex-end; padding: 12px 20px; border-top: 1px solid var(--line); background: #fff; }
@@ -342,7 +355,7 @@ a { color: inherit; }
 /* narrow: the phone layout (Nitish, 12 Dec). A slim bar on top, three round buttons on the view, the panel as a
    sheet at the bottom with the tabs under it. Keep the query the same as NARROW in src/device.ts */
 @media (max-width: 899px) and (orientation: portrait), (max-width: 599px) {
-  .toolbar, .coach, .dock-top, .kpis, .dock-foot, .teamcard, .dock-body .lc, .dock-body .not-phone { display: none; }
+  .toolbar, .coach, .dock-top, .planline, .dock-foot, .dock-body .lc { display: none; }
   .phone-ui { display: contents; }
   .studio.walking .phone-ui { display: none; }
   .phonebar { position: absolute; left: 0; right: 0; top: 0; z-index: 3; height: calc(var(--phone-top) + env(safe-area-inset-top, 0px)); padding: env(safe-area-inset-top, 0px) 12px 0 16px; display: flex; align-items: center; justify-content: space-between; background: linear-gradient(rgba(243, 241, 238, .94) 45%, rgba(243, 241, 238, 0)); pointer-events: none; }
@@ -356,7 +369,17 @@ a { color: inherit; }
   .rb:active, .pquote:active, .pcheck:active { transform: scale(.95); }
   .pcheck { position: absolute; left: 12px; bottom: calc(var(--phone-sheet) + 12px); z-index: 3; height: 40px; display: flex; align-items: center; gap: 7px; padding: 0 14px 0 11px; border-radius: 20px; background: #fff6dc; color: #7a5200; font-size: 13px; font-weight: 600; box-shadow: 0 2px 10px rgba(0, 0, 0, .1); }
   .pcheck.bad { background: #fde4df; color: #a2301f; }
-  .toast { top: calc(var(--phone-top) + env(safe-area-inset-top, 0px) + 6px); bottom: auto; }
+  .toast, body:has(.nextbar) .toast { top: calc(var(--phone-top) + env(safe-area-inset-top, 0px) + 6px); bottom: auto; }
+  .readnote { left: 12px; right: 12px; top: calc(var(--phone-top) + env(safe-area-inset-top, 0px) + 4px); max-width: none; background: #fff; }
+  /* the next step: a black pill over the panel, left of the round buttons; the Layout check sits above it */
+  .nextbar { left: 12px; right: 68px; bottom: calc(var(--phone-sheet) + 12px); max-width: 420px; min-height: 44px; gap: 4px; padding: 2px 0 2px 16px; border-radius: 22px; }
+  .nb-text, .nb-go span, .nb-off span { display: none; } .nb-short { display: block; flex: 1; min-width: 0; font-size: 13px; font-weight: 500; line-height: 1.2; }
+  .nb-go { height: 40px; padding: 0 12px; background: none; color: #fff; font-size: 13px; } .nb-go i { display: inline; font-style: normal; text-decoration: underline; text-underline-offset: 3px; } .nb-go:hover { background: none; }
+  .nb-off, .nb-x { width: 36px; height: 40px; padding: 0; display: grid; place-items: center; margin-left: -8px; } .nb-off svg { display: block; }
+  .studio:has(.nextbar) .pcheck { bottom: calc(var(--phone-sheet) + 64px); }
+  .fp-wrap { display: flex; align-items: flex-end; position: fixed; inset: 0; z-index: 38; background: rgba(0, 0, 0, .32); }
+  .furnishpick { position: static; width: 100%; max-width: none; max-height: 86dvh; border-radius: 22px 22px 0 0; padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
+  .fc-styles { grid-template-columns: 1fr; }
   /* the panel: a sheet at the bottom, pulled up by its handle; the tabs sit under it */
   .dock { left: 0; right: 0; top: auto; bottom: 0; width: auto; height: var(--phone-sheet); z-index: 4; border-radius: 22px 22px 0 0; box-shadow: 0 -6px 24px rgba(0, 0, 0, .08); background: #fff; backdrop-filter: none; transition: height .3s cubic-bezier(.2, .8, .2, 1); animation: none; }
   .dock.full { height: calc(100dvh - var(--phone-top) - env(safe-area-inset-top, 0px) - 8px); }
@@ -396,7 +419,7 @@ a { color: inherit; }
   .lcsheet .lc-title, .lcsheet .lc-go { min-height: 44px; } .lcsheet .lc-row .link { min-height: 40px; }
   .search button { width: 40px; height: 40px; margin-right: -11px; display: grid; place-items: center; }
   /* the sheet pulled up covers the view: the buttons on the view go with it */
-  .studio:has(.dock.full) .pfab, .studio:has(.dock.full) .pcheck { display: none; }
+  .studio:has(.dock.full) .pfab, .studio:has(.dock.full) .pcheck, .studio:has(.dock.full) .nextbar, .studio:has(.dock.full) .readnote { display: none; }
   /* the card of a selected piece is a sheet over the panel, so the piece itself stays in view; its actions come first */
   .item-card { left: 0; right: 0; top: auto; bottom: 0; width: auto; max-height: var(--phone-sheet); overflow: auto; overscroll-behavior: contain; border-radius: 22px 22px 0 0; padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px)); background: #fff; backdrop-filter: none; z-index: 6; }
   .item-card header { order: -2; } .item-card .acts { order: -1; }
@@ -409,10 +432,7 @@ a { color: inherit; }
 .vignette { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 50% 46%, transparent 52%, rgba(0, 0, 0, .1) 100%); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .focus { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px; border-radius: 10px; background: rgba(255, 255, 255, .7); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink3); }
-.focusrow { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; }
-.focus.whole { font: inherit; font-weight: 500; color: var(--ink); cursor: pointer; white-space: nowrap; }
 .focus.on { background: #fff; box-shadow: inset 0 0 0 1.5px var(--ink); }
-.focus.whole:hover { background: #fff; }
 .focus select { flex: 1; min-width: 0; border: 0; background: none; outline: 0; font-weight: 500; color: var(--ink); height: 100%; cursor: pointer; }
 .rot-handle { position: absolute; left: 0; top: 0; z-index: 4; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: #fff; color: var(--acc); box-shadow: 0 0 0 1.5px var(--acc), 0 4px 12px rgba(0, 0, 0, .22); cursor: grab; touch-action: none; will-change: transform; transition: box-shadow var(--t), background var(--t); }
 .rot-handle:hover { background: var(--acc); color: #fff; }
@@ -438,7 +458,7 @@ a { color: inherit; }
 .done .tick { animation: rise .4s cubic-bezier(.2, 1.4, .4, 1); }
 .start-copy > *, .start-card { animation: slide-up .6s cubic-bezier(.2, .8, .2, 1) backwards; }
 .start-copy > :nth-child(2) { animation-delay: .06s; } .start-copy > :nth-child(3) { animation-delay: .12s; } .start-card { animation-delay: .1s; }
-@media (max-width: 899px) and (orientation: portrait), (max-width: 599px) { .focus, .focusrow { display: none; } .overview img { height: 170px; } }
+@media (max-width: 899px) and (orientation: portrait), (max-width: 599px) { .focus { display: none; } .overview img { height: 170px; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
 /* ── draggable finishes ── */
@@ -447,7 +467,7 @@ a { color: inherit; }
 .seg button { padding: 0 4px; }
 
 /* ── walkthrough ── */
-.studio.walking .dock, .studio.walking .toolbar, .studio.walking .coach, .studio.walking .item-card, .studio.walking .rot-handle { display: none; }
+.studio.walking .dock, .studio.walking .toolbar, .studio.walking .nextbar, .studio.walking .readnote, .studio.walking .fp-wrap, .studio.walking .coach, .studio.walking .item-card, .studio.walking .rot-handle { display: none; }
 .walk-fade { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; }
 .walk-room { position: absolute; left: 50%; top: 22px; transform: translateX(-50%); padding: 8px 16px; border-radius: 999px; background: rgba(0, 0, 0, .55); color: #fff; font: 600 13px/1 var(--sans); letter-spacing: .08em; text-transform: uppercase; pointer-events: none; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); animation: fade .3s ease-out; }
 .walk-room:empty { display: none; }
@@ -470,12 +490,15 @@ a { color: inherit; }
 }
 @media (max-height: 560px) and (orientation: landscape) {
   .dock { top: 8px; right: 8px; bottom: 8px; }
-  .kpis, .focus, .focusrow, .brandline, .total small, .coach { display: none; }
+  .planline, .focus, .brandline, .total small, .coach { display: none; }
   .dock-head { padding-top: 10px; gap: 8px; } .dock-body { padding: 10px 12px; }
   .tabs button { height: 34px; }
   .dock-foot { grid-template-columns: 1fr auto; align-items: center; padding: 8px 12px; } .total b { font-size: 19px; } .dock-foot .btn.big { height: 42px; padding: 0 14px; }
   .toolbar { left: 8px; bottom: 8px; max-width: calc(100% - 392px); } .ib { height: 44px; }
   .item-card { max-height: calc(100dvh - 24px); overflow: auto; }
+  .nextbar { left: 8px; bottom: 72px; min-height: 48px; padding: 4px 6px 4px 14px; } .nb-text { display: none; } .nb-short { display: block; flex: 1; min-width: 0; font-size: 13px; font-weight: 600; line-height: 1.25; }
+  .nb-go { padding: 0 12px; } .nb-off { padding: 0 6px; } .fc-styles { grid-template-columns: 1fr; }
+  .readnote { left: 8px; top: 8px; } .furnishpick { left: 8px; bottom: 8px; max-height: calc(100% - 16px); }
 }
 /* ── phones ── */
 @media (max-width: 520px) {
@@ -506,9 +529,8 @@ a { color: inherit; }
 @media (pointer: coarse) {
   .chips button { height: 40px; padding: 0 14px; }
   .chat .answers button, .chat .answers.many .btn { height: 42px; padding: 0 15px; }
-  .x, .teamcard .x, .furnishcard .fc-head .x { width: 40px; height: 40px; }
-  .furnishcard .btn { height: 40px; } .fc-style { min-height: 56px; }
-  .teamcard .btn { height: 40px; padding: 0 16px; }
+  .x, .readnote .x { width: 40px; height: 40px; }
+  .fc-style { min-height: 56px; } .pmenu-list button { min-height: 44px; } .fd-links .btn { height: 40px; }
   .search { height: 44px; } .search input { align-self: stretch; }
   .ed-top .btn { min-height: 44px; min-width: 44px; justify-content: center; }
   .field input, .field select { min-height: 44px; }
@@ -520,11 +542,12 @@ a { color: inherit; }
   .field input, .field select, .field textarea, .search input, .siteform input, .linkrow input, .focus select { font-size: 16px; }
   .zoomer button { width: 44px; height: 44px; }
   .lc-head { min-height: 44px; }
-  .dock-actions .btn.sm, .usedmore .btn.sm, .focus { min-height: 40px; }
+  .planline .link { display: inline-block; padding: 11px 0; margin: -11px 0; }
+  .dock-actions .btn.sm, .dock .fd-links .btn, .usedmore .btn.sm, .focus { min-height: 40px; }
   /* the turn handle looks the same, but a finger can catch it 6 px outside its ring */
   .rot-handle::before { content: ''; position: absolute; inset: -6px; border-radius: 50%; }
   .link, .linkish { padding: 4px 0; }
   /* a link on a line of its own is a button to a finger: as tall as one */
-  .links .link, .link:not(.cardnote .link) { min-height: 40px; }
+  .links .link, .link:not(.cardnote .link, .furnishpick .link, .planline .link) { min-height: 40px; }
 }
 .rmwall { margin-top: 10px; }

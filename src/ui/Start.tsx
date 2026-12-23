@@ -7,6 +7,7 @@ import { furnitureFromAnswer } from '../ingest/imageFurniture.ts';
 import { detectedToPlan, regularize } from '../model/planTools.ts';
 import { openDrawn, type Opened } from '../state/drawn.ts';
 import { uid, type DrawingBoq, type Item, type Plan } from '../model/types.ts';
+import { opensIn3D } from '../state/next.ts';
 import { useStore } from '../state/store.ts';
 import { Icon } from './icons.tsx';
 import { TeamChat } from './TeamChat.tsx';
@@ -96,7 +97,9 @@ export function Start() {
         // nothing opens standing in a wall: moved, turned, shown at its drawn size, or left out when it is drawn outside the rooms
         const fit = openDrawn(items, boq, plan, img.furniture?.spare);
         const note = `Found ${plan.rooms.length} room${plan.rooms.length === 1 ? '' : 's'} and ${doors} door${doors === 1 ? '' : 's'} in your CAD file, to scale. ${shell} ${about}${fitNote(fit)} Compare it with your drawing underneath and fix anything that differs.`.replace(/\s+/g, ' ').trim();
-        open(() => startPlan(plan, img.bg, note, fit.items, fit.boq));
+        // a drawing that reads cleanly opens in 3D, with the floor plan one click away; any other opens in the plan, to be checked
+        const read = opensIn3D(plan, !!img.cadShell) ? { rooms: plan.rooms.length, doors, pieces: fit.items.length, check: fit.stuck + fit.tight } : undefined;
+        open(() => startPlan(plan, img.bg, note, fit.items, fit.boq, read));
         return;
       }
       // a picture or PDF: the furniture is read by a second call, side by side with the rooms

@@ -2,7 +2,7 @@ import { FINISHES } from '../catalog/finishes.ts';
 import { cadProduct } from '../catalog/products.ts';
 import { INDUSTRY, MOTIVE, MOVE_TIME, SPACE, STYLE, TEAM_SIZE, WORK_STYLE } from '../catalog/styles.ts';
 import { GLASS_FILMS, OPENING_KINDS, ROOM_TYPES, WALL_KINDS, uid } from '../model/types.ts';
-import type { BoqLine, Column, Design, DrawingBoq, DrawnAlts, DrawnChoice, Item, Opening, Partition, Plan, Profile, Rect, Room, Seed } from '../model/types.ts';
+import type { BoqLine, Column, Design, DrawingBoq, DrawnAlts, DrawnChoice, FurnishedBy, Item, NextStep, Opening, Partition, Plan, Profile, Rect, Room, Seed } from '../model/types.ts';
 import { BOQ_KINDS } from '../quote/boq.ts';
 
 /**
@@ -148,6 +148,16 @@ function cleanBoq(v: unknown): DrawingBoq | undefined {
   return { file: str(v.file, 200) ?? 'drawing', lines, blocks, ...(v.from === 'picture' ? { from: 'picture' as const } : {}), ...cleanChoices(v, known) };
 }
 
+/** what "Furnish this office for me" placed: only pieces and rooms that are still there */
+function cleanFurnished(v: unknown, items: Item[], rooms: Plan['rooms']): FurnishedBy | undefined {
+  if (!obj(v) || !key(STYLE, v.style)) return undefined;
+  const have = new Set(items.map(i => i.id)), here = new Set(rooms.map(r => r.id)), only = (l: unknown, s: Set<string>) => [...new Set(list(l, 5000).filter((i): i is string => typeof i === 'string' && s.has(i)))];
+  const ids = only(v.ids, have), count = (n: unknown) => num(n) && n >= 0 && n <= 100000 ? Math.round(n) : undefined;
+  if (!ids.length) return undefined;
+  return { style: v.style, ids, rooms: only(v.rooms, here), seats: count(v.seats) ?? 0, ...(key(TEAM_SIZE, v.size) ? { size: v.size } : {}), ...(count(v.room) !== undefined ? { room: count(v.room) } : {}) };
+}
+const STEPS: Record<NextStep, true> = { drawing: true, empty: true, after: true };
+
 export function cleanDesign(v: unknown): Design | null {
   if (!obj(v)) return null;
   const plan = cleanPlan(v.plan); if (!plan) return null;
@@ -158,12 +168,16 @@ export function cleanDesign(v: unknown): Design | null {
   // cable points placed by hand in an older planner are dropped: the floor boxes now follow the desks
   const boq = cleanBoq(v.boq);
   const ignored = list(v.ignoredChecks, 5000).filter((k): k is string => typeof k === 'string' && k.length <= 200);
+  const items = cleanItems(v.items), furnished = cleanFurnished(v.furnished, items, plan.rooms);
+  const nextOff = [...new Set(list(v.nextOff, 10).filter((s): s is NextStep => key(STEPS, s)))];
   return {
-    plan, items: cleanItems(v.items), floors,
+    plan, items, floors,
     wallFinish: key(FINISHES, v.wallFinish) ? v.wallFinish : 'paint-white',
     light: LIGHTS.includes(v.light as typeof LIGHTS[number]) ? v.light as Design['light'] : 'morning',
     ...(ignored.length ? { ignoredChecks: ignored } : {}),
     ...(profile ? { profile } : {}),
     ...(boq ? { boq } : {}),
+    ...(furnished ? { furnished } : {}),
+    ...(nextOff.length ? { nextOff } : {}),
   };
 }

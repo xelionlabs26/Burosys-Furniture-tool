@@ -16,13 +16,15 @@ async function one(b, x, r) {
   await p.route('**/api/quotes', q => q.request().method() === 'POST' ? q.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 'StressTest0000000000000', number: 'BQ-TEST' }) }) : q.continue());
   await p.goto('http://localhost:5173/'); await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(800);
 
-  // 1. open the file: time to the 2D screen
+  // 1. open the file: a drawing that reads cleanly opens straight in 3D (23 Dec), any other in the 2D editor. The 2D screen
+  //    is looked at either way, for its picture and for the time the 3D view takes to build
   let t = Date.now();
   await p.setInputFiles('input[type=file]', `${dir}/${x.id}.dxf`);
-  await p.waitForFunction(() => [...document.querySelectorAll('button')].some(b => /Build 3D view|^Plan 1/.test(b.textContent.trim())), null, { timeout: 180000 });
+  await p.waitForFunction(() => document.querySelector('.dock') || [...document.querySelectorAll('button')].some(b => /Build 3D view|^Plan 1/.test(b.textContent.trim())), null, { timeout: 180000 });
   if (await p.locator('button:has-text("Plan 1")').count()) { r.picker = true; await p.click('button:has-text("Plan 1")'); }
-  await p.waitForSelector('button:has-text("Build 3D view")', { timeout: 180000 });
-  r.open2d = sec(Date.now() - t);
+  await p.waitForSelector('.dock, button:has-text("Build 3D view")', { timeout: 180000 });
+  r.open = sec(Date.now() - t); r.straightTo3d = await p.locator('.dock').count() > 0;
+  if (r.straightTo3d) { await p.waitForSelector('.dock-actions button'); await p.evaluate(() => document.querySelector('.dock-actions button').click()); await p.waitForSelector('button:has-text("Build 3D view")', { timeout: 180000 }); }
   await p.waitForTimeout(800);
   await p.screenshot({ path: `${out}/${x.id}-2d.png` });
 
@@ -58,7 +60,7 @@ async function one(b, x, r) {
     for (const it of d.items) { const pr = PRODUCT[it.sku] ?? cadProduct(it.sku); if (pr?.price == null) onRequest++; else byHand += pr.price; }
     const chairs = d.items.filter(i => (PRODUCT[i.sku] ?? cadProduct(i.sku))?.tuck).length;
     const seats = d.items.reduce((a, i) => { const pr = PRODUCT[i.sku] ?? cadProduct(i.sku); return a + (pr?.tuck ? 1 : 0); }, 0);
-    const kpi = [...document.querySelectorAll('.kpis > *')].map(e => e.textContent.trim());
+    const kpi = document.querySelector('.planline')?.textContent.trim();
     return { clash, clashes, rules, ruleSample: v.slice(0, 8).map(q => { const it = d.items.find(i => i.id === q.itemId), o = d.plan.openings.find(x => x.id === q.openingId); return `${q.rule} ${it?.sku} at ${q.at.map(n => n.toFixed(2))} measured ${q.measured.toFixed(2)} need ${q.required}` + (o ? ` door ${o.hz ? 'z=' : 'x='}${o.c.toFixed(2)} u=${o.u.toFixed(2)}` : ''); }), subtotal: q.subtotal, gst: q.gst, total: q.total, byHand, onRequest, quoteOnRequest: q.onRequest, chairs, seats, kpi, boq: d.boq ? d.boq.lines.length : 0 };
   });
 

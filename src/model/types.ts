@@ -122,7 +122,27 @@ export interface Design {
   profile?: Profile;
   /** the bill of quantities of the CAD layout this design was started from */
   boq?: DrawingBoq;
+  /** what "Furnish this office for me" placed, so "Try another style" can take back that and nothing else */
+  furnished?: FurnishedBy;
+  /** the next steps the customer has closed ("Not now") */
+  nextOff?: NextStep[];
 }
+
+/** The last time "Furnish this office for me" ran on this design. */
+export interface FurnishedBy {
+  /** the design style it was furnished in */
+  style: string;
+  /** the pieces it placed; a piece the customer adds or copies is never in here */
+  ids: string[];
+  /** the rooms it furnished */
+  rooms: string[];
+  /** people it gave a desk */
+  seats: number;
+  /** the team size it stopped at ("26-50"), and how many the office would seat with no limit */
+  size?: string; room?: number;
+}
+/** what the bar on the 3D view offers next */
+export type NextStep = 'drawing' | 'empty' | 'after';
 
 /** what a line of the drawing's bill of quantities is */
 export type BoqKind = 'chair' | 'run' | 'sharing' | 'cabin' | 'meeting' | 'round' | 'desk' | 'table' | 'counter' | 'storage' | 'sofa' | 'tall' | 'other';
