@@ -294,6 +294,11 @@ export function readRooms(cad: CadDrawing, area: Box, toPlan: (x: number, y: num
     if (own === 'door' && l.ref < 0) loose.push(boxOf(l.pts));
     // a glass partition placed as one block with its door: the partition is on its own layer
     if (isDoor && l.layer !== cad.flat.refs[l.ref].layer && classOf(l.layer) === 'wall' && pathLen(l.pts) * u >= 1.5) { lines.push({ l, wall: true }); continue; }
+    // the casing round a pillar ("COLUMN CLADDING") is a finish by its name, but walls stop at it as they do at the pillar
+    if (own === 'finish' && l.closed && isColumn(l.layer)) {
+      const b = boxOf(l.pts), w = (b.x1 - b.x0) * u, d = (b.y1 - b.y0) * u;
+      if (Math.min(w, d) >= 0.15 && Math.max(w, d) <= 1.6) { lines.push({ l, wall: true }); continue; }
+    }
     if (isDoor || NEVER_WALL.has(own)) continue;
     // a wall drawn as one thick line has two sides like any other
     const thick = l.src.width ? thickOutline(l) : null, across = thick ? Math.hypot(thick[0][0] - thick[thick.length - 2][0], thick[0][1] - thick[thick.length - 2][1]) * u : 0;
@@ -371,6 +376,25 @@ export function readRooms(cad: CadDrawing, area: Box, toPlan: (x: number, y: num
   const total = rooms.reduce((a, r) => a + r.rects.reduce((s, q) => s + (q[2] - q[0]) * (q[3] - q[1]), 0), 0), whole = (area.x1 - area.x0) * (area.y1 - area.y0) * u * u;
   if (total < whole * 0.2) return null;
   if (furniture?.length) { const inside = furniture.filter(f => rooms.some(r => r.rects.some(q => f.x > q[0] && f.x < q[2] && f.z > q[1] && f.z < q[3]))).length; if (inside < furniture.length * 0.7) return null; }
+
+  // an entrance drawn in an outer wall that is not (the drawing stops at the door, or shows no outer walls): on the room's edge all the same
+  if (shell) doors.forEach((d, i) => {
+    if (!d.arc) return;
+    const c = toPlan(...d.arc.c), at = (x: number, z: number) => rooms.findIndex(r => r.rects.some(q => x > q[0] && x < q[2] && z > q[1] && z < q[3]));
+    let best: { o: Opening; off: number } | null = null;
+    for (const p of [d.arc.p0, d.arc.p1]) {
+      if (d.arc.leaf && Math.hypot(p[0] - d.arc.leaf[0], p[1] - d.arc.leaf[1]) * u < 0.15) continue;
+      const q = toPlan(...p), dx = q[0] - c[0], dz = q[1] - c[1], hz = Math.abs(dx) > Math.abs(dz), w = Math.hypot(dx, dz), mx = (c[0] + q[0]) / 2, mz = (c[1] + q[1]) / 2;
+      if (w < 0.6 || w > 1.4 || Math.min(Math.abs(dx), Math.abs(dz)) > w * 0.26) continue;
+      for (const r of rooms) for (const k of r.rects) for (const e of hz ? [k[1], k[3]] : [k[0], k[2]]) {
+        const uu = hz ? mx : mz, off = Math.abs(e - (hz ? c[1] : c[0])), [lo, hi] = hz ? [k[0], k[2]] : [k[1], k[3]];
+        if (off > 0.4 || uu - w / 2 < lo - 0.05 || uu + w / 2 > hi + 0.05 || (best && best.off <= off)) continue;
+        const [a, b] = hz ? [at(uu, e - 0.4), at(uu, e + 0.4)] : [at(e - 0.4, uu), at(e + 0.4, uu)]; if (a === b || (a >= 0 && b >= 0)) continue;
+        best = { off, o: { id: `o${Date.now().toString(36)}e${i}`, kind: d.glass ? 'glassdoor' : 'door', hz, c: e, u: uu, w } };
+      }
+    }
+    if (best && !openings.some(o => Math.hypot(...(o.hz ? [o.u - mid(best!.o)[0], o.c - mid(best!.o)[1]] : [o.c - mid(best!.o)[0], o.u - mid(best!.o)[1]])) < 0.9)) openings.push(best.o);
+  });
 
   /* what the rooms are, told from what stands in them */
   const size = (r: Room) => r.rects.reduce((s, q) => s + (q[2] - q[0]) * (q[3] - q[1]), 0);
@@ -543,6 +567,9 @@ function plainWindows(cad: CadDrawing, area: Box, toPlan: (x: number, y: number)
   const held = lines.filter(l => stops(l, l.a0) && stops(l, l.a1));
   return held.filter(l => held.some(o => o !== l && o.hz === l.hz && Math.abs(o.a0 - l.a0) <= 0.04 && Math.abs(o.a1 - l.a1) <= 0.04 && Math.abs(o.c - l.c) >= 0.02 && Math.abs(o.c - l.c) <= 0.35));
 }
+
+/** the middle of an opening, x and z */
+const mid = (o: Opening): [number, number] => o.hz ? [o.u, o.c] : [o.c, o.u];
 
 /**
  * The rooms of a plan. A fit-out drawing often shows only the partitions, with no building round

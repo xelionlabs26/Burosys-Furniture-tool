@@ -20,7 +20,10 @@ export const curved = (l: Leaf) => l.src.type === 'ARC' || l.src.type === 'CIRCL
 export const tidy = (pts: V[]): V[] => { const out: V[] = []; for (const q of pts) if (!out.length || len(sub(q, out[out.length - 1])) > 0.005) out.push(q); return out; };
 
 export function bitOf(l: Leaf, map: (p: Pt) => V): Bit {
-  const pts = tidy(l.pts.map(map)), ends = pts.length > 2 && len(sub(pts[0], pts[pts.length - 1])) <= 0.005;
+  const pts = tidy(l.pts.map(map)), n = pts.length;
+  // drawn round and on over its own first edge: closed, and a little more
+  if (!l.closed && n > 4 && len(sub(pts[0], pts[n - 2])) <= 0.005) { const a = sub(pts[1], pts[0]), b = sub(pts[n - 1], pts[0]); if (len(b) <= len(a) + 0.005 && dot(unit(a), unit(b)) > 0.999) pts.pop(); }
+  const ends = pts.length > 2 && len(sub(pts[0], pts[pts.length - 1])) <= 0.005;
   if (ends) pts.pop();
   return { pts, shut: l.closed || ends, curved: curved(l), circle: l.src.type === 'CIRCLE', bx: boxV(pts), of: [l] };
 }
@@ -75,6 +78,63 @@ export function armsOf(pts: V[]): { c: V; w: number; d: number; a: V; b: V }[] {
     out.push({ c, w: hi - lo, d: Math.abs(across), a, b });
   }
   return out.length >= 2 ? out : [];
+}
+
+/**
+ * Four desks set in a cross, each person in a corner of it, turned 45° (a "cubicle" of four). However it is drawn,
+ * closed or open, with or without its screens, each desk has one inner corner: two level edges at a right angle, met
+ * straight or by a short slant or curve. Four of them that open outwards round one middle are one cluster. It is read
+ * as the desk through its middle, two people a side; the two other arms are the desks' returns.
+ * L-shaped desks in a row have such corners too, but there each person faces the desk squarely: in a cross every chair
+ * stands on the diagonal of its corner. Drawn with no chairs at all, a cross stands by itself.
+ */
+export interface Cross { c: V; a: V; b: V; w: number; d: number; reach: number }
+export function crossesOf(lines: { pts: V[]; shut: boolean }[], chairs: V[]): Cross[] {
+  const at: { p: V; a: V; b: V; m: number; n: number }[] = [];
+  for (const { pts, shut } of lines) {
+    const n = pts.length; if (n < 3 || n > 60) continue;
+    const edge = (k: number): [V, V] | null => { if (!shut && (k < 0 || k >= n - 1)) return null; return [pts[(k + n) % n], pts[(k + 1) % n]]; };
+    for (let i = 0; i < (shut ? n : n - 1); i++) {
+      const e = edge(i)!, m = len(sub(e[1], e[0])); if (m < 0.33 || m > 1.3) continue;
+      let way = 0;
+      for (let j = i + 1; j < i + Math.min(n, 24); j++) {
+        const f = edge(j); if (!f) break;
+        const o = len(sub(f[1], f[0])), a = unit(sub(e[0], e[1])), b = unit(sub(f[1], f[0]));
+        const slant = Math.abs(dot(a, b)) > 0.03 && Math.abs(dot(a, b)) < 0.997;
+        if (o < 0.33 || (slant && o <= 0.5)) { way += o; if (way > 0.6) break; continue; }
+        if (len(sub(f[0], e[1])) <= 0.55 && Math.abs(dot(a, b)) < 0.03 && o <= 1.3) {
+          // where the two edges would meet
+          const back = Math.abs(dot(sub(f[0], e[1]), a)), p: V = [e[1][0] - a[0] * back, e[1][1] - a[1] * back];
+          // the corner opens away from the desk: the corner of a plain rectangle opens into it
+          if (len(sub(f[0], p)) <= 0.4 && Math.abs(dot(sub(f[0], p), a)) < 0.02 && !((shut || n > 4) && insideOf(pts, p[0] + (a[0] + b[0]) * 0.28, p[1] + (a[1] + b[1]) * 0.28))) at.push({ p, a, b, m: m + back, n: o + len(sub(f[0], p)) });
+        }
+        break;
+      }
+    }
+  }
+  const out: Cross[] = [], used = new Set<number>();
+  const same = (u: V, v: V) => dot(u, v) > 0.999;
+  // a large drawing has thousands of corners: each looks only at those within 2 m of it
+  const grid = new Map<string, number[]>(), cell = (v: number) => Math.floor(v / 2);
+  at.forEach((t, n) => { const k = `${cell(t.p[0])},${cell(t.p[1])}`; (grid.get(k) ?? grid.set(k, []).get(k)!).push(n); });
+  const close = (p: V) => { const l: number[] = []; for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) l.push(...(grid.get(`${cell(p[0]) + x},${cell(p[1]) + y}`) ?? [])); return l; };
+  for (let i = 0; i < at.length; i++) {
+    if (used.has(i)) continue;
+    const q = at[i], by = close(q.p), find = (dx: V, side: V, stay: V) => { let best = -1, bd = Infinity; for (const j of by) { if (j === i || used.has(j)) continue; const t = at[j], r = sub(t.p, q.p), x = -dot(r, dx); if (x < 0.75 || x > 1.8 || Math.abs(dot(r, stay)) > 0.05 || !((same(t.a, side) && same(t.b, stay)) || (same(t.b, side) && same(t.a, stay)))) continue; if (x < bd) { bd = x; best = j; } } return best; };
+    const nA: V = [-q.a[0], -q.a[1]], nB: V = [-q.b[0], -q.b[1]], j = find(q.a, nA, q.b), k = find(q.b, nB, q.a); if (j < 0 || k < 0) continue;
+    const far: V = [at[j].p[0] + at[k].p[0] - q.p[0], at[j].p[1] + at[k].p[1] - q.p[1]], l = by.find(n => { const t = at[n]; return !used.has(n) && len(sub(t.p, far)) < 0.06 && ((same(t.a, nA) && same(t.b, nB)) || (same(t.b, nA) && same(t.a, nB))); }); if (l === undefined) continue;
+    const w = len(sub(at[j].p, q.p)), d = len(sub(at[k].p, q.p)), c: V = [(q.p[0] + far[0]) / 2, (q.p[1] + far[1]) / 2], along = w + 2 * q.m, up = d + 2 * q.n;
+    if (Math.max(along, up) > 4.2 || Math.min(along, up) < 2 || Math.abs(along - up) > 0.1) continue;
+    // who sits in each of the four corners
+    const sat = [i, j, k, l].map(n => chairs.flatMap(ch => { const r = sub(ch, at[n].p), x = dot(r, at[n].a), y = dot(r, at[n].b); return x > 0 && y > 0 && x < at[n].m + 0.2 && y < at[n].n + 0.2 ? [Math.abs(x - y)] : []; })), some = sat.flat();
+    if (some.length && sat.some(q => q.length !== 1 || q[0] > 0.12)) continue;
+    // and nothing carries on from its arms
+    if (by.some(n => { const r = sub(at[n].p, c), x = Math.abs(dot(r, q.a)), y = Math.abs(dot(r, q.b)); return Math.max(x - along / 2, y - up / 2) > 0.02 && Math.max(x - along / 2, y - up / 2) < 0.5; })) continue;
+    [i, j, k, l].forEach(n => used.add(n)); for (const n of by) if (len(sub(at[n].p, c)) < Math.max(along, up) / 2) used.add(n);
+    // the longer way is the desk; its depth is the two desks back to back
+    out.push(along >= up ? { c, a: q.a, b: q.b, w: along, d, reach: up / 2 } : { c, a: q.b, b: [-q.a[0], -q.a[1]], w: up, d: w, reach: along / 2 });
+  }
+  return out;
 }
 
 /**

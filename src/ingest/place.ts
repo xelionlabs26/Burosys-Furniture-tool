@@ -71,6 +71,8 @@ export interface Shape {
   note?: string; used?: boolean;
   /** two rows drawn back to back, read as one sharing desk: never a meeting table */
   pair?: boolean;
+  /** four desks set in a cross, a person in each corner (CAD): `d` is the two desks back to back, and the arms across it are their returns */
+  cross?: boolean;
   /** read as a sofa by a reader that knows (CAD knows a sofa by its block) */
   sofa?: boolean;
   /** a block whose name says people sit on it (a sofa, an armchair), too large to be a chair */
@@ -222,6 +224,11 @@ export function placeShapes(all: Shape[], seats: Chair[], ctx: PlaceContext): { 
       const p = catalog.find(q => q.round && Math.abs(q.w - s.w) <= 0.15);
       put(p ? p.sku : `cad-round-${mm(s.w)}`, s.c, [0, -1], 'round'); if (!p) report.planning++;
       report.shapes++; s.A.forEach(ch => keep(ch)); return 'round';
+    }
+    if (!n && s.cross) {
+      // drawn without its chairs: the desk alone, no chair is made up
+      const p = catalog.filter(q => q.cat === 'workstations' && q.slots?.length === 4 && q.slots.some(t => t[1] < 0) && Math.abs(q.d - s.d) <= 0.35)[0];
+      put(p ? p.sku : generic('table', s), s.c, s.b, p ? 'sharing' : 'desk'); report.shapes++; return 'sharing';
     }
     if (!n) {
       if (s.note) {

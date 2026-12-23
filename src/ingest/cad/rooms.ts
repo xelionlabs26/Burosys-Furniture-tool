@@ -40,7 +40,25 @@ export function roomsFromCad(walls: Pt[][], doors: DoorHint[], area: Box, unit: 
 
   /* close each door: the edge of its swing that carries on into wall at both ends */
   const openings: CadRooms['openings'] = [], closed: [Pt, Pt][] = [], missed: { x: number; y: number; glass: boolean }[] = [];
+  // a double door: two swings that meet in the middle, with a hinge at each jamb. It closes from hinge to hinge
+  const paired = new Set<DoorHint>(), gap = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1]) * unit;
+  doors.forEach((d, n) => {
+    if (!d.arc || paired.has(d)) return;
+    for (const e of doors.slice(n + 1)) {
+      if (!e.arc || paired.has(e)) continue;
+      const a = d.arc.c, b = e.arc.c, w = gap(a, b); if (w < 1 || w > 2.8) continue;
+      const meet = [d.arc.p0, d.arc.p1].some(p => [e.arc!.p0, e.arc!.p1].some(q => gap(p, q) < 0.15 && Math.abs(gap(a, p) + gap(b, q) - w) < 0.12));
+      if (!meet || onWall(a, b) > 0.6) continue;
+      // the jamb may stand a little way behind the hinge, with the frame between them
+      const jamb = (p: Pt, q: Pt): Pt | null => { for (let k = 0; k <= 0.3; k += 0.05) { const f = k / w, at: Pt = [p[0] + (p[0] - q[0]) * f, p[1] + (p[1] - q[1]) * f]; if (wallAt(at)) return at; } return null; };
+      const ja = jamb(a, b), jb = jamb(b, a); if (!ja || !jb) continue;
+      paired.add(d).add(e); line(ja, jb); closed.push([ja, jb]);
+      openings.push({ x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, w: w / unit, hz: Math.abs(b[0] - a[0]) >= Math.abs(b[1] - a[1]), glass: d.glass || e.glass });
+      break;
+    }
+  });
   for (const d of doors) {
+    if (paired.has(d)) continue;
     const cands: [Pt, Pt][] = [];
     if (d.arc) cands.push([d.arc.c, d.arc.p0], [d.arc.c, d.arc.p1]);
     else if (d.box) for (let i = 0; i < 4; i++) cands.push([d.box[i], d.box[(i + 1) % 4]]);

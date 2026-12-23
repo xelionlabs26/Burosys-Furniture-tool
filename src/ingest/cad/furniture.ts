@@ -1,7 +1,7 @@
 import type { CadModel, Pt } from './dxf.ts';
 import { apply, blockBox, boxOf, flatten, type Box, type Flat, type Leaf, type Xf } from './geom.ts';
 import { classOf, plainName, type Classes } from './classify.ts';
-import { armsOf, bandOf, bitOf, curved, lineRects, loopsOf, outlineOf, seatSets, sofaBack, tidy, type Bit, type Rc } from './linework.ts';
+import { armsOf, bandOf, bitOf, crossesOf, curved, lineRects, loopsOf, outlineOf, seatSets, sofaBack, tidy, type Bit, type Rc } from './linework.ts';
 import { dot, len, placeShapes, reach, sub, unit, type CatalogItem, type Chair, type ImportReport, type Placed, type Shape, type V } from '../place.ts';
 
 /**
@@ -33,7 +33,7 @@ const NOT_FURN = /door|window|glaz|tree|plant|shaft|trap|sanit|toilet|\bwc\b|bas
 const WET = /wash|toilet|w\.?c\.?\b|lavat|bath|rest\s*room/i;
 /** a basin or a WC, as opposed to a kitchen sink: a pantry counter with a sink in it is still a counter */
 const BASIN = /basin|\bw\.? ?c\b|vanity|urinal|commode|lavat|ewc|iwc|toilet|sanit/i;
-const STORE = /storage|cabinet|credenza|locker|shel[fv]|rack|cupboard|wardrobe|almirah|\bstore ?unit|book ?case/i;
+const STORE = /storage|cabinet|credenza|\bconsole\b|side ?board|locker|shel[fv]|rack|cupboard|wardrobe|almirah|\bstore ?unit|book ?case/i;
 const NOT_FLOOR = /overhead|hanging|above|loft/i;
 const MEET = /conf|meet|board|discuss|huddle|collab/i;
 /** a name that says it is a chair */
@@ -42,6 +42,8 @@ const LOUNGE = /sofa|seater|couch|settee|lounge|arm ?chair/;
 const CABIN = /cabin|chamber|director|manager|\bmd\b|\bceo\b|\bcfo\b|\bhod\b|\bvp\b|president|partner|principal/i;
 
 /** a circle as it stands on the plan: the block it is in may be placed at another scale */
+/** drawn as a circle or an arc, with no straight edge to it */
+const curvedOnly = (l: Leaf) => l.src.type === 'CIRCLE' || l.src.type === 'ARC' || l.src.type === 'ELLIPSE';
 const radius = (l: Leaf) => { const b = boxOf(l.pts); return Math.max(b.x1 - b.x0, b.y1 - b.y0) / 2; };
 const centre = (l: Leaf): Pt => { const b = boxOf(l.pts); return [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2]; };
 
@@ -352,6 +354,8 @@ export function findFurniture(model: CadModel, flat: Flat, area: Box, u: number,
       const b = bitOf(l, M); if (!b.shut) return;
       for (const s of shapeOf(b)) if (s.w >= 0.6 && s.w <= 9 && s.d >= 0.28 && s.d <= 2.2 && offKnown(s.c).off > 0.05) tops.push({ s, layer: l.layer });
     });
+    // a drawer unit half under a desk is part of it
+    for (let k = tops.length - 1; k >= 0; k--) { const s = tops[k].s; if (!s.round && s.w <= 0.8 && tops.some(o => o.s !== s && !o.s.round && o.s.w >= 1 && o.s.w * o.s.d > s.w * s.d * 1.5 && topsIn([o.s])(s.c).deep > 0.02)) tops.splice(k, 1); }
     const at = topsIn([...known, ...tops.filter(t => t.s.round || t.s.d >= 0.45).map(t => t.s)]), byName = new Map<string, { ch: Chair; ok: boolean; layer: string }[]>();
     if (tops.length || known.length) flat.refs.forEach((r, i) => {
       if (cls.ref[i] !== 'unknown' || NOT_FURN.test(r.name) || NOT_FURN.test(r.layer)) return;
@@ -363,10 +367,31 @@ export function findFurniture(model: CadModel, flat: Flat, area: Box, u: number,
     const layers = new Set<string>(), fresh: Chair[] = [];
     for (const list of byName.values()) if (list.length >= 3 && list.filter(q => q.ok).length >= list.length * 0.7) { fresh.push(...list.map(q => q.ch)); list.forEach(q => layers.add(q.layer)); }
     chairs.push(...fresh);
+    // a chair drawn in place there: three curved outlines or more (the seat, its back and arms) that keep together at the edge of a desk
+    const desks = tops.filter(t => !t.s.round && t.s.w >= 1.0 && t.s.w <= 2.8 && t.s.d >= 0.45 && t.s.d <= 0.95).map(t => t.s);
+    if (desks.length) {
+      const by = topsIn(desks), bits = flat.leaves.flatMap((l, n) => { if (l.ref >= 0 || cls.leaf[n] !== 'unknown' || !inArea(l.pts[0]) || NOT_SHAPE.test(l.layer) || NOT_FURN.test(l.layer)) return []; const b = bitOf(l, M); return Math.max(b.bx[2] - b.bx[0], b.bx[3] - b.bx[1]) <= 0.85 && by([(b.bx[0] + b.bx[2]) / 2, (b.bx[1] + b.bx[3]) / 2]).off <= 1 ? [b] : []; });
+      for (const q of seatSets(bits, by)) {
+        const c: V = [(q.bx[0] + q.bx[2]) / 2, (q.bx[1] + q.bx[3]) / 2];
+        if (q.of.filter(curved).length < 3 || nearLabel(c, 2.2, WET) || chairs.some(ch => len(sub(ch.c, c)) < 0.3)) continue;
+        chairs.push({ c, w: q.bx[2] - q.bx[0], d: q.bx[3] - q.bx[1], name: '', ex: [1, 0], ey: [0, 1], front: [0, 1], loose: true });
+      }
+    }
     // a box with one of these chairs, or any chair, at its edge; and the other boxes on a layer that turned out to hold the furniture
     const near = (s: Shape) => (s.round || s.d >= 0.45) && [...chairs, ...weak].some(ch => { const t = topsIn([s])(ch.c); return t.deep <= 0.1 && t.off <= 0.55 && offKnown(ch.c).off > t.off; });
     const good = tops.filter(t => near(t.s)); for (const t of good) layers.add(t.layer);
     for (const t of tops) if (good.includes(t) || (t.layer !== '0' && fresh.length && layers.has(t.layer))) { shapes.push(t.s); plain.add(t.s); }
+  }
+  /* 2c. four desks in a cross are one sharing desk for four, whatever was made of its parts */
+  {
+    const lines = flat.leaves.flatMap((l, n) => { const c = cls.leaf[n]; return (c !== 'furniture' && c !== 'seat' && c !== 'unknown') || l.pts.length < 3 || curvedOnly(l) || !inArea(l.pts[0]) || NOT_SHAPE.test(l.layer) || NOT_FURN.test(l.layer) ? [] : [bitOf(l, M)]; });
+    for (const x of crossesOf(lines, [...chairs, ...weak].map(ch => ch.c))) {
+      const inIt = (p: V, k = 0) => { const r = sub(p, x.c); return Math.abs(dot(r, x.a)) <= x.w / 2 + k && Math.abs(dot(r, x.b)) <= x.reach + k; };
+      for (let k = shapes.length - 1; k >= 0; k--) if (inIt(shapes[k].c, -0.1)) { plain.delete(shapes[k]); shapes.splice(k, 1); }
+      // each person sits in a corner, turned 45°: at the desk through the middle, on the side they are
+      for (const list of [chairs, weak]) for (const ch of list) if (inIt(ch.c, 0.25)) ch.loose = true;
+      shapes.push({ c: x.c, w: x.w, d: x.d, a: x.a, b: x.b, A: [], B: [], E: [], pair: true, cross: true });
+    }
   }
   // accessories (monitors, keyboards), oversized outlines and duplicates go
   let rects = shapes.filter(s => s.d >= 0.25 && s.w <= 14 && s.d <= 2.6);
@@ -414,7 +439,19 @@ export function findFurniture(model: CadModel, flat: Flat, area: Box, u: number,
   // a chair-sized block that mostly sits in washrooms is a fitting, not a chair
   const wetShare = new Map<string, [number, number]>();
   for (const ch of chairs) { const w = wetShare.get(ch.name) ?? wetShare.set(ch.name, [0, 0]).get(ch.name)!; w[0] += ch.wet ? 1 : 0; w[1]++; }
-  const seats = chairs.filter(ch => { const w = wetShare.get(ch.name)!; return w[0] / w[1] < 0.5; });
+  let seats = chairs.filter(ch => { const w = wetShare.get(ch.name)!; return w[0] / w[1] < 0.5; });
+  // a chair 0.72 m or more each way that never stands up to a desk is an armchair, whatever its block is called
+  {
+    const big = new Map<string, Chair[]>();
+    for (const ch of seats) if (!ch.loose && ch.name && Math.min(ch.w, ch.d) >= 0.72) (big.get(ch.name) ?? big.set(ch.name, []).get(ch.name)!).push(ch);
+    const off = topsIn(rects.filter(s => !s.lounge && !s.sofa));
+    for (const list of big.values()) {
+      if (list.some(ch => off(ch.c).off < 0.58)) continue;
+      const turned = votes.has(list[0].name);
+      for (const ch of list) rects.push({ c: ch.c, w: ch.w, d: ch.d, a: ch.ex, b: ch.ey, fromBlock: ch.name, A: [], B: [], E: [], lounge: true, ...(turned ? { back: [-ch.front[0], -ch.front[1]] as V } : {}) });
+      seats = seats.filter(ch => !list.includes(ch));
+    }
+  }
 
   /* 4. desks drawn as two rows back to back become one shape */
   const merged: Shape[] = [], gone = new Set<Shape>();
