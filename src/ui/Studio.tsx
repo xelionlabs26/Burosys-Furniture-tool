@@ -9,7 +9,7 @@ import { RULE_TITLES, explain, fmtLen, openChecks, type RuleId, type Violation }
 import { GLASS_FILMS, PARTITION_TOPS, WALL_KINDS, type GlassFilm, type WallKind } from '../model/types.ts';
 import { useStore, wallsOf, worldOf } from '../state/store.ts';
 import { copiesOf, swapEvery, swapsFor } from '../state/swap.ts';
-import { emptyRooms, layoutLine } from '../state/furnish.ts';
+import { emptyRooms } from '../state/furnish.ts';
 import { roomAt } from '../model/walls.ts';
 import { NO_SIZE, pieceSize, usedPieces, type PieceSize } from '../quote/used.ts';
 import { Engine, type RuleMark, type WalkState } from '../three/engine.ts';
@@ -19,6 +19,7 @@ import { Icon } from './icons.tsx';
 import { QuoteDialog } from './QuoteDialog.tsx';
 import { BoqDialog } from './BoqDialog.tsx';
 import { FurnitureReview } from './FurnitureReview.tsx';
+import { NextBar, ReadNote, StylePicker } from './NextStep.tsx';
 import { LookCard, TeamChat } from './TeamChat.tsx';
 import { Wordmark } from './Wordmark.tsx';
 import { isNarrow, PHONE_TOP, phoneSheet, Tap, tap, TOUCH } from '../device.ts';
@@ -70,23 +71,24 @@ function useChecks(): Violation[] {
   const design = useStore(s => s.design), rules = useStore(s => s.rules);
   return useMemo(() => (rules && design.items.length ? openChecks(worldOf(design, true), design.ignoredChecks) : []), [design.items, design.plan, design.ignoredChecks, rules]);
 }
+/** shown only while something needs a look; the phone's sheet (`startOpen`) stays to say that it is all clear */
 function LayoutCheck({ startOpen = false, onShow }: { startOpen?: boolean; onShow?: () => void }) {
   const rules = useStore(s => s.rules), items = useStore(s => s.design.items), ignored = useStore(s => s.design.ignoredChecks?.length ?? 0);
   const list = useChecks(), a = useStore.getState();
   const [open, setOpen] = useState(startOpen), [group, setGroup] = useState<RuleId | null>(null);
-  if (!rules || !items.length) return null;
+  if (!rules || !items.length || (!list.length && !startOpen)) return null;
   const fix = list.filter(v => v.severity === 'block').length, look = list.length - fix;
   const groups = (Object.keys(RULE_TITLES) as RuleId[]).map(r => ({ r, list: list.filter(v => v.rule === r).sort((x, y) => x.measured - y.measured) })).filter(g => g.list.length);
   const show = (v: Violation) => { onShow?.(); a.select(v.itemId); engine?.lookAt(v.at[0], v.at[1]); };
   const nameOf = (id: string) => { const it = items.find(i => i.id === id); return it ? PRODUCT[it.sku]?.name ?? 'Piece' : 'Piece'; };
   return (
     <section className={'lc' + (fix ? ' bad' : look ? ' warn' : ' ok')}>
-      <button className="lc-head" aria-expanded={open} disabled={!list.length && !ignored} onClick={() => setOpen(!open)}>
+      <button className="lc-head" aria-expanded={open} disabled={!list.length} onClick={() => setOpen(!open)}>
         <Icon name={list.length ? 'warn' : 'check'} size={16} />
         <span>{!list.length ? 'Layout check: all clear' : `Layout check: ${[fix && `${fix} to fix`, look && `${look} to look at`].filter(Boolean).join(', ')}`}</span>
-        {(list.length > 0 || ignored > 0) && <em>{open ? 'Hide' : 'Show'}</em>}
+        {list.length > 0 && <em>{open ? 'Hide' : 'Show'}</em>}
       </button>
-      {open && <div className="lc-body">
+      {open && list.length > 0 && <div className="lc-body">
         <p className="hint">Planning guidance from Burosys: space behind seats, between rows, at doors and in walkways. {Tap} an entry to see it.</p>
         {groups.map(g => (
           <div className="lc-group" key={g.r}>
@@ -134,46 +136,37 @@ function TeamDialog({ onClose }: { onClose: () => void }) {
 }
 
 /* ───────── right-hand dock ───────── */
-/**
- * "Furnish this office for me" (step 6 of the 14 Dec plan): shown in the Products tab while some rooms are empty.
- * One click on a design style furnishes every empty room by our planning guidance, in one undo step.
- */
-function FurnishCard({ onTeam, onDone }: { onTeam: () => void; onDone: () => void }) {
-  const design = useStore(s => s.design), furnishIn = useStore(s => s.furnishIn);
-  const empty = useMemo(() => emptyRooms(design), [design]);
-  const [open, setOpen] = useState(false), [busy, setBusy] = useState<string | null>(null), [hide, setHide] = useState(false);
-  const profile = design.profile ?? {}, styles = useMemo(() => stylesFor(profile.industry), [profile.industry]);
-  if (!empty.length || hide) return null;
-  const all = !design.items.length, n = empty.length;
-  const go = (id: string) => {
-    setBusy(id);
-    // let the button show "Furnishing…" before the work, which takes a second on a large floor; on a phone the sheet then
-    // folds down so the furnished office is seen
-    setTimeout(() => { furnishIn(id); setBusy(null); setOpen(false); onDone(); }, 30);
-  };
+/** the rarer actions, behind the ⋯ at the top of the panel: a new plan, the team questions, and furnishing again once its bar was closed */
+function PanelMenu({ onTeam, onFurnish }: { onTeam: () => void; onFurnish: () => void }) {
+  const [open, setOpen] = useState(false), box = useRef<HTMLDivElement>(null), furnish = useFurnishAgain();
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    // before the view's own Escape, which would also drop the piece in hand
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); setOpen(false); box.current?.querySelector('button')?.focus(); } };
+    addEventListener('pointerdown', away, true); addEventListener('keydown', key, true);
+    return () => { removeEventListener('pointerdown', away, true); removeEventListener('keydown', key, true); };
+  }, [open]);
+  const go = (f: () => void) => () => { setOpen(false); f(); };
   return (
-    <section className={'furnishcard' + (open ? ' open' : '')} aria-label="Furnish this office for me">
-      <div className="fc-head">
-        <Icon name="sparkle" size={18} />
-        <div><b>Furnish this office for me</b><span>{all ? `All ${n} rooms` : `${n} empty room${n > 1 ? 's' : ''}`}, laid out by our planning guidance. You can change anything after.</span></div>
-        {!open && <button className="btn sm primary" onClick={() => setOpen(true)}>Choose a style</button>}
-        <button className="x" onClick={() => (open ? setOpen(false) : setHide(true))} aria-label={open ? 'Close' : 'Not now'} title={open ? 'Close' : 'Not now'}><Icon name="close" size={14} /></button>
-      </div>
-      {open && <div className="fc-styles">
-        {[...styles.suited, ...styles.more].map(s => (
-          <button key={s.id} className={'fc-style' + (profile.style === s.id ? ' on' : '')} disabled={!!busy} onClick={() => go(s.id)}>
-            <img src={`${import.meta.env.BASE_URL}styles/${s.id}.webp`} alt="" loading="lazy" />
-            <span><b>{s.name}</b><small>{busy === s.id ? 'Furnishing…' : layoutLine(s.id)}</small></span>
-          </button>
-        ))}
-        <p className="hint">Workstations, cabins, meeting rooms and reception. Toilets, pantries and stores stay empty.{!profile.size && <> <button className="link" onClick={onTeam}>Tell us your team size</button> and we stop there.</>}</p>
+    <div className="pmenu" ref={box}>
+      <button className="btn sm" onClick={() => setOpen(!open)} aria-expanded={open} aria-label="More" title="More"><Icon name="more" size={16} /></button>
+      {open && <div className="pmenu-list">
+        {furnish && <button onClick={go(onFurnish)}><Icon name="sparkle" size={16} />{furnish}</button>}
+        <button onClick={go(onTeam)}><Icon name="people" size={16} />Tell us about your team</button>
+        <button onClick={go(startNew)}><Icon name="upload" size={16} />New plan</button>
       </div>}
-    </section>
+    </div>
   );
 }
+/** what the menus call furnishing, or null when there is nothing to furnish */
+function useFurnishAgain(): string | null {
+  const design = useStore(s => s.design);
+  return useMemo(() => design.furnished ? 'Furnish in another style' : emptyRooms(design).length ? 'Furnish this office for me' : null, [design]);
+}
 
-function Dock({ onQuote, onBoq, onTeam, onReview, full, setFull }: { onQuote: () => void; onBoq: () => void; onTeam: () => void; onReview: () => void; full: boolean; setFull: (f: boolean) => void }) {
-  const design = useStore(s => s.design), placing = useStore(s => s.placing), selRoom = useStore(s => s.selRoom), selWall = useStore(s => s.selWall), wallMode = useStore(s => s.wallMode), snap = useStore(s => s.snap), rules = useStore(s => s.rules), cables = useStore(s => s.cables);
+function Dock({ onQuote, onBoq, onTeam, onReview, onFurnish, focus, lookAt, full, setFull }: { onQuote: () => void; onBoq: () => void; onTeam: () => void; onReview: () => void; onFurnish: () => void; focus: string; lookAt: (roomId: string) => void; full: boolean; setFull: (f: boolean) => void }) {
+  const design = useStore(s => s.design), placing = useStore(s => s.placing), selRoom = useStore(s => s.selRoom), selWall = useStore(s => s.selWall), wallMode = useStore(s => s.wallMode), snap = useStore(s => s.snap), rules = useStore(s => s.rules), ignored = useStore(s => s.design.ignoredChecks?.length ?? 0), cables = useStore(s => s.cables);
   const hasDesks = design.items.some(needsPower);
   const a = useStore.getState();
   const [tab, setTab] = useState<'furnish' | 'pieces' | 'finishes' | 'view'>('furnish');
@@ -191,8 +184,6 @@ function Dock({ onQuote, onBoq, onTeam, onReview, full, setFull }: { onQuote: ()
   };
   const profile = design.profile ?? {}, looks = useMemo(() => stylesFor(profile.industry), [profile.industry]);
   const [allLooks, setAllLooks] = useState(false);
-  const [focus, setFocus] = useState('');
-  const lookAt = (id: string) => { setFocus(id); engine?.focusRoom(id || null); };
   const inRoom = design.plan.rooms.some(r => r.id === focus);
   /** rooms by name, numbers in order: Cabin 2 before Cabin 10 */
   const rooms = useMemo(() => [...design.plan.rooms].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })), [design.plan.rooms]);
@@ -225,24 +216,16 @@ function Dock({ onQuote, onBoq, onTeam, onReview, full, setFull }: { onQuote: ()
           <div className="brandline"><Wordmark small /><span className="tag">Space Planner</span></div>
           <div className="dock-actions">
             <button className="btn sm" onClick={() => a.setStage('plan')} title="Check or correct rooms, doors, windows and scale" aria-label="Edit plan"><Icon name="edit" size={15} /><span className="lbl-wide">Edit plan</span></button>
-            <button className="btn sm" onClick={startNew} title="Upload a different floor plan" aria-label="New plan"><Icon name="upload" size={15} /><span className="lbl">New plan</span></button>
+            <PanelMenu onTeam={onTeam} onFurnish={onFurnish} />
           </div>
         </div>
-        <div className="kpis">
-          <div><b>{quote.area.toFixed(0)} m²</b><span>{(quote.area * 10.764).toFixed(0)} sq ft</span></div>
-          <div><b>{quote.seats}</b><span>seats</span></div>
-          <button className={tab === 'pieces' ? 'on' : ''} onClick={() => setTab('pieces')} title="See every piece in the plan"><b>{quote.pieces}</b><span>pieces</span></button>
-        </div>
-        <div className="focusrow">
-          {/* always there: one click back to the whole office, from any room */}
-          <button className={'focus whole' + (inRoom ? '' : ' on')} onClick={() => lookAt('')} aria-pressed={!inRoom}><Icon name="centre" size={15} />Whole office</button>
-          <label className={'focus' + (inRoom ? ' on' : '')}><span className="sr">Go to a room</span>
-            <select value={inRoom ? focus : ''} onChange={e => lookAt(e.target.value)} aria-label="Go to a room">
-              <option value="" disabled>Go to a room</option>
-              {rooms.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
-            </select>
-          </label>
-        </div>
+        <p className="planline"><b>{quote.area.toFixed(0)} m²</b> {Math.round(quote.area * 10.764).toLocaleString('en-IN')} sq ft<i>·</i><b>{quote.seats}</b> seat{quote.seats === 1 ? '' : 's'}<i>·</i><button className="link" onClick={() => setTab('pieces')} title="See every piece in the plan"><b>{quote.pieces}</b> piece{quote.pieces === 1 ? '' : 's'}</button></p>
+        <label className={'focus' + (inRoom ? ' on' : '')}><Icon name="centre" size={15} /><span className="sr">Go to a room</span>
+          <select value={inRoom ? focus : ''} onChange={e => lookAt(e.target.value)} aria-label="Go to a room">
+            <option value="">Whole office</option>
+            {rooms.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
+          </select>
+        </label>
         <nav className="tabs" role="tablist">
           {(['furnish', 'pieces', 'finishes', 'view'] as const).map(t => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}><Icon name={TAB_ICONS[t]} size={22} /><span>{TAB_NAMES[t]}</span>{t === 'pieces' && quote.pieces > 0 && <i className="badge" aria-label={`${quote.pieces} pieces`}>{quote.pieces > 999 ? '999+' : quote.pieces}</i>}</button>)}
         </nav>
@@ -250,16 +233,11 @@ function Dock({ onQuote, onBoq, onTeam, onReview, full, setFull }: { onQuote: ()
 
       <div className="dock-body">
         {tab === 'furnish' && <>
-          {!profile.style && !profile.skipped && <div className="teamcard">
-            <div><b>Tell us about your team</b><span>Get design styles and colours that suit your industry.</span></div>
-            <button className="btn sm primary" onClick={onTeam}>Start</button>
-            <button className="x" onClick={() => a.setProfile({ skipped: true })} aria-label="Not now" title="Not now"><Icon name="close" size={14} /></button>
-          </div>}
           <LayoutCheck />
-          <FurnishCard onTeam={onTeam} onDone={() => setFull(false)} />
           <div className={'search' + (finding || q ? ' open' : '')}><Icon name="search" size={16} /><input ref={findBox} placeholder="Search furniture" value={q} onChange={e => setQ(e.target.value)} aria-label="Search furniture" />{(q || finding) && <button onClick={() => { setQ(''); setFinding(false); }} aria-label="Clear search"><Icon name="close" size={14} /></button>}</div>
           {!q && <div className="chips"><button className={'find' + (finding ? ' on' : '')} onClick={() => setFinding(!finding)} aria-label="Search furniture" aria-expanded={finding}><Icon name="search" size={17} /></button>{CATEGORIES.filter(c => PRODUCTS.some(p => p.cat === c.id && !p.hidden)).map(c => <button key={c.id} className={cat === c.id ? 'on' : ''} onClick={() => setCat(c.id)}>{c.label}</button>)}</div>}
-          <p className="hint">{placing ? (TOUCH ? `Tap in a room to place ${PRODUCT[placing].name}. Tap its picture again to stop.` : `Click in a room to place ${PRODUCT[placing].name}. R turns it, Esc finishes.`) : `Pick a piece, then ${tap} in a room to place it.`}</p>
+          {/* how to place a piece is said until the first one stands, and always for the piece in hand */}
+          {(placing || !design.items.length) && <p className="hint">{placing ? (TOUCH ? `Tap in a room to place ${PRODUCT[placing].name}. Tap its picture again to stop.` : `Click in a room to place ${PRODUCT[placing].name}. R turns it, Esc finishes.`) : `Pick a piece, then ${tap} in a room to place it.`}</p>}
           <div className="grid">
             {shown.map(p => (
               <button key={p.sku} className={'tile' + (placing === p.sku ? ' on' : '')} onClick={() => { a.setPlacing(placing === p.sku ? null : p.sku); setFull(false); }} onPointerEnter={() => prefetchModel(p.sku)} onPointerLeave={() => prefetchModel(null)} onFocus={() => prefetchModel(p.sku)} title={p.name}>
@@ -272,7 +250,16 @@ function Dock({ onQuote, onBoq, onTeam, onReview, full, setFull }: { onQuote: ()
           </div>
         </>}
 
-        {tab === 'pieces' && <Pieces pics={pics} onWhole={() => lookAt('')} />}
+        {tab === 'pieces' && <>
+          {design.boq && <section className="fromdrawing">
+            <h3>From your drawing</h3>
+            <div className="fd-links">
+              {design.boq.alts && <button className="btn sm" onClick={onReview}><Icon name="check" size={15} />Review furniture</button>}
+              <button className="btn sm" onClick={onBoq}><Icon name="list" size={15} />Bill of quantities</button>
+            </div>
+          </section>}
+          <Pieces pics={pics} onWhole={() => lookAt('')} />
+        </>}
         {tab === 'finishes' && <>
           <section>
             <h3>Design styles</h3>
@@ -298,7 +285,7 @@ function Dock({ onQuote, onBoq, onTeam, onReview, full, setFull }: { onQuote: ()
             {wall ? <>
               <p className="picked">{wallName}</p>
               <div className="seg">{([[null, 'Wall'], ['glass', 'Glass'], ['gypsum', 'Gypsum']] as [WallKind | null, string][]).map(([k, n]) => <button key={n} className={(wall.kind ?? null) === k ? 'on' : ''} onClick={() => a.setWallKind(wall.id, k)}>{n}</button>)}</div>
-              <p className="hint">{wall.kind ? `${WALL_KINDS[wall.kind].label}: ${WALL_KINDS[wall.kind].note.toLowerCase()}.` : 'A built wall, painted in the wall colour above.'}{wallMode !== 'up' ? ' The selected wall stands at full height; set the walls to “All up” in the View tab to keep them all up.' : ''}</p>
+              <p className="hint">{wall.kind ? `${WALL_KINDS[wall.kind].label}: ${WALL_KINDS[wall.kind].note.toLowerCase()}.` : 'A built wall, painted in the wall colour above.'}{wallMode !== 'up' ? ` The selected wall stands at full height; raise the walls with ${isNarrow() ? 'the More button' : 'the Cut-away button under the view'} to keep them all up.` : ''}</p>
               {wall.kind === 'glass' && <><div className="rolehead"><span>Film on the glass</span></div><div className="seg">{(Object.entries(GLASS_FILMS) as [GlassFilm, string][]).map(([k, n]) => <button key={k} className={(wall.film ?? 'band') === k ? 'on' : ''} onClick={() => a.setWallKind(wall.id, 'glass', k)}>{n}</button>)}</div></>}
               <button className="btn sm danger wide rmwall" onClick={() => a.removeWall(wall.id)}><Icon name="trash" size={14} />Remove this wall</button>
               {wall.kind && <><div className="rolehead"><span>Height</span></div><div className="seg tops">{([null, ...PARTITION_TOPS.filter(t => t < design.plan.height - 0.01)] as (number | null)[]).map(t => <button key={t ?? 'full'} className={(wall.top ?? null) === t ? 'on' : ''} onClick={() => a.setWallKind(wall.id, wall.kind!, undefined, t)}>{t == null ? 'To the ceiling' : fmtLen(t)}</button>)}</div></>}
@@ -311,25 +298,21 @@ function Dock({ onQuote, onBoq, onTeam, onReview, full, setFull }: { onQuote: ()
           </section>
         </>}
 
+        {/* only switches: the walls are on the toolbar (in More on a phone), Edit plan and New plan at the top of the panel */}
         {tab === 'view' && <>
-          {/* on a phone the walls are in More: a second row of buttons above the tabs read as a menu and its sub-menu (client, 14 Dec) */}
-          <section className="not-phone"><h3>Walls</h3><div className="seg">{([['cut', 'Cut-away'], ['up', 'All up'], ['down', 'All down']] as const).map(([k, n]) => <button key={k} className={wallMode === k ? 'on' : ''} onClick={() => a.setWallMode(k)}>{n}</button>)}</div><p className="hint">Cut-away lowers the walls between you and the rooms.</p></section>
-          <section><h3>Cables</h3><label className="check"><input type="checkbox" checked={cables} onChange={a.toggleCables} disabled={!hasDesks} />Show cable runs</label><p className="hint">{hasDesks ? 'Every desk and table has a floor box (red dot) at its centre; desks that stand together share one. Thick lines join the floor boxes, from room to room through the doors; thin ones run up into the desks. A picture of the idea, not an electrical design.' : 'The red floor boxes appear under the desks and tables once you place some.'}</p></section>
-          <section><h3>Snapping</h3><label className="check"><input type="checkbox" checked={snap} onChange={a.toggleSnap} />Snap to walls and to neighbouring pieces</label></section>
-          <section><h3>Planning rules</h3><label className="check"><input type="checkbox" checked={rules} onChange={a.toggleRules} />Warn about space behind seats, between rows and at doors</label><p className="hint">1.07 m (3′6″) behind a seat, 1.83 m (6′) between back-to-back rows, 1.22 m (4′) clear at doors. A piece can still go closer: it turns amber, is placed, and the Layout check lists it.</p></section>
-          <section><h3>Plan</h3>
-            <button className="btn wide" onClick={() => a.setStage('plan')}><Icon name="edit" size={16} />Edit floor plan</button>
-            <button className="btn wide" disabled={!design.items.length} onClick={() => { if (confirm('Remove all furniture from this plan?')) a.clearItems(); }}><Icon name="trash" size={16} />Remove all furniture</button>
-            <button className="btn wide" onClick={startNew}><Icon name="upload" size={16} />Start with a new plan</button>
+          <section className="switches">
+            <label className="check"><input type="checkbox" checked={snap} onChange={a.toggleSnap} /><span>Snap to walls<small>Pieces line up with walls and with each other.</small></span></label>
+            <label className="check"><input type="checkbox" checked={rules} onChange={a.toggleRules} /><span>Planning guidance<small>Warns about space behind seats (1.07 m, 3′6″), between back-to-back rows (1.83 m, 6′) and at doors (1.22 m, 4′). It never stops you.</small></span></label>
+            {rules && ignored > 0 && <button className="link" onClick={() => a.ignoreCheck(null)}>Bring back {ignored} ignored</button>}
+            <label className="check"><input type="checkbox" checked={cables} onChange={a.toggleCables} disabled={!hasDesks} /><span>Show cable runs<small>{hasDesks ? 'From the red floor boxes to the desks, through the doors. A picture of the idea, not an electrical design.' : 'The red floor boxes appear under the desks and tables once you place some.'}</small></span></label>
           </section>
+          <section><button className="btn wide" disabled={!design.items.length} onClick={() => { if (confirm('Remove all furniture from this plan?')) a.clearItems(); }}><Icon name="trash" size={16} />Remove all furniture</button></section>
         </>}
       </div>
 
       <footer className="dock-foot">
         <div className="total"><span>Indicative total, before GST</span><b>{inr(quote.subtotal)}</b>{quote.onRequest > 0 && <small>+ {quote.onRequest} piece{quote.onRequest > 1 ? 's' : ''} priced on request</small>}</div>
         <button className="btn primary big" disabled={!design.items.length} onClick={onQuote}>Get quotation<Icon name="arrow" size={18} /></button>
-        {design.boq?.alts && <button className="linkish" onClick={onReview}><Icon name="check" size={15} />Review furniture from your drawing</button>}
-        {design.boq && <button className="linkish" onClick={onBoq}><Icon name="list" size={15} />Bill of quantities from your drawing</button>}
       </footer>
     </aside>
   );
@@ -606,13 +589,13 @@ const startNew = () => { if (confirm('Start again with a new floor plan? This pl
 /**
  * The phone layout (Nitish, 12 Dec): a slim bar on top with the running total and the quotation, and three round
  * buttons on the view (Undo, Recentre, More). The toolbar's other tools, Edit plan, New plan and the team questions
- * are in More; the Layout check is a small button on the view. Hidden by the stylesheet everywhere else.
+ * are in More; the Layout check is a small button on the view; what came with the drawing is in the BOQ tab. Hidden by the stylesheet everywhere else.
  */
-function PhoneTools({ onQuote, onTeam, onBoq, onReview }: { onQuote: () => void; onTeam: () => void; onBoq: () => void; onReview: () => void }) {
+function PhoneTools({ onQuote, onTeam, onFurnish, onHome }: { onQuote: () => void; onTeam: () => void; onFurnish: () => void; onHome: () => void }) {
   const design = useStore(s => s.design), canUndo = useStore(s => s.past.length > 0), canRedo = useStore(s => s.future.length > 0), wallMode = useStore(s => s.wallMode), rules = useStore(s => s.rules);
   const total = useMemo(() => buildQuote(design).subtotal, [design]), checks = useChecks(), a = useStore.getState();
   const [menu, setMenu] = useState(false), [lc, setLc] = useState(false), [top, setTop] = useState(false);
-  const fix = checks.filter(v => v.severity === 'block').length, boq = design.boq;
+  const fix = checks.filter(v => v.severity === 'block').length, furnish = useFurnishAgain();
   const go = (f: () => void) => () => { setMenu(false); f(); };
   const off = (close: () => void) => (e: { target: EventTarget; currentTarget: EventTarget }) => { if (e.target === e.currentTarget) close(); };
   return (
@@ -621,7 +604,7 @@ function PhoneTools({ onQuote, onTeam, onBoq, onReview }: { onQuote: () => void;
       {rules && design.items.length > 0 && checks.length > 0 && <button className={'pcheck' + (fix ? ' bad' : '')} onClick={() => setLc(true)}><Icon name="warn" size={16} />Layout check · {checks.length}</button>}
       <div className="pfab">
         <button className="rb" disabled={!canUndo} onClick={a.undo} aria-label="Undo"><Icon name="undo" /></button>
-        <button className="rb" onClick={() => { setTop(false); engine?.recentre(); }} aria-label="Recentre the view"><Icon name="centre" /></button>
+        <button className="rb" onClick={() => { setTop(false); onHome(); }} aria-label="Recentre the view"><Icon name="centre" /></button>
         <button className="rb" onClick={() => setMenu(true)} aria-label="More" aria-expanded={menu}><Icon name="more" /></button>
       </div>
       {menu && <div className="psheet-scrim" onPointerDown={off(() => setMenu(false))}>
@@ -632,9 +615,8 @@ function PhoneTools({ onQuote, onTeam, onBoq, onReview }: { onQuote: () => void;
           <button className="mi" onClick={go(() => { if (!engine?.startWalk()) a.say('Add some rooms first'); })}><Icon name="walk" />Walk through the office</button>
           <button className="mi" onClick={go(savePicture)}><Icon name="camera" />Save a picture</button>
           <hr />
-          {boq?.alts && <button className="mi" onClick={go(onReview)}><Icon name="check" />Review furniture from your drawing</button>}
-          {boq && <button className="mi" onClick={go(onBoq)}><Icon name="list" />Bill of quantities from your drawing</button>}
-          {!design.profile?.style && <button className="mi" onClick={go(onTeam)}><Icon name="sparkle" />Tell us about your team</button>}
+          {furnish && <button className="mi" onClick={go(onFurnish)}><Icon name="sparkle" />{furnish}</button>}
+          <button className="mi" onClick={go(onTeam)}><Icon name="people" />Tell us about your team</button>
           <button className="mi" onClick={go(() => a.setStage('plan'))}><Icon name="edit" />Edit floor plan</button>
           <button className="mi" onClick={go(startNew)}><Icon name="upload" />New plan</button>
         </div>
@@ -649,7 +631,7 @@ function PhoneTools({ onQuote, onTeam, onBoq, onReview }: { onQuote: () => void;
   );
 }
 
-function Toolbar() {
+function Toolbar({ onHome }: { onHome: () => void }) {
   const canUndo = useStore(s => s.past.length > 0), canRedo = useStore(s => s.future.length > 0), wallMode = useStore(s => s.wallMode);
   const a = useStore.getState(), [top, setTop] = useState(false), bar = useRef<HTMLDivElement>(null);
   // when the toolbar is wider than the room it has, it scrolls sideways: fade its end so people see there is more
@@ -666,7 +648,7 @@ function Toolbar() {
       <B icon="undo" label="Undo" tip="Undo (Ctrl+Z)" off={!canUndo} onClick={a.undo} />
       <B icon="redo" label="Redo" tip="Redo (Ctrl+Shift+Z)" off={!canRedo} onClick={a.redo} />
       <i />
-      <B icon="centre" label="Recentre" tip="Recentre the view" onClick={() => { setTop(false); engine?.recentre(); }} />
+      <B icon="centre" label="Recentre" tip="Recentre the view" onClick={() => { setTop(false); onHome(); }} />
       <B icon={top ? 'cube' : 'plan'} label={top ? '3D view' : 'Top view'} tip={top ? 'Back to 3D view' : 'Top view'} on={top} onClick={() => { engine?.topView(!top); setTop(!top); }} />
       <B icon="walls" label={wallMode === 'cut' ? 'Cut-away' : wallMode === 'up' ? 'Walls up' : 'Walls down'} tip={`Walls: ${wallMode === 'cut' ? 'cut-away' : wallMode === 'up' ? 'all up' : 'all down'} (click to change)`} onClick={() => a.setWallMode(wallMode === 'cut' ? 'up' : wallMode === 'up' ? 'down' : 'cut')} />
       {/* Snap, Rules and Edit plan are not here (Nitish, 12 Dec): the View tab has the two switches, and Edit plan is at the top of the panel */}
@@ -709,6 +691,10 @@ function WalkBar({ walk }: { walk: WalkState }) {
 export function Studio() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [ready, setReady] = useState(false), [quoteOpen, setQuoteOpen] = useState(false), [boqOpen, setBoqOpen] = useState(false), [teamOpen, setTeamOpen] = useState(false), [reviewOpen, setReviewOpen] = useState(false);
+  const [picking, setPicking] = useState(false), furnish = () => setPicking(true), review = () => setReviewOpen(true);
+  /** the room the view is on ('' for the whole office), chosen in the panel's list */
+  const [focus, setFocus] = useState('');
+  const lookAt = (id: string) => { setFocus(id); engine?.focusRoom(id || null); }, home = () => { setFocus(''); engine?.recentre(); };
   /** "Show" in the review panel: select the line's first desk or table and look at it, as the Layout check does */
   const showDrawn = (srcs: string[]) => {
     setReviewOpen(false);
@@ -716,7 +702,7 @@ export function Studio() {
     if (main) { useStore.getState().select(main.id); engine?.lookAt(main.x, main.z); }
   };
   const boq = useStore(s => s.design.boq), rooms = useStore(s => s.design.plan.rooms), items = useStore(s => s.design.items);
-  const empty = useStore(s => s.design.items.length === 0), placing = useStore(s => s.placing);
+  const empty = useStore(s => s.design.items.length === 0), placing = useStore(s => s.placing), read = useStore(s => s.read);
   const [walk, setWalk] = useState<WalkState | null>(null), walking = !!walk?.active;
   /** phones: the panel pulled up over the view */
   const [sheetFull, setSheetFull] = useState(false);
@@ -757,13 +743,14 @@ export function Studio() {
         onDrop={e => { const id = e.dataTransfer.getData(FINISH_DRAG); if (!id) return; e.preventDefault(); const msg = engine?.dropFinish(id, e.clientX, e.clientY); if (msg) useStore.getState().say(msg); }} />
       <div className="vignette" aria-hidden="true" />
       {ready && <>
-        {empty && !placing && <div className="coach card"><b>Your office in 3D</b><span>{TOUCH ? 'Drag to turn the view, pinch to zoom, drag with two fingers to slide. Pick a piece on the right and tap in a room to place it.' : 'Drag to turn the view, scroll to zoom, right-drag to slide. Pick a piece on the right and click in a room to place it.'}</span></div>}
-        <Toolbar />
-        <PhoneTools onQuote={() => setQuoteOpen(true)} onTeam={() => setTeamOpen(true)} onBoq={() => setBoqOpen(true)} onReview={() => setReviewOpen(true)} />
+        {read ? <ReadNote /> : empty && !placing && <div className="coach card"><b>Your office in 3D</b><span>{TOUCH ? 'Drag to turn the view, pinch to zoom, drag with two fingers to slide. Pick a piece on the right and tap in a room to place it.' : 'Drag to turn the view, scroll to zoom, right-drag to slide. Pick a piece on the right and click in a room to place it.'}</span></div>}
+        <Toolbar onHome={home} />
+        {picking ? <StylePicker onClose={() => setPicking(false)} onTeam={() => setTeamOpen(true)} onDone={() => { setPicking(false); setSheetFull(false); }} /> : <NextBar onReview={review} onFurnish={furnish} />}
+        <PhoneTools onQuote={() => setQuoteOpen(true)} onTeam={() => setTeamOpen(true)} onFurnish={furnish} onHome={home} />
         <RuleMarks />
         <RotateHandle />
         <ItemCard />
-        <Dock onQuote={() => setQuoteOpen(true)} onBoq={() => setBoqOpen(true)} onTeam={() => setTeamOpen(true)} onReview={() => setReviewOpen(true)} full={sheetFull} setFull={setSheetFull} />
+        <Dock onQuote={() => setQuoteOpen(true)} onBoq={() => setBoqOpen(true)} onTeam={() => setTeamOpen(true)} onReview={review} onFurnish={furnish} focus={focus} lookAt={lookAt} full={sheetFull} setFull={setSheetFull} />
         {boqOpen && boq && <BoqDialog boq={boq} rooms={rooms} items={items} onClose={() => setBoqOpen(false)} />}
         {reviewOpen && <FurnitureReview onClose={() => setReviewOpen(false)} onShow={showDrawn} />}
         {quoteOpen && <QuoteDialog onClose={() => setQuoteOpen(false)} />}

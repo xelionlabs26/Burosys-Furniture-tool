@@ -16,8 +16,8 @@ export const savedId = (search: string): string | null => { const id = new URLSe
  * The design as it is saved: without the bill of quantities of the customer's own drawing, which stays in
  * their browser, and without their website. Anyone with the link can open this copy, so it says nothing about who made it.
  */
-export function forSaving(d: Design): Omit<Design, 'boq'> {
-  const { boq: _boq, profile, ...rest } = d, kept = profile && { industry: profile.industry, motive: profile.motive, style: profile.style };
+export function forSaving(d: Design): Omit<Design, 'boq' | 'furnished' | 'nextOff'> {
+  const { boq: _boq, furnished: _furnished, nextOff: _off, profile, ...rest } = d, kept = profile && { industry: profile.industry, motive: profile.motive, style: profile.style };
   return kept && Object.values(kept).some(Boolean) ? { ...rest, profile: JSON.parse(JSON.stringify(kept)) as Profile } : rest;
 }
 /** what the visitor told us about their team, in words, for the list of leads */
